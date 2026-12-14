@@ -94,3 +94,4 @@ Language
   `chore:`, `ci:`. Scope optional, e.g. `feat(lifecycle): ...`.
 - One logical change per commit; keep `make check` green.
 - Never commit secrets, `.env` files, or credentials.
+- Alway ask before commit
