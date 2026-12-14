@@ -22,7 +22,7 @@ func main() {
 	}
 
 	// Stand-in for Ctrl+C so the example ends by itself.
-	time.AfterFunc(300*time.Millisecond, func() { _ = a.Shutdown(context.Background()) })
+	time.AfterFunc(3000*time.Millisecond, func() { _ = a.Shutdown(context.Background()) })
 
 	svc := chassis.New(a, &chassis.MockTransport{Label: "http"})
 	logger.Info("serve returned", "err", svc.Serve())

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -108,8 +110,20 @@ type App struct {
 	err          error
 }
 
+// configPath is the --config flag: the config file New loads.
+var configPath = flag.String("config", "config.yaml", "path of the config file")
+
 // New creates an App. Register modules, then call Run.
+//
+// When the program is started with --config path, New loads that file
+// (APP_ environment variables override it) and configures the logger from
+// it, unless the config is already initialized. It panics if the file
+// cannot be loaded.
 func New(opts ...Option) *App {
+	flag.Parse()
+	config.MustInit(config.WithFile(*configPath))
+	logger.MustInit()
+
 	a := &App{
 		log:             logger.L(),
 		banner:          bannerConfig{out: os.Stdout},
