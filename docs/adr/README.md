@@ -50,7 +50,7 @@ order.
 | 0002 | Lifecycle contract and startup rollback semantics | Phase 1 | B3, B2 | Planned |
 | 0007 | Error model: ChassisError, sentinels, AggregateError | Phase 1 | B6 | Planned |
 | 0011 | Context model | Phase 1 | — | Planned |
-| 0006 | Config library (koanf) and precedence | Phase 2 | — | Planned |
+| [0006](0006-config-loading.md) | Global config: koanf, YAML/JSON, env `__`, UnmarshalKey per section, Viper-style Get | Phase 2 | — | Accepted |
 | 0004 | Expose `*slog.Logger` directly | Phase 2 | — | Planned |
 | 0008 | Optional modules and degraded mode | Phase 2 | — | Planned |
 | 0009 | Security baseline: secrets and redaction (TLS part in Phase 3) | Phase 2 | — | Planned |

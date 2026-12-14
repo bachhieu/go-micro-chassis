@@ -32,7 +32,8 @@ Kubernetes, a service mesh or an API gateway.
 
 ```go
 func main() {
-    cfg := config.MustLoad("configs/service.yaml")
+    // read file and env once; each module reads its own section
+    config.MustInit(config.WithFile("configs/service.yaml"), config.WithEnv("APP"))
 
     app := chassis.New(
         chassis.WithName("notification-service"),
@@ -40,11 +41,11 @@ func main() {
     )
 
     app.Register(
-        logger.New(cfg.Logger),
-        postgres.New(cfg.Database),
-        httpserver.New("http-main", cfg.HTTP, apiRouter),
+        logger.New("log"),
+        sqlclient.InstallClientManager("sql"),
+        httpserver.New("http-main", "http", apiRouter),
     )
-    app.RegisterOptional(redis.New(cfg.Redis))
+    app.RegisterOptional(redisclient.InstallClientManager("redis"))
 
     ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
     defer stop()

@@ -1,0 +1,11 @@
+http:
+  read_timeout: 10s
+
+sql:
+  clients:
+    master:
+      dsn: postgres://db-master/app
+      max_conns: 10
+
+log:
+  level: info

@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repository skeleton: Go module, draft `Module` contract, CI, lint and
   vulnerability scanning.
 - Architecture and roadmap document (`docs/architecture-plan.html`).
+- `config` package: global config initialized once (`Init`/`MustInit`) from
+  YAML/JSON files, `PREFIX_A__B` environment variables, defaults and
+  overrides with fixed precedence; modules read typed sections with
+  `UnmarshalKey` (validated, strict on unknown keys); Viper-style `Get*`
+  accessors; `New`/`ReplaceCfg` for tests (ADR 0006).
 - Internal module registry: registration order, required/optional
   criticality, duplicate-name detection, atomic batch add, seal after run.
 

@@ -23,6 +23,8 @@ or security behavior. Decisions still open are listed in its section 1.2
 
 ```
 .                     root package `chassis` (Module contract, later App)
+config/               package config instance (cfg): Init once, UnmarshalKey / Get* (ADR 0006)
+  examples/           example: load config and log it
 internal/registry/    ordered module registry (names, criticality, seal)
 docs/
   architecture-plan.html  design and roadmap
@@ -49,7 +51,8 @@ make test-race   # tests with race detector (needs CGO / gcc)
 make lint        # golangci-lint v2 (pinned, run via go run)
 make fmt         # gofmt + goimports via golangci-lint
 make vuln        # govulncheck
-make check       # build + lint + test + vuln — run before every commit
+make examples    # go run every <package>/examples program (from repo root)
+make check       # build + lint + test + examples + vuln — run before every commit
 ```
 
 Go version: the two latest Go releases are supported; `go.mod` declares the
@@ -61,14 +64,20 @@ Architecture
 - Core never imports adapters or third-party drivers. Dependency direction:
   adapters → core contracts, never the reverse.
 - Core module dependency budget: fewer than 5 direct dependency families
-  (planned: koanf, OpenTelemetry API, goleak). Adding a direct dependency to
+  (current: koanf, go-playground/validator; planned: OpenTelemetry API,
+  goleak). Adding a direct dependency to
   the root `go.mod` needs a justification in the PR.
 - Explicit over magic: constructor injection and functional options; no
   reflection-based DI, no generic service locator (`Get[T]`), no `init()`
   side effects.
-- The **only** allowed global state is an adapter's package-level client
-  manager (`InstallClientManager` / `GetClient(name)`, ADR 0003). It wraps an
-  exported `Manager` type so tests can use their own instance.
+- Global state is allowed in exactly two places, each wrapping an exported
+  type so tests can use their own instance:
+  - an adapter's package-level client manager (`InstallClientManager` /
+    `GetClient(name)`, ADR 0003);
+  - the process config (`config.MustInit` once in main, then
+    `config.UnmarshalKey` / `config.Get*`, ADR 0006).
+- Modules read their config section with `config.UnmarshalKey(section, &cfg)`,
+  preferably in `Init` so errors flow through the lifecycle.
 - Modules run in registration order (Init/Start sequential, Stop reversed).
   There is no dependency graph; register infrastructure first, transport last.
 - Small interfaces, defined by the consumer.
@@ -85,6 +94,14 @@ Go style
 - Every goroutine has an owner and a way to stop; tests must not leak
   goroutines.
 - Exported identifiers have doc comments.
+
+Examples
+- Examples live **only** in a folder `examples/` inside the package they
+  demonstrate (`config/examples/`, `logger/examples/`, …), never as Go
+  `Example*` functions in `_test.go` files.
+- Keep them simple: a `main.go` that calls the package and logs the result,
+  plus any data file it needs. No assertions or scenario frameworks.
+- Run from the repo root: `go run ./config/examples`.
 
 Tests
 - Table-driven tests in the same package or `_test` package; use

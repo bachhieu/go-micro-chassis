@@ -48,5 +48,12 @@ vuln: ## Scan for known vulnerabilities
 tidy: ## Tidy go.mod and go.sum
 	go mod tidy
 
+.PHONY: examples
+examples: ## Run every <package>/examples program from the repo root
+	@for pkg in $$(go list ./... | grep '/examples$$'); do \
+		echo "### go run $$pkg"; \
+		go run $$pkg || exit 1; \
+	done
+
 .PHONY: check
-check: build lint test vuln ## Run everything CI runs (except race)
+check: build lint test examples vuln ## Run everything CI runs (except race)

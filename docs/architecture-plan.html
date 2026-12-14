@@ -87,8 +87,8 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <tbody>
 <tr><td>DI approach</td><td>Client manager global theo package cho adapter (<code>InstallClientManager</code> / <code>GetClient(name)</code>); không có typed registry chung</td><td>Lấy client theo tên ở bất kỳ đâu; hỗ trợ nhiều client cùng loại (ADR 0003)</td><td>3.3</td></tr>
 <tr><td>Module ordering</td><td>Init/Start tuần tự theo thứ tự <code>Register</code>, Stop ngược lại; không có dependency graph, topo sort hay cycle detection</td><td>Đọc <code>main()</code> là biết thứ tự; Phase 1 nhỏ hơn (ADR 0003)</td><td>3.3, Phase 1</td></tr>
-<tr><td>Config flow</td><td>Load ngoài app; truyền vào module constructors</td><td>Rõ ràng, dễ test; app-level config qua WithOption</td><td>Phase 2</td></tr>
-<tr><td>Config library</td><td>koanf (hoặc Viper) làm backend, không tự viết parser</td><td>Tránh reinvent the wheel</td><td>Phase 2</td></tr>
+<tr><td>Config flow</td><td>Config global: <code>main</code> gọi <code>config.MustInit</code> một lần; mỗi module tự lấy section bằng <code>config.UnmarshalKey</code> (khuyến nghị trong <code>Init</code>)</td><td>File/env đọc một lần; <code>main</code> gọn; cùng hướng với ADR 0003</td><td>Phase 2</td></tr>
+<tr><td>Config library</td><td>koanf v2; YAML + JSON; env <code>PREFIX_A__B</code>; <code>UnmarshalKey</code> có validate (tag + <code>Validate()</code>) và strict trong section; <code>Get*</code> kiểu Viper (ADR 0006)</td><td>Tránh reinvent the wheel</td><td>Phase 2</td></tr>
 <tr><td>Logger</td><td><code>log/slog</code> trực tiếp, wrapper chỉ khi thật cần</td><td>Stdlib đủ dùng; tránh wrapper vô nghĩa</td><td>Phase 2</td></tr>
 <tr><td>Error model</td><td>Custom <code>ChassisError</code> + sentinel errors + aggregate</td><td>Giữ module/phase context cho debugging</td><td>3.4</td></tr>
 <tr><td>Start semantics</td><td>Blocking: <code>Start(ctx, ready)</code> chạy đến khi dừng, báo sẵn sàng qua <code>ready()</code>; app chạy mỗi Start trong goroutine riêng</td><td>Module dễ viết (giống <code>ListenAndServe</code>); lỗi runtime trả về tự nhiên qua giá trị return</td><td>3.1</td></tr>
@@ -545,7 +545,7 @@ err := app.Shutdown(shutdownCtx)</pre>
 <p class="lead">Mục tiêu: cung cấp các module nền tảng mà phần lớn service cần, nhưng vẫn cho phép thay implementation.</p>
 <h3>2.1 Configuration</h3>
 <ul><li>Load từ file, environment variables và defaults.</li><li>Quy định precedence rõ ràng, ví dụ: defaults → file → env → explicit overrides.</li><li>Parse duration, size, URL và typed values.</li><li>Validate required fields và cross-field constraints.</li><li>Secret không được log; hỗ trợ secret reference thay vì lưu plaintext trong repository.</li><li>Hot reload chỉ triển khai khi có use case; phải định nghĩa atomic update và callback failure.</li></ul>
-<p><strong>Gợi ý:</strong> koanf hoặc Viper làm backend; Chassis chỉ định nghĩa cách cấu hình và validation, không cần tự viết parser.</p>
+<p><strong>Đã chốt (ADR 0006):</strong> config global — <code>config.MustInit</code> đọc file YAML/JSON và env (<code>PREFIX_A__B</code>) một lần; module lấy section bằng <code>config.UnmarshalKey("http", &amp;cfg)</code>, giá trị sẵn có của struct là default, validate bằng tag <code>validate</code> rồi method <code>Validate()</code>, strict với key lạ trong section; giá trị lẻ lấy bằng <code>GetString</code>/<code>GetInt</code>/<code>GetDuration</code>… Thứ tự cố định: <code>giá trị struct → WithDefaults → files → env → overrides</code>. Chưa có secret reference và hot reload.</p>
 
 <h4>Config schema và validation pattern</h4>
 <ul>
@@ -1145,7 +1145,7 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
 <div class="kicker">08 · Usage design</div><h2>Developer experience mục tiêu</h2>
 <p>Ứng dụng sử dụng Chassis nên có entrypoint ngắn, còn lifecycle phức tạp nằm trong runtime.</p>
 <pre>func main() {
-    cfg := config.MustLoad("configs/service.yaml")
+    config.MustInit(config.WithFile("configs/service.yaml"), config.WithEnv("APP"))
 
     app := chassis.New(
         chassis.WithName("notification-service"),
@@ -1155,17 +1155,18 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
     )
 
     if err := app.Register(
-        logger.New(cfg.Logger),
-        health.New(cfg.Health),
-        postgres.New(cfg.Database),
-        httpserver.New("http-main", cfg.HTTP, apiRouter),
+        // mỗi module tự đọc section của nó bằng config.UnmarshalKey trong Init
+        logger.New("log"),
+        health.New("health"),
+        sqlclient.InstallClientManager("sql"),
+        httpserver.New("http-main", "http", apiRouter),
     ); err != nil {
         log.Fatal(err)
     }
 
     if err := app.RegisterOptional(
-        redis.New(cfg.Redis),
-        metrics.New(cfg.Metrics),
+        redisclient.InstallClientManager("redis"),
+        metrics.New("metrics"),
     ); err != nil {
         log.Fatal(err)
     }

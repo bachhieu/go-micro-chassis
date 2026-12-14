@@ -51,11 +51,30 @@ background are in [architecture-plan.html](architecture-plan.html).
 - Constructors: `New(cfg Config, opts ...Option) *T`. Functional options for
   optional settings; required inputs are parameters.
 - Return concrete types, accept small interfaces.
-- No package-level mutable state, no `init()` side effects. Single exception:
-  an adapter's default client manager (ADR 0003), which must be a thin wrapper
-  over an exported `Manager` type and return errors (never panic) from
-  `GetClient`.
+- No package-level mutable state, no `init()` side effects. Two exceptions:
+  an adapter's default client manager (ADR 0003) and the process config
+  (ADR 0006). Both are thin wrappers over an exported type, set once, and
+  return errors (never panic) when used before initialization.
 - Every exported identifier has a doc comment starting with its name.
+
+## Config
+
+- Each module owns a config struct with lowercase `koanf` tags and reads its
+  section with `config.UnmarshalKey(section, &cfg)`, preferably in `Init`.
+- Defaults are the struct's field values before `UnmarshalKey`.
+- Simple rules go in `validate` tags; cross-field rules in `Validate() error`.
+- Prefer `UnmarshalKey` over `Get*` for module config: it validates and reports
+  unknown keys; `Get*` silently returns zero values for misspelled keys.
+
+## Examples
+
+- Examples live in `<package>/examples/` as a small `package main` program,
+  never as `Example*` functions in `_test.go` files.
+- Keep them simple: call the package and log the result. Correctness is
+  covered by tests, not examples.
+- Paths in examples are relative to the repo root; run them with
+  `go run ./<package>/examples`. `make examples` runs them all and CI checks
+  they still build and run.
 
 ## Testing
 
