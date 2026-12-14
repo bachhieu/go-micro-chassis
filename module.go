@@ -14,6 +14,9 @@ import "context"
 //   - Stop stops accepting new work, drains in-flight work within the deadline
 //     of ctx and releases resources. A completed drain makes Start return.
 //
+// Modules are initialized and started sequentially in registration order and
+// stopped in reverse order (ADR 0003). There is no dependency graph.
+//
 // Rollback semantics (which methods run after an earlier phase fails) are an
 // open decision (B3) and are not yet part of this contract.
 type Module interface {
@@ -30,12 +33,6 @@ type Module interface {
 
 	// Stop gracefully stops the module within the deadline of ctx.
 	Stop(ctx context.Context) error
-}
-
-// DependencyProvider is implemented by modules that depend on other modules.
-// Dependencies are referenced by module name.
-type DependencyProvider interface {
-	DependsOn() []string
 }
 
 // Validator is implemented by modules that validate their configuration

@@ -51,7 +51,10 @@ background are in [architecture-plan.html](architecture-plan.html).
 - Constructors: `New(cfg Config, opts ...Option) *T`. Functional options for
   optional settings; required inputs are parameters.
 - Return concrete types, accept small interfaces.
-- No package-level mutable state, no `init()` side effects.
+- No package-level mutable state, no `init()` side effects. Single exception:
+  an adapter's default client manager (ADR 0003), which must be a thin wrapper
+  over an exported `Manager` type and return errors (never panic) from
+  `GetClient`.
 - Every exported identifier has a doc comment starting with its name.
 
 ## Testing

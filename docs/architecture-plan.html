@@ -85,8 +85,8 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <table>
 <thead><tr><th>Quyết định</th><th>Đề xuất</th><th>Lý do</th><th>Tham chiếu</th></tr></thead>
 <tbody>
-<tr><td>DI approach</td><td>Constructor injection; optional typed registry</td><td>Go idiomatic, dễ debug, không reflection</td><td>3.3</td></tr>
-<tr><td>Module identity</td><td>String name + typed key cho internal wiring</td><td>Cân bằng flexibility và type safety</td><td>3.1, Phase 1</td></tr>
+<tr><td>DI approach</td><td>Client manager global theo package cho adapter (<code>InstallClientManager</code> / <code>GetClient(name)</code>); không có typed registry chung</td><td>Lấy client theo tên ở bất kỳ đâu; hỗ trợ nhiều client cùng loại (ADR 0003)</td><td>3.3</td></tr>
+<tr><td>Module ordering</td><td>Init/Start tuần tự theo thứ tự <code>Register</code>, Stop ngược lại; không có dependency graph, topo sort hay cycle detection</td><td>Đọc <code>main()</code> là biết thứ tự; Phase 1 nhỏ hơn (ADR 0003)</td><td>3.3, Phase 1</td></tr>
 <tr><td>Config flow</td><td>Load ngoài app; truyền vào module constructors</td><td>Rõ ràng, dễ test; app-level config qua WithOption</td><td>Phase 2</td></tr>
 <tr><td>Config library</td><td>koanf (hoặc Viper) làm backend, không tự viết parser</td><td>Tránh reinvent the wheel</td><td>Phase 2</td></tr>
 <tr><td>Logger</td><td><code>log/slog</code> trực tiếp, wrapper chỉ khi thật cần</td><td>Stdlib đủ dùng; tránh wrapper vô nghĩa</td><td>Phase 2</td></tr>
@@ -115,12 +115,11 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <tbody>
 <tr><td>B2</td><td>Lỗi và panic của goroutine phụ do module tự tạo trong <code>Start</code></td><td>(a) Module tự gom bằng <code>errgroup</code>, chassis chỉ cung cấp helper <code>SafeGo</code> recover panic → error; (b) App cung cấp API <code>Go()</code> để module đăng ký goroutine</td><td>Phase 1 — trước khi viết lifecycle engine</td><td>Contract module, panic recovery</td></tr>
 <tr><td>B3</td><td>Rollback khi startup fail: có gọi <code>Stop</code> cho module đã <code>Init</code> nhưng chưa <code>Start</code>?</td><td>(a) Gọi <code>Stop</code> cho mọi module đã Init thành công, <code>Stop</code> phải chịu được trạng thái chưa start; (b) Thêm method/interface riêng để giải phóng tài nguyên của Init</td><td>Phase 1 — ADR-002</td><td><strong>Có thể đổi <code>Module</code> interface</strong></td></tr>
-<tr><td>B4</td><td>Constructor injection vs <code>Init</code>: tài nguyên như <code>*sql.DB</code> chỉ có sau <code>Init</code>, module khác nhận nó lúc construct bằng cách nào?</td><td>(a) Tạo client trong constructor (chưa connect), <code>Init</code> chỉ connect/ping; (b) Provider/lazy handle; (c) Wiring hai pha</td><td>Phase 0 — ADR-003</td><td><strong>Có thể đổi <code>Module</code> interface</strong> và cách viết mọi adapter</td></tr>
 <tr><td>B5</td><td>Drain delay: khoảng chờ giữa readiness=false và <code>srv.Shutdown</code> để K8s kịp gỡ endpoint</td><td>Option <code>WithDrainDelay</code> (mặc định ~5–10s) ở app hoặc ở HTTP server module; ràng buộc với <code>terminationGracePeriodSeconds</code></td><td>Phase 3 — HTTP server</td><td>Shutdown budget, manifest K8s</td></tr>
 <tr><td>B6</td><td>Stack trace của panic đang nằm trong <code>Cause</code> của <code>ChassisError</code> (lộ ra error message)</td><td>Tách thành field <code>Stack []byte</code> riêng, chỉ log ở server, không đưa vào <code>Error()</code></td><td>Phase 1 — error model</td><td>Security baseline</td></tr>
 </tbody>
 </table>
-<div class="callout warn"><strong>B3 và B4 phải chốt trước dòng code đầu tiên của Phase 1.</strong> Cả hai có thể làm đổi <code>Module</code> interface; đổi interface sau khi đã có adapter sẽ phải sửa mọi adapter.</div>
+<div class="callout warn"><strong>B3 phải chốt trước dòng code đầu tiên của Phase 1.</strong> Nó có thể làm đổi <code>Module</code> interface; đổi interface sau khi đã có adapter sẽ phải sửa mọi adapter. (B4 đã chốt ở ADR 0003.)</div>
 </section>
 
 <section id="architecture">
@@ -131,7 +130,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 </div>
 <h3>Các vùng kiến trúc</h3>
 <table><thead><tr><th>Vùng</th><th>Trách nhiệm</th><th>Ví dụ package</th></tr></thead><tbody>
-<tr><td>Application runtime</td><td>Khởi tạo app, registry, dependency graph, lifecycle, shutdown.</td><td><code>app</code>, <code>core/module</code></td></tr>
+<tr><td>Application runtime</td><td>Khởi tạo app, module registry, thứ tự module, lifecycle, shutdown.</td><td><code>app</code>, <code>core/module</code></td></tr>
 <tr><td>Cross-cutting runtime</td><td>Config, logger, health, metadata, event bus, scheduler.</td><td><code>config</code>, <code>logger</code>, <code>health</code></td></tr>
 <tr><td>Transport</td><td>Inbound/outbound network communication.</td><td><code>transport/http</code>, <code>transport/grpc</code></td></tr>
 <tr><td>Infrastructure adapters</td><td>Database, broker, cache, object storage.</td><td><code>database/postgres</code>, <code>messaging/kafka</code></td></tr>
@@ -167,10 +166,6 @@ chassistest ──► adapter implementation (chỉ dùng contracts)</pre>
     // Gọi ready() khi đã sẵn sàng nhận việc (đã bind port, đã subscribe...).
     Start(ctx context.Context, ready func()) error
     Stop(ctx context.Context) error
-}
-
-type DependencyProvider interface {
-    DependsOn() []string
 }
 
 type Validator interface {
@@ -243,20 +238,25 @@ app := chassis.New(
 <li><strong>Advanced:</strong> cung cấp <code>App.Wait() &lt;-chan struct{}</code> và <code>App.Err() error</code> cho use case cần observe lifecycle mà không block.</li>
 </ul>
 
-<h3>3.3. Dependency injection</h3>
-<ul><li>Giai đoạn đầu ưu tiên constructor injection: module nhận dependency qua constructor.</li><li>Nếu cần registry, chỉ cung cấp typed registration/resolution có kiểm soát.</li><li>Không dùng global service locator làm cơ chế mặc định.</li><li>Phát hiện duplicate module name, missing dependency và dependency cycle trước khi start.</li></ul>
-<div class="callout warn"><strong>Điểm cần chốt sớm:</strong> Chassis có thực sự cần container không? Với phần lớn service, constructor injection + module dependency graph đủ dùng. Một DI container tổng quát sẽ làm tăng độ phức tạp và khó debug.</div>
+<h3>3.3. Dependency injection và thứ tự module</h3>
+<p>Quyết định chi tiết: <a href="adr/0003-client-managers-and-module-ordering.md">ADR 0003</a>.</p>
+<ul>
+<li><strong>Client manager theo package:</strong> mỗi adapter (<code>sqlclient</code>, <code>redisclient</code>…) có manager mặc định ở mức package, quản lý nhiều client đặt tên theo config. <code>InstallClientManager(cfg)</code> cài manager và trả về <code>chassis.Module</code> để register; client được connect trong <code>Init</code>, đóng trong <code>Stop</code>.</li>
+<li><strong>Lấy client:</strong> <code>GetClient(name)</code> trả <code>(client, error)</code> — <code>ErrClientNotFound</code>, <code>ErrClientNotReady</code> (chưa Init hoặc đã Stop), <code>ErrManagerNotInstalled</code>. Không panic.</li>
+<li><strong>Thứ tự:</strong> Init/Start tuần tự theo đúng thứ tự <code>Register</code>; Stop ngược lại. Không có <code>DependsOn</code>, topological sort hay cycle detection. Quy ước: hạ tầng register trước, transport sau cùng.</li>
+<li><strong>Không có typed registry chung</strong> (<code>chassis.Get[T]</code>). Client manager của adapter là dạng global state duy nhất được phép.</li>
+<li>API global bọc một kiểu <code>Manager</code> có export; test cần chạy song song dùng <code>NewManager(cfg)</code> riêng, test dùng manager mặc định dùng helper của <code>chassistest</code> để cài/gỡ.</li>
+<li>Vẫn phát hiện duplicate module name khi register.</li>
+</ul>
+<pre>app.Register(
+    redisclient.InstallClientManager(cfg.Redis),
+    sqlclient.InstallClientManager(cfg.SQL),
+    httpserver.New("http-main", cfg.HTTP, router), // transport sau cùng
+)
 
-<h4>String name vs typed key</h4>
-<p>Quyết định rõ ràng để tránh inconsistency:</p>
-<table>
-<thead><tr><th>Cơ chế</th><th>Dùng khi nào</th><th>Ví dụ</th></tr></thead>
-<tbody>
-<tr><td><strong>String name</strong></td><td>Cross-module boundary; module không biết nhau; declaration order quan trọng</td><td><code>DependsOn() []string</code> trả <code>["config", "logger"]</code></td></tr>
-<tr><td><strong>Typed key</strong></td><td>Internal wiring; module biết kiểu dependency; IDE-friendly</td><td><code>dep.Get[*sql.DB](ctx)</code> hoặc constructor injection</td></tr>
-</tbody>
-</table>
-<p>Khuyến nghị: string cho dependency graph (dễ debug, dễ visualize), typed key cho actual dependency resolution (an toàn, IDE hỗ trợ). Không dùng string key để resolve dependency tại runtime — dễ typo, khó refactor.</p>
+// ở bất kỳ đâu, sau khi app đã start
+db, err := sqlclient.GetClient("master_1")</pre>
+<div class="callout warn"><strong>Đánh đổi:</strong> dependency ẩn (nhìn constructor không biết cần client nào) và sai thứ tự register chỉ lộ ra lúc runtime qua <code>ErrClientNotReady</code>. Template service và docs phải có thứ tự register chuẩn.</div>
 
 <h3 id="errors">3.4. Error taxonomy</h3>
 <p>Error handling nhất quán là nền tảng để debug production issue. Chassis cần định nghĩa error model rõ ràng trước khi viết code.</p>
@@ -290,8 +290,6 @@ func (e *ChassisError) Is(target error) bool</pre>
 <thead><tr><th>Sentinel</th><th>Khi nào trả</th><th>Caller nên làm gì</th></tr></thead>
 <tbody>
 <tr><td><code>ErrDuplicateModule</code></td><td>Register trùng module name</td><td>Fix trong code, không retry</td></tr>
-<tr><td><code>ErrMissingDependency</code></td><td>Module khai báo dependency không tồn tại</td><td>Fix trong wiring</td></tr>
-<tr><td><code>ErrDependencyCycle</code></td><td>Dependency graph có cycle</td><td>Fix trong wiring; log cycle path</td></tr>
 <tr><td><code>ErrRegistrationClosed</code></td><td>Register sau khi Run</td><td>Fix trong code; không cho phép dynamic register</td></tr>
 <tr><td><code>ErrAlreadyRunning</code></td><td>Run được gọi lần 2</td><td>Idempotent hoặc reject tùy policy</td></tr>
 <tr><td><code>ErrShutdownTimeout</code></td><td>Shutdown vượt deadline</td><td>Log, điều tra module chậm</td></tr>
@@ -454,7 +452,7 @@ app.RegisterOptional(
 <tr><td>Security baseline</td><td>Chốt TLS policy, secret reference format, redaction list.</td><td>Security RFC (xem 04)</td></tr>
 </tbody></table>
 <h3>ADR cần viết</h3>
-<ul><li>ADR-001: multi-module repository — ranh giới core module vs adapter modules, <code>go.work</code>, tag convention và release flow.</li><li>ADR-002: lifecycle contract và startup rollback semantics.</li><li>ADR-003: dependency graph và constructor injection.</li><li>ADR-004: logging abstraction hay expose <code>*slog.Logger</code>?</li><li>ADR-005: transport abstraction và adapter boundaries.</li><li>ADR-006: config library và precedence rules.</li><li>ADR-007: error model — ChassisError + sentinel + aggregate.</li><li>ADR-008: optional module semantics và degraded mode.</li><li>ADR-009: security baseline — TLS, secrets, redaction.</li><li>ADR-010: adapter versioning và compatibility.</li></ul>
+<ul><li>ADR-001: multi-module repository — ranh giới core module vs adapter modules, <code>go.work</code>, tag convention và release flow.</li><li>ADR-002: lifecycle contract và startup rollback semantics.</li><li>ADR-003: client manager theo package và thứ tự module theo thứ tự register (đã chốt).</li><li>ADR-004: logging abstraction hay expose <code>*slog.Logger</code>?</li><li>ADR-005: transport abstraction và adapter boundaries.</li><li>ADR-006: config library và precedence rules.</li><li>ADR-007: error model — ChassisError + sentinel + aggregate.</li><li>ADR-008: optional module semantics và degraded mode.</li><li>ADR-009: security baseline — TLS, secrets, redaction.</li><li>ADR-010: adapter versioning và compatibility.</li></ul>
 <div class="deliver"><strong>Definition of Done</strong><div class="checklist">
 <label><input type="checkbox"> Có sơ đồ dependency direction và package boundary.</label>
 <label><input type="checkbox"> Có ADR cho các quyết định có ảnh hưởng lớn.</label>
@@ -469,13 +467,13 @@ app.RegisterOptional(
 <p class="lead">Mục tiêu: điều phối toàn bộ module từ registration, validation, initialization, startup đến shutdown một cách deterministic và an toàn.</p>
 <h3>1. Module registry</h3>
 <ul><li>Đăng ký module trước khi app chạy; từ chối đăng ký sau khi runtime đã bắt đầu.</li><li>Module name phải duy nhất; báo lỗi rõ nếu trùng tên.</li><li>Lưu metadata, dependencies và capabilities.</li><li>Không cho module tự ý mutate registry trong lúc start.</li><li>Track criticality (required/optional) cho mỗi module.</li></ul>
-<h3>2. Dependency graph</h3>
-<ul><li>Resolve dependency theo tên hoặc typed key.</li><li>Validate dependency tồn tại.</li><li>Phát hiện circular dependency và in ra cycle path.</li><li>Topological sort để tạo startup order.</li><li>Shutdown theo thứ tự ngược.</li><li>Cho phép nhiều module độc lập ở cùng một level; chỉ parallelize khi semantics an toàn và có thiết kế rõ.</li></ul>
+<h3>2. Thứ tự module</h3>
+<ul><li>Thứ tự Init/Start = thứ tự <code>Register</code>; không sắp xếp lại (ADR 0003).</li><li>Shutdown theo thứ tự ngược.</li><li>Tuần tự, không parallelize module độc lập.</li><li>Log thứ tự module lúc startup để dễ debug.</li></ul>
 <h3>3. Lifecycle state machine</h3>
 <div class="flow"><span>Created</span><b>→</b><span>Initializing</span><b>→</b><span>Starting</span><b>→</b><span>Running</span><b>→</b><span>Stopping</span><b>→</b><span>Stopped</span></div>
 <p>State bổ sung có thể gồm <code>Failed</code>. Mỗi transition phải được bảo vệ concurrency; không cho phép Run/Shutdown chạy đồng thời gây race hoặc double-close.</p>
 <h3>4. Startup và rollback</h3>
-<ol><li>Validate app options và module registry.</li><li>Resolve dependency graph.</li><li>Validate cấu hình và module capabilities.</li><li>Init module theo dependency order.</li><li>Start module theo dependency order: mỗi <code>Start</code> chạy trong goroutine riêng; chờ module gọi <code>ready()</code> (hoặc return <code>nil</code>) rồi mới start module phụ thuộc nó.</li><li>Nếu Init/Start thất bại: dừng các module đã start thành công theo reverse order; giải phóng tài nguyên đã Init theo policy đã định.</li><li>Trả lỗi gốc kèm module name và phase; giữ đủ thông tin rollback error.</li><li>Optional module fail → log, mark degraded, tiếp tục. Required module fail → fail toàn bộ.</li></ol>
+<ol><li>Validate app options và module registry.</li><li>Validate cấu hình và module capabilities.</li><li>Init module theo thứ tự register.</li><li>Start module theo thứ tự register: mỗi <code>Start</code> chạy trong goroutine riêng; chờ module gọi <code>ready()</code> (hoặc return <code>nil</code>) rồi mới start module kế tiếp.</li><li>Nếu Init/Start thất bại: dừng các module đã start thành công theo reverse order; giải phóng tài nguyên đã Init theo policy đã định.</li><li>Trả lỗi gốc kèm module name và phase; giữ đủ thông tin rollback error.</li><li>Optional module fail → log, mark degraded, tiếp tục. Required module fail → fail toàn bộ.</li></ol>
 <h3>5. Graceful shutdown</h3>
 <ol><li>Chuyển app sang trạng thái stopping, từ chối start mới.</li><li>Đánh dấu readiness false.</li><li><strong>Liveness giữ nguyên</strong> — xem callout bên dưới.</li><li>Ngừng nhận request và message mới.</li><li>Dừng scheduler/worker hoặc consumer theo thứ tự đã cấu hình.</li><li>Chờ in-flight request/task trong deadline.</li><li>Flush telemetry/logging nếu có.</li><li>Đóng database, cache, broker và tài nguyên nền.</li><li>Trả aggregate error nếu có nhiều lỗi shutdown.</li></ol>
 <div class="callout warn"><strong>Liveness trong shutdown:</strong> Readiness phải chuyển <code>false</code> ngay khi bắt đầu shutdown, nhưng liveness <strong>phải giữ nguyên <code>true</code></strong> cho đến khi process exit. Nếu liveness chuyển false trong shutdown, Kubernetes có thể kill process trước khi drain xong → mất in-flight request. Đây là subtle bug phổ biến và rất khó debug trong production.</div>
@@ -530,7 +528,7 @@ err := app.Shutdown(shutdownCtx)</pre>
 </ul>
 
 <div class="deliver"><strong>Definition of Done</strong><div class="checklist">
-<label><input type="checkbox"> Register, duplicate detection, missing dependency và cycle detection hoạt động.</label>
+<label><input type="checkbox"> Register và duplicate detection hoạt động; thứ tự lifecycle đúng thứ tự register.</label>
 <label><input type="checkbox"> Init/Start đúng thứ tự; Stop theo reverse order.</label>
 <label><input type="checkbox"> Startup failure rollback được kiểm thử.</label>
 <label><input type="checkbox"> SIGTERM không làm mất request/task trong shutdown budget.</label>
@@ -765,7 +763,7 @@ app.Register(
 <tr><td><code>chassis_shutdown_duration_seconds{module="..."}</code></td><td>Histogram</td><td>Per-module shutdown time</td></tr>
 <tr><td><code>chassis_module_state{module="...", state="running\|stopped\|failed"}</code></td><td>Gauge</td><td>Current state per module</td></tr>
 <tr><td><code>chassis_lifecycle_transitions_total{module="...", from="...", to="..."}</code></td><td>Counter</td><td>State machine transitions</td></tr>
-<tr><td><code>chassis_registration_errors_total{reason="duplicate\|missing_dep\|cycle"}</code></td><td>Counter</td><td>Registration failures</td></tr>
+<tr><td><code>chassis_registration_errors_total{reason="duplicate\|after_run"}</code></td><td>Counter</td><td>Registration failures</td></tr>
 <tr><td><code>chassis_degraded_modules</code></td><td>Gauge</td><td>Number of optional modules unhealthy</td></tr>
 <tr><td><code>chassis_version{version="..."}</code></td><td>Info</td><td>Chassis version info metric</td></tr>
 </tbody>
@@ -839,7 +837,7 @@ chassis completion bash</pre>
 <h3>Generator principles</h3>
 <ul><li>Generated code phải dễ đọc, dễ sửa và không phụ thuộc generator lúc runtime.</li><li>Generator có version và template migration policy.</li><li>Không generate business logic giả định.</li><li>Cho phép chọn transport/database/broker; không kéo toàn bộ dependency vào service mới.</li></ul>
 <h3>Documentation set</h3>
-<ul><li>Quick start: service đầu tiên trong 10 phút.</li><li>Concepts: App, Module, lifecycle, dependency graph.</li><li>Reference: config, logger, health, transport, adapters.</li><li>Recipes: graceful shutdown, worker, consumer, tracing.</li><li>Operations: Docker, Kubernetes, probes, signals, resource limits.</li><li>Security: TLS, secrets, redaction, admin endpoints.</li><li>Testing: chassistest guide, contract tests.</li><li>Migration guide và changelog.</li></ul>
+<ul><li>Quick start: service đầu tiên trong 10 phút.</li><li>Concepts: App, Module, lifecycle, thứ tự register, client manager.</li><li>Reference: config, logger, health, transport, adapters.</li><li>Recipes: graceful shutdown, worker, consumer, tracing.</li><li>Operations: Docker, Kubernetes, probes, signals, resource limits.</li><li>Security: TLS, secrets, redaction, admin endpoints.</li><li>Testing: chassistest guide, contract tests.</li><li>Migration guide và changelog.</li></ul>
 <div class="deliver"><strong>Definition of Done</strong><div class="checklist">
 <label><input type="checkbox"> Có template tạo service chạy được end-to-end.</label>
 <label><input type="checkbox"> CLI có help, validation và exit code chuẩn.</label>
@@ -869,7 +867,7 @@ go test -bench=. -benchmem ./...
 golangci-lint run
 govulncheck ./...</pre>
 <h3>Failure scenarios bắt buộc</h3>
-<ol><li>Module B fail Init sau khi module A đã Init.</li><li>Module C fail Start sau khi A và B đã Start.</li><li>SIGTERM khi đang có HTTP request in-flight.</li><li>Consumer đang xử lý message khi shutdown.</li><li>Worker panic hoặc task bị treo.</li><li>Database mất kết nối trong lúc service chạy.</li><li>Shutdown callback vượt deadline.</li><li>Run và Shutdown được gọi đồng thời.</li><li>Hai module tạo dependency cycle.</li><li>Module Stop trả lỗi nhưng các module còn lại vẫn phải được stop.</li>
+<ol><li>Module B fail Init sau khi module A đã Init.</li><li>Module C fail Start sau khi A và B đã Start.</li><li>SIGTERM khi đang có HTTP request in-flight.</li><li>Consumer đang xử lý message khi shutdown.</li><li>Worker panic hoặc task bị treo.</li><li>Database mất kết nối trong lúc service chạy.</li><li>Shutdown callback vượt deadline.</li><li>Run và Shutdown được gọi đồng thời.</li><li>Hai module trùng tên; module register sau khi Run.</li><li>Module gọi <code>GetClient</code> khi client manager chưa Init (sai thứ tự register) — nhận <code>ErrClientNotReady</code>, không panic.</li><li>Module Stop trả lỗi nhưng các module còn lại vẫn phải được stop.</li>
 <li>Optional module fail — app vẫn chạy degraded, readiness true.</li>
 <li>Liveness giữ true trong shutdown; readiness false ngay khi bắt đầu stop.</li>
 <li>Panic trong Init/Start/Stop được recover, không crash process.</li>
@@ -1014,7 +1012,7 @@ chassistest.AssertErrorResponseSanitized(t, handler)</pre>
 <label><input type="checkbox"> Fake clock available cho time-based tests.</label>
 <label><input type="checkbox"> Contract test suite cho adapters.</label>
 <label><input type="checkbox"> Security test helpers (redaction, auth, sanitization).</label>
-<label><input type="checkbox"> Ví dụ test cho các failure scenario chính (rollback, timeout, cycle, degraded).</label>
+<label><input type="checkbox"> Ví dụ test cho các failure scenario chính (rollback, timeout, duplicate module, degraded).</label>
 <label><input type="checkbox"> Documentation: cách test service dùng chassis.</label>
 </div></div>
 </section>
@@ -1095,7 +1093,6 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
 ├── app/                    # App orchestration, lifecycle, shutdown
 ├── core/
 │   ├── module/             # Module contracts and registry
-│   ├── dependency/         # Dependency graph
 │   ├── errors/             # ChassisError, sentinels, aggregate
 │   └── metadata/           # Build and runtime metadata
 ├── config/
@@ -1212,7 +1209,7 @@ func (m *PaymentModule) Stop(ctx context.Context) error {
 <div class="kicker">09 · Delivery plan</div><h2>Milestones & tiêu chí nghiệm thu</h2>
 <p>Không gắn thời gian cố định khi chưa biết số người và mức đầu tư. Có thể dùng các milestone sau để chia sprint và đo tiến độ.</p>
 <table><thead><tr><th>Milestone</th><th>Scope</th><th>Exit criteria</th></tr></thead><tbody>
-<tr><td><strong>M1 · Core runtime</strong></td><td>Phase 0–1</td><td>Module graph, lifecycle, rollback, graceful shutdown, panic recovery, liveness semantics và tests hoàn chỉnh; <strong>chassistest cơ bản</strong> (fake modules, lifecycle assertions, goleak) — core tests dùng chính chassistest.</td></tr>
+<tr><td><strong>M1 · Core runtime</strong></td><td>Phase 0–1</td><td>Module registry và thứ tự register, lifecycle, rollback, graceful shutdown, panic recovery, liveness semantics và tests hoàn chỉnh; <strong>chassistest cơ bản</strong> (fake modules, lifecycle assertions, goleak) — core tests dùng chính chassistest.</td></tr>
 <tr><td><strong>M2 · Essential modules</strong></td><td>Phase 2 + Security baseline</td><td>Config, logger, health, scheduler, worker + security primitives dùng được trong sample service.</td></tr>
 <tr><td><strong>M3 · Service runtime</strong></td><td>Phase 3 + chọn lọc Phase 4</td><td>HTTP (multiple servers) + PostgreSQL + Redis; service mẫu deploy được.</td></tr>
 <tr><td><strong>M4 · Distributed runtime</strong></td><td>Phần còn lại Phase 4–5</td><td>Messaging, tracing, metrics, resilience, self-observability có integration tests.</td></tr>
@@ -1221,7 +1218,7 @@ func (m *PaymentModule) Stop(ctx context.Context) error {
 </tbody></table>
 <h3>MVP nên giới hạn như thế nào?</h3>
 <div class="grid">
-<div class="panel soft-green"><h3>Build trước</h3><ul><li>Lifecycle engine + panic recovery.</li><li>Dependency graph.</li><li>Error taxonomy (ChassisError + sentinels).</li><li>Optional vs required modules.</li><li>Config + logger + health.</li><li>HTTP server bằng net/http (multiple servers).</li><li>PostgreSQL và Redis adapter.</li><li>Security primitives (TLS, redaction).</li><li>chassistest cơ bản (fake modules + assertions).</li><li>Graceful shutdown tests.</li></ul></div>
+<div class="panel soft-green"><h3>Build trước</h3><ul><li>Lifecycle engine + panic recovery.</li><li>Module ordering theo thứ tự register.</li><li>Error taxonomy (ChassisError + sentinels).</li><li>Optional vs required modules.</li><li>Config + logger + health.</li><li>HTTP server bằng net/http (multiple servers).</li><li>PostgreSQL và Redis adapter.</li><li>Security primitives (TLS, redaction).</li><li>chassistest cơ bản (fake modules + assertions).</li><li>Graceful shutdown tests.</li></ul></div>
 <div class="panel soft-amber"><h3>Để sau</h3><ul><li>Dynamic plugin loading.</li><li>Multi-broker abstraction nâng cao.</li><li>Service discovery.</li><li>Distributed config.</li><li>Code generator phức tạp.</li><li>Distributed transaction framework.</li><li>Advanced security features (mTLS rotation UI).</li></ul></div>
 </div>
 
@@ -1244,7 +1241,7 @@ func (m *PaymentModule) Stop(ctx context.Context) error {
 <div class="kicker">10 · Architecture guardrails</div><h2>Rủi ro thường gặp và cách tránh</h2>
 <table><thead><tr><th>Rủi ro</th><th>Hậu quả</th><th>Biện pháp</th></tr></thead><tbody>
 <tr><td>Abstraction quá rộng</td><td>Mất khả năng dùng tính năng riêng của driver.</td><td>Interface nhỏ; expose native client khi cần.</td></tr>
-<tr><td>Global service locator</td><td>Dependency ẩn, test khó, runtime lỗi muộn.</td><td>Constructor injection và graph validation.</td></tr>
+<tr><td>Global client manager (đã chấp nhận ở ADR 0003)</td><td>Dependency ẩn, test khó cô lập, sai thứ tự register chỉ lộ ra lúc runtime.</td><td>Chỉ cho phép ở client manager của adapter; kiểu <code>Manager</code> export để test dùng instance riêng; <code>GetClient</code> trả lỗi rõ ràng; thứ tự register chuẩn trong template.</td></tr>
 <tr><td>Lifecycle không rõ semantics</td><td>Leak goroutine, double close, shutdown sai thứ tự.</td><td>State machine, reverse order, deadline và tests.</td></tr>
 <tr><td>Retry mặc định</td><td>Duplicate side effects, retry storm.</td><td>Retry classification, idempotency, budget.</td></tr>
 <tr><td>Health check quá sâu</td><td>Probe gây tải hoặc restart dây chuyền.</td><td>Tách liveness/readiness; liveness giữ true trong shutdown; cache kết quả.</td></tr>
@@ -1301,8 +1298,8 @@ func (m *PaymentModule) Stop(ctx context.Context) error {
 <section>
 <div class="kicker">Final recommendation</div><h2>Thứ tự triển khai khuyến nghị</h2>
 <ol>
-<li><strong>Thiết kế lifecycle contract + error taxonomy:</strong> Module, App, Init, Start, Stop, dependency graph, state machine, ChassisError, sentinel errors.</li>
-<li><strong>Viết test trước cho failure cases:</strong> startup rollback, shutdown timeout, concurrent shutdown, dependency cycle, panic recovery, liveness during shutdown.</li>
+<li><strong>Thiết kế lifecycle contract + error taxonomy:</strong> Module, App, Init, Start, Stop, thứ tự register, state machine, ChassisError, sentinel errors.</li>
+<li><strong>Viết test trước cho failure cases:</strong> startup rollback, shutdown timeout, concurrent shutdown, duplicate module, panic recovery, liveness during shutdown.</li>
 <li><strong>Xây chassistest cơ bản:</strong> fake modules + lifecycle assertions. Dogfood ngay từ đầu — chính core tests cũng dùng chassistest.</li>
 <li><strong>Dogfood bằng một service nhỏ:</strong> HTTP (multiple servers) + PostgreSQL + health + logger + security baseline (TLS, redaction).</li>
 <li><strong>Bổ sung optional module semantics:</strong> Redis, metrics exporter — test degraded mode.</li>

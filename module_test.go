@@ -15,15 +15,13 @@ func (m noopModule) Name() string                              { return m.name }
 func (noopModule) Init(context.Context) error                  { return nil }
 func (noopModule) Start(_ context.Context, ready func()) error { ready(); return nil }
 func (noopModule) Stop(context.Context) error                  { return nil }
-func (noopModule) DependsOn() []string                         { return nil }
 func (noopModule) Validate(context.Context) error              { return nil }
 func (noopModule) Check(context.Context) error                 { return nil }
 
 var (
-	_ chassis.Module             = noopModule{}
-	_ chassis.DependencyProvider = noopModule{}
-	_ chassis.Validator          = noopModule{}
-	_ chassis.HealthChecker      = noopModule{}
+	_ chassis.Module        = noopModule{}
+	_ chassis.Validator     = noopModule{}
+	_ chassis.HealthChecker = noopModule{}
 )
 
 func TestNoopModuleLifecycle(t *testing.T) {

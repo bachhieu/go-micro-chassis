@@ -23,12 +23,15 @@ or security behavior. Decisions still open are listed in its section 1.2
 
 ```
 .                     root package `chassis` (Module contract, later App)
+internal/registry/    ordered module registry (names, criticality, seal)
 docs/
   architecture-plan.html  design and roadmap
   adr/                    architecture decision records
   CONVENTIONS.md          coding conventions (errors, context, logging, tests)
 .github/              CI, templates, dependabot
 ```
+
+Implementation details that are not public API yet live under `internal/`.
 
 Planned packages (create only when implemented, no empty packages):
 `app/`, `core/{module,dependency,errors,metadata}`, `config/`, `logger/`,
@@ -61,7 +64,13 @@ Architecture
   (planned: koanf, OpenTelemetry API, goleak). Adding a direct dependency to
   the root `go.mod` needs a justification in the PR.
 - Explicit over magic: constructor injection and functional options; no
-  reflection-based DI, no global service locator, no `init()` side effects.
+  reflection-based DI, no generic service locator (`Get[T]`), no `init()`
+  side effects.
+- The **only** allowed global state is an adapter's package-level client
+  manager (`InstallClientManager` / `GetClient(name)`, ADR 0003). It wraps an
+  exported `Manager` type so tests can use their own instance.
+- Modules run in registration order (Init/Start sequential, Stop reversed).
+  There is no dependency graph; register infrastructure first, transport last.
 - Small interfaces, defined by the consumer.
 - `Module.Start` is **blocking** and signals readiness via `ready()`. Changing
   the `Module` interface or lifecycle semantics requires updating the ADR and

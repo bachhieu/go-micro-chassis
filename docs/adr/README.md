@@ -5,20 +5,33 @@ in this directory, using [0000-template.md](0000-template.md).
 
 ## When to write an ADR
 
-ADRs are written **just in time, per phase** — not all up front.
+ADRs are written **just in time, per piece of work** — not all up front, and
+not necessarily before coding starts.
 
-- Before starting a phase, write the ADRs listed for that phase in the index
-  below. Code that depends on a decision must not be written before its ADR
-  is `Accepted`.
-- ADRs that can change the `Module` interface (currently 0003 and 0002) are
-  written first, before any code of the phase that needs them.
+For each piece of work (e.g. "module registry", "error model"):
+
+1. If it needs a decision that is not settled yet, ask the maintainer, then
+   write the ADR as `Proposed`.
+2. Implement code and tests. If the code shows the decision is wrong, edit the
+   ADR freely while it is `Proposed`.
+3. Mark the ADR `Accepted` and **commit it together with the code**. Code that
+   depends on a decision is never committed while its ADR is still `Proposed`.
+
+Exceptions and notes:
+
+- ADRs that can change the `Module` interface (currently 0002, which settles
+  B3) are `Accepted` **before** writing the code that depends on that
+  interface, so the contract does not change under finished code.
 - A decision already written in `AGENTS.md` or the architecture plan may wait
-  until the phase that needs it; it is still binding in the meantime.
+  for its ADR; it is still binding in the meantime.
+- The "Needed before" column below is the latest phase by which each ADR must
+  be `Accepted`.
 
 ## Process
 
 1. Copy the template to `NNNN-short-title.md` using the number from the index.
-2. Status starts as `Proposed`. Once agreed, change it to `Accepted`.
+2. Status starts as `Proposed`. Change it to `Accepted` in the same commit as
+   the code it governs (or on its own if no code depends on it yet).
 3. A decision is never edited away: to change it, write a new ADR and mark the
    old one `Superseded by NNNN`.
 4. When an ADR settles an item from section 1.2 ("Quyết định còn mở") of
@@ -33,7 +46,7 @@ order.
 
 | ADR | Title | Needed before | Settles | Status |
 |-----|-------|---------------|---------|--------|
-| 0003 | Dependency graph and constructor injection | Phase 1 | B4 | Planned |
+| [0003](0003-client-managers-and-module-ordering.md) | Client managers per package and registration-order lifecycle | Phase 1 | B4 | Accepted |
 | 0002 | Lifecycle contract and startup rollback semantics | Phase 1 | B3, B2 | Planned |
 | 0007 | Error model: ChassisError, sentinels, AggregateError | Phase 1 | B6 | Planned |
 | 0011 | Context model | Phase 1 | — | Planned |

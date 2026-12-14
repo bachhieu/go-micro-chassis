@@ -12,3 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repository skeleton: Go module, draft `Module` contract, CI, lint and
   vulnerability scanning.
 - Architecture and roadmap document (`docs/architecture-plan.html`).
+- Internal module registry: registration order, required/optional
+  criticality, duplicate-name detection, atomic batch add, seal after run.
+
+### Removed
+
+- `DependencyProvider` from the draft `Module` contract: modules run in
+  registration order (ADR 0003).
