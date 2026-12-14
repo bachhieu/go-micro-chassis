@@ -90,6 +90,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <tr><td>Config library</td><td>koanf (hoặc Viper) làm backend, không tự viết parser</td><td>Tránh reinvent the wheel</td><td>Phase 2</td></tr>
 <tr><td>Logger</td><td><code>log/slog</code> trực tiếp, wrapper chỉ khi thật cần</td><td>Stdlib đủ dùng; tránh wrapper vô nghĩa</td><td>Phase 2</td></tr>
 <tr><td>Error model</td><td>Custom <code>ChassisError</code> + sentinel errors + aggregate</td><td>Giữ module/phase context cho debugging</td><td>3.4</td></tr>
+<tr><td>Start semantics</td><td>Blocking: <code>Start(ctx, ready)</code> chạy đến khi dừng, báo sẵn sàng qua <code>ready()</code>; app chạy mỗi Start trong goroutine riêng</td><td>Module dễ viết (giống <code>ListenAndServe</code>); lỗi runtime trả về tự nhiên qua giá trị return</td><td>3.1</td></tr>
 <tr><td>Panic handling</td><td>Recover trong Init/Start/Stop, convert thành error</td><td>Một module bug không crash cả process</td><td>Phase 1</td></tr>
 <tr><td>Optional modules</td><td>Có, chỉ qua <code>app.RegisterOptional()</code>; criticality do app quyết định khi register, không phải method của <code>Module</code></td><td>Production cần degraded mode; một cách khai báo duy nhất</td><td>3.5</td></tr>
 <tr><td>Health aggregation</td><td>Critical unhealthy → unhealthy; optional unhealthy → degraded</td><td>Đúng cho K8s probes</td><td>Phase 2</td></tr>
@@ -147,7 +148,9 @@ chassistest ──► adapter implementation (chỉ dùng contracts)</pre>
 <pre>type Module interface {
     Name() string
     Init(ctx context.Context) error
-    Start(ctx context.Context) error
+    // Start là blocking: chạy công việc chính của module cho đến khi dừng.
+    // Gọi ready() khi đã sẵn sàng nhận việc (đã bind port, đã subscribe...).
+    Start(ctx context.Context, ready func()) error
     Stop(ctx context.Context) error
 }
 
@@ -162,7 +165,44 @@ type Validator interface {
 type HealthChecker interface {
     Check(ctx context.Context) error
 }</pre>
-<p><strong>Quy ước:</strong> <code>Init</code> chuẩn bị tài nguyên và dependency; <code>Start</code> bắt đầu nhận traffic hoặc chạy goroutine; <code>Stop</code> dừng nhận việc mới, chờ việc đang chạy và giải phóng tài nguyên. Phải quy định rõ method nào được gọi khi giai đoạn trước thất bại.</p>
+<p><strong>Quy ước:</strong> <code>Init</code> chuẩn bị tài nguyên và dependency; <code>Start</code> chạy công việc chính của module và <strong>block</strong> cho đến khi module dừng; <code>Stop</code> dừng nhận việc mới, chờ việc đang chạy (drain) và giải phóng tài nguyên — việc drain xong sẽ làm <code>Start</code> return. Phải quy định rõ method nào được gọi khi giai đoạn trước thất bại.</p>
+
+<h4>Semantics của <code>Start</code> (blocking)</h4>
+<table>
+<thead><tr><th>Tình huống</th><th>Ý nghĩa</th><th>App xử lý</th></tr></thead>
+<tbody>
+<tr><td>Gọi <code>ready()</code> rồi tiếp tục block</td><td>Module đã sẵn sàng, đang chạy</td><td>Chuyển sang start module phụ thuộc tiếp theo</td></tr>
+<tr><td>Return <code>nil</code> trước khi gọi <code>ready()</code></td><td>Module không có công việc chạy nền (vd chỉ giữ client)</td><td>Coi là ready; module ở trạng thái running cho đến khi Stop</td></tr>
+<tr><td>Return error trước khi <code>ready()</code></td><td>Startup failure</td><td>Required → rollback toàn bộ; optional → degraded</td></tr>
+<tr><td>Không gọi <code>ready()</code> trong startup timeout</td><td>Module treo</td><td>Coi như startup failure (<code>ErrStartupTimeout</code>), cancel ctx của module, rollback</td></tr>
+<tr><td>Return error sau khi đã <code>ready()</code></td><td>Runtime failure (vd server chết, mất kết nối broker)</td><td>Required → trigger shutdown toàn app, <code>Run</code> trả error; optional → degraded</td></tr>
+<tr><td>Return <code>nil</code> sau khi đã <code>ready()</code>, khi app chưa shutdown</td><td>Module kết thúc sớm bất thường</td><td>Xử lý như runtime failure (log rõ "exited unexpectedly")</td></tr>
+<tr><td>Panic trong <code>Start</code></td><td>Bug trong module</td><td>Recover, convert thành <code>ChassisError{Code: "PANIC"}</code>, xử lý như error tương ứng ở trên</td></tr>
+</tbody>
+</table>
+<ul>
+<li>App chạy mỗi <code>Start</code> trong một goroutine riêng do app quản lý, theo dependency order: module B chỉ được start sau khi mọi dependency của B đã ready.</li>
+<li>Mỗi module nhận một <code>ctx</code> riêng (con của run context). Ctx này chỉ bị cancel khi cần <strong>hủy cứng</strong> (startup timeout, hoặc <code>Stop</code> quá deadline) — không phải tín hiệu dừng bình thường.</li>
+<li>Dừng bình thường theo reverse order: gọi <code>Stop(shutdownCtx)</code> → chờ goroutine <code>Start</code> return trong deadline của module → nếu quá hạn thì cancel ctx của module, chờ thêm một khoảng ngắn, ghi <code>ErrShutdownTimeout</code> rồi chuyển sang module tiếp theo.</li>
+<li><code>ready()</code> an toàn khi gọi nhiều lần (chỉ lần đầu có tác dụng) và an toàn khi gọi từ goroutine khác.</li>
+<li>Goroutine phụ do module tự tạo bên trong <code>Start</code> vẫn là trách nhiệm của module (xem phần lỗi runtime).</li>
+</ul>
+<pre>// Ví dụ: HTTP server module
+func (s *HTTPServer) Start(ctx context.Context, ready func()) error {
+    ln, err := net.Listen("tcp", s.addr) // port bận → fail ngay, trước ready
+    if err != nil {
+        return err
+    }
+    ready()
+    if err := s.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+        return err // runtime failure
+    }
+    return nil // Serve return do Stop gọi srv.Shutdown
+}
+
+func (s *HTTPServer) Stop(ctx context.Context) error {
+    return s.srv.Shutdown(ctx) // drain request đang chạy trong deadline
+}</pre>
 
 <h3>3.2. Application API</h3>
 <pre>type App interface {
@@ -420,7 +460,7 @@ app.RegisterOptional(
 <div class="flow"><span>Created</span><b>→</b><span>Initializing</span><b>→</b><span>Starting</span><b>→</b><span>Running</span><b>→</b><span>Stopping</span><b>→</b><span>Stopped</span></div>
 <p>State bổ sung có thể gồm <code>Failed</code>. Mỗi transition phải được bảo vệ concurrency; không cho phép Run/Shutdown chạy đồng thời gây race hoặc double-close.</p>
 <h3>4. Startup và rollback</h3>
-<ol><li>Validate app options và module registry.</li><li>Resolve dependency graph.</li><li>Validate cấu hình và module capabilities.</li><li>Init module theo dependency order.</li><li>Start module theo dependency order.</li><li>Nếu Init/Start thất bại: dừng các module đã start thành công theo reverse order; giải phóng tài nguyên đã Init theo policy đã định.</li><li>Trả lỗi gốc kèm module name và phase; giữ đủ thông tin rollback error.</li><li>Optional module fail → log, mark degraded, tiếp tục. Required module fail → fail toàn bộ.</li></ol>
+<ol><li>Validate app options và module registry.</li><li>Resolve dependency graph.</li><li>Validate cấu hình và module capabilities.</li><li>Init module theo dependency order.</li><li>Start module theo dependency order: mỗi <code>Start</code> chạy trong goroutine riêng; chờ module gọi <code>ready()</code> (hoặc return <code>nil</code>) rồi mới start module phụ thuộc nó.</li><li>Nếu Init/Start thất bại: dừng các module đã start thành công theo reverse order; giải phóng tài nguyên đã Init theo policy đã định.</li><li>Trả lỗi gốc kèm module name và phase; giữ đủ thông tin rollback error.</li><li>Optional module fail → log, mark degraded, tiếp tục. Required module fail → fail toàn bộ.</li></ol>
 <h3>5. Graceful shutdown</h3>
 <ol><li>Chuyển app sang trạng thái stopping, từ chối start mới.</li><li>Đánh dấu readiness false.</li><li><strong>Liveness giữ nguyên</strong> — xem callout bên dưới.</li><li>Ngừng nhận request và message mới.</li><li>Dừng scheduler/worker hoặc consumer theo thứ tự đã cấu hình.</li><li>Chờ in-flight request/task trong deadline.</li><li>Flush telemetry/logging nếu có.</li><li>Đóng database, cache, broker và tài nguyên nền.</li><li>Trả aggregate error nếu có nhiều lỗi shutdown.</li></ol>
 <div class="callout warn"><strong>Liveness trong shutdown:</strong> Readiness phải chuyển <code>false</code> ngay khi bắt đầu shutdown, nhưng liveness <strong>phải giữ nguyên <code>true</code></strong> cho đến khi process exit. Nếu liveness chuyển false trong shutdown, Kubernetes có thể kill process trước khi drain xong → mất in-flight request. Đây là subtle bug phổ biến và rất khó debug trong production.</div>
@@ -997,7 +1037,10 @@ type LegacyWorker struct {
 
 func (m *LegacyWorker) Name() string { return "legacy-worker" }
 func (m *LegacyWorker) Init(ctx context.Context) error { return m.worker.Setup() }
-func (m *LegacyWorker) Start(ctx context.Context) error { m.worker.Run(); return nil }
+func (m *LegacyWorker) Start(ctx context.Context, ready func()) error {
+    ready()
+    return m.worker.Run() // block cho đến khi Shutdown được gọi
+}
 func (m *LegacyWorker) Stop(ctx context.Context) error { return m.worker.Shutdown(ctx) }
 
 // Register như module bình thường
@@ -1140,8 +1183,8 @@ func (m *PaymentModule) Init(ctx context.Context) error {
     return m.client.ValidateConfig()
 }
 
-func (m *PaymentModule) Start(ctx context.Context) error {
-    return nil
+func (m *PaymentModule) Start(ctx context.Context, ready func()) error {
+    return nil // không có công việc chạy nền: return nil = ready
 }
 
 func (m *PaymentModule) Stop(ctx context.Context) error {
