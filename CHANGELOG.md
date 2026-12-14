@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `app.WithTotalStartupTimeout`: limit on the whole startup; when it passes
+  the module being started fails with `ErrStartupTimeout` (optional ones
+  too) and the app rolls back.
+- `App.Ready()` (true only while running) and `App.Live()` (true until `Run`
+  returns, also during shutdown) for readiness and liveness probes.
+- `StateFailed`: the final state when `Run` returns an error.
+
 - Repository skeleton: Go module, draft `Module` contract, CI, lint and
   vulnerability scanning.
 - Architecture and roadmap document (`docs/architecture-plan.html`).

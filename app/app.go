@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime/debug"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -18,14 +19,17 @@ import (
 // State is the lifecycle state of an App.
 type State int
 
-// App states, in order. An App runs once: Stopped is final.
+// App states, in order. An App runs once: Stopped and Failed are final.
 const (
 	StateCreated State = iota
 	StateInitializing
 	StateStarting
 	StateRunning
 	StateStopping
+	// StateStopped means Run returned nil.
 	StateStopped
+	// StateFailed means Run returned an error.
+	StateFailed
 )
 
 // String returns the lowercase state name.
@@ -43,6 +47,8 @@ func (s State) String() string {
 		return "stopping"
 	case StateStopped:
 		return "stopped"
+	case StateFailed:
+		return "failed"
 	default:
 		return fmt.Sprintf("state(%d)", int(s))
 	}
@@ -55,6 +61,9 @@ var (
 	// errExitedUnexpectedly is the cause when Start returns nil after ready
 	// while the app is still running.
 	errExitedUnexpectedly = errors.New("exited unexpectedly")
+	// errStartupDeadline is the cause when the whole startup took longer
+	// than WithTotalStartupTimeout.
+	errStartupDeadline = fmt.Errorf("%w: app startup deadline passed", ErrStartupTimeout)
 )
 
 func interrupted(err *Error) bool {
@@ -76,6 +85,10 @@ type Application interface {
 	Config() Config
 	// State returns the current lifecycle state.
 	State() State
+	// Ready reports whether the app serves (readiness probe).
+	Ready() bool
+	// Live reports whether the app is alive (liveness probe).
+	Live() bool
 }
 
 var _ Application = (*App)(nil)
@@ -95,6 +108,7 @@ type App struct {
 	banner          bannerConfig
 	log             *slog.Logger
 	startupTimeout  time.Duration
+	totalStartup    time.Duration // 0: no limit on the whole startup
 	shutdownTimeout time.Duration
 
 	reg registry[Module]
@@ -115,14 +129,15 @@ var configPath = flag.String("config", "config.yaml", "path of the config file")
 
 // New creates an App. Register modules, then call Run.
 //
-// When the program is started with --config path, New loads that file
-// (APP_ environment variables override it) and configures the logger from
-// it, unless the config is already initialized. It panics if the file
-// cannot be loaded.
+// Unless the config is already initialized or the code runs in a test, New loads
+// the file given by --config (default config.yaml) and configures the
+// logger from it. It panics if the file cannot be loaded.
 func New(opts ...Option) *App {
-	flag.Parse()
-	config.MustInit(config.WithFile(*configPath))
-	logger.MustInit()
+	if config.Cfg() == nil && !testing.Testing() {
+		flag.Parse()
+		config.MustInit(config.WithFile(*configPath))
+		logger.MustInit()
+	}
 
 	a := &App{
 		log:             logger.L(),
@@ -177,6 +192,20 @@ func (a *App) Degraded() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]string(nil), a.degraded...)
+}
+
+// Ready reports whether the app serves: true while Running, false as soon
+// as shutdown starts. Use it for the readiness probe.
+func (a *App) Ready() bool {
+	return a.State() == StateRunning
+}
+
+// Live reports whether the process is alive: true until Run has returned,
+// including during shutdown, so Kubernetes does not kill the process while
+// it drains. Use it for the liveness probe.
+func (a *App) Live() bool {
+	s := a.State()
+	return s != StateStopped && s != StateFailed
 }
 
 // Done is closed when Run has returned.
@@ -249,6 +278,11 @@ func (a *App) Run(ctx context.Context) (err error) {
 	begin := time.Now()
 	ctx = ContextWithConfig(ctx, a.cfg)
 	startupCtx, cancelStartup := context.WithCancel(ctx)
+	if a.totalStartup > 0 {
+		var cancelDeadline context.CancelFunc
+		startupCtx, cancelDeadline = context.WithTimeoutCause(startupCtx, a.totalStartup, errStartupDeadline)
+		defer cancelDeadline()
+	}
 	a.cancelStartup = cancelStartup
 	a.mu.Unlock()
 
@@ -256,6 +290,9 @@ func (a *App) Run(ctx context.Context) (err error) {
 		cancelStartup()
 		a.mu.Lock()
 		a.state = StateStopped
+		if err != nil {
+			a.state = StateFailed
+		}
 		a.err = err
 		a.mu.Unlock()
 		close(a.done)
@@ -410,7 +447,7 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 		if interrupted(err) {
 			return nil
 		}
-		if r.optional {
+		if r.optional && !errors.Is(err.Cause, errStartupDeadline) {
 			a.markDegraded(r, err) // stays initialized: Stop is still called
 			continue
 		}
@@ -428,7 +465,7 @@ func (a *App) handleStartupError(r *moduleRun, err *Error) *Error {
 		return nil
 	case interrupted(err):
 		return nil
-	case r.optional:
+	case r.optional && !errors.Is(err.Cause, errStartupDeadline):
 		r.skipped = true
 		a.markDegraded(r, err)
 		return nil
@@ -450,12 +487,12 @@ func (a *App) callWithTimeout(ctx context.Context, r *moduleRun, phase Phase, co
 	select {
 	case err := <-done:
 		if err != nil && ctx.Err() != nil {
-			return &Error{Module: r.name, Phase: phase, Code: code, Cause: errInterrupted}
+			return aborted(ctx, r, phase, code)
 		}
 		return err
 	case <-cctx.Done():
 		if ctx.Err() != nil {
-			return &Error{Module: r.name, Phase: phase, Code: code, Cause: errInterrupted}
+			return aborted(ctx, r, phase, code)
 		}
 		return &Error{Module: r.name, Phase: phase, Code: CodeTimeout, Cause: ErrStartupTimeout}
 	}
@@ -492,8 +529,17 @@ func (a *App) start(ctx context.Context, r *moduleRun, exits chan<- *moduleRun) 
 	case <-ctx.Done():
 		r.cancel() // abort the start; Stop is still called
 		r.handled = true
-		return &Error{Module: r.name, Phase: PhaseStart, Code: CodeStartFailed, Cause: errInterrupted}
+		return aborted(ctx, r, PhaseStart, CodeStartFailed)
 	}
+}
+
+// aborted is the error of a startup step cut short because the startup ctx
+// is done: the whole-startup deadline passed, or shutdown was requested.
+func aborted(ctx context.Context, r *moduleRun, phase Phase, code Code) *Error {
+	if errors.Is(context.Cause(ctx), errStartupDeadline) {
+		return &Error{Module: r.name, Phase: phase, Code: CodeTimeout, Cause: errStartupDeadline}
+	}
+	return &Error{Module: r.name, Phase: phase, Code: code, Cause: errInterrupted}
 }
 
 // wait blocks while the app runs. It returns the runtime failure of a

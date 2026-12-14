@@ -158,8 +158,8 @@ func TestRunFailsOnMetadataError(t *testing.T) {
 	if len(m.got) != 0 {
 		t.Errorf("module ran: %v", m.got)
 	}
-	if a.State() != StateStopped {
-		t.Errorf("state = %v, want stopped", a.State())
+	if a.State() != StateFailed {
+		t.Errorf("state = %v, want failed", a.State())
 	}
 }
 

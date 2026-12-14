@@ -54,6 +54,18 @@ func WithStartupTimeout(d time.Duration) Option {
 	}
 }
 
+// WithTotalStartupTimeout limits the whole startup, from Run to every
+// module ready. When it passes, the module being started fails with
+// ErrStartupTimeout (even an optional one) and the app rolls back.
+// Non-positive values mean no limit, the default.
+func WithTotalStartupTimeout(d time.Duration) Option {
+	return func(a *App) {
+		if d > 0 {
+			a.totalStartup = d
+		}
+	}
+}
+
 // WithShutdownTimeout sets the total time all modules get to stop.
 // Non-positive values are ignored.
 func WithShutdownTimeout(d time.Duration) Option {
