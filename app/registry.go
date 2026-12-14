@@ -1,4 +1,4 @@
-package module
+package app
 
 import (
 	"errors"
@@ -7,57 +7,44 @@ import (
 	"sync"
 )
 
-// Sentinel errors returned by Add. Callers match them with errors.Is.
-var (
-	// ErrDuplicateModule is returned when a module name is already registered,
-	// or appears twice in the same call.
-	ErrDuplicateModule = errors.New("duplicate module")
-
-	// ErrRegistrationClosed is returned when Add is called after Seal.
-	ErrRegistrationClosed = errors.New("registration closed")
-
-	// ErrInvalidModule is returned for a nil module or an invalid name.
-	ErrInvalidModule = errors.New("invalid module")
-)
-
-// Named is the part of a module the registry needs.
-type Named interface {
+// named is the part of a module the registry needs.
+type named interface {
 	Name() string
 }
 
-// Criticality says what happens to the app when a module fails.
-type Criticality int
+// criticality says what happens to the app when a module fails.
+type criticality int
 
 const (
 	// Required modules fail the whole app when they fail.
-	Required Criticality = iota
+	required criticality = iota
 	// Optional modules only degrade the app when they fail.
-	Optional
+	optional
 )
 
 // String returns "required" or "optional".
-func (c Criticality) String() string {
+func (c criticality) String() string {
 	switch c {
-	case Required:
+	case required:
 		return "required"
-	case Optional:
+	case optional:
 		return "optional"
 	default:
 		return fmt.Sprintf("criticality(%d)", int(c))
 	}
 }
 
-// Entry is a registered module with its criticality.
-type Entry[M Named] struct {
+// entry is a registered module with its criticality.
+type entry[M named] struct {
 	Module      M
-	Criticality Criticality
+	criticality criticality
 }
 
-// Registry is an ordered, concurrency-safe set of uniquely named modules.
+// registry is an ordered, concurrency-safe set of uniquely named modules.
 // The zero value is ready to use.
-type Registry[M Named] struct {
+type registry[M named] struct {
 	mu      sync.Mutex
-	entries []Entry[M]
+	entries []entry[M]
 	names   map[string]struct{}
 	sealed  bool
 }
@@ -66,8 +53,8 @@ type Registry[M Named] struct {
 //
 // Add is atomic: if any module is invalid or duplicated, none of the modules in
 // the call are registered.
-func (r *Registry[M]) Add(c Criticality, modules ...M) error {
-	if c != Required && c != Optional {
+func (r *registry[M]) Add(c criticality, modules ...M) error {
+	if c != required && c != optional {
 		return fmt.Errorf("%w: unknown %s", ErrInvalidModule, c)
 	}
 
@@ -101,37 +88,37 @@ func (r *Registry[M]) Add(c Criticality, modules ...M) error {
 	}
 	for _, m := range modules {
 		r.names[m.Name()] = struct{}{}
-		r.entries = append(r.entries, Entry[M]{Module: m, Criticality: c})
+		r.entries = append(r.entries, entry[M]{Module: m, criticality: c})
 	}
 	return nil
 }
 
-// Seal closes the module. Every later Add returns ErrRegistrationClosed.
+// Seal closes the registry. Every later Add returns ErrRegistrationClosed.
 // Seal is idempotent.
-func (r *Registry[M]) Seal() {
+func (r *registry[M]) Seal() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sealed = true
 }
 
 // Sealed reports whether Seal has been called.
-func (r *Registry[M]) Sealed() bool {
+func (r *registry[M]) Sealed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.sealed
 }
 
 // Entries returns a copy of the registered entries in registration order.
-func (r *Registry[M]) Entries() []Entry[M] {
+func (r *registry[M]) Entries() []entry[M] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]Entry[M], len(r.entries))
+	out := make([]entry[M], len(r.entries))
 	copy(out, r.entries)
 	return out
 }
 
 // Len returns the number of registered modules.
-func (r *Registry[M]) Len() int {
+func (r *registry[M]) Len() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.entries)

@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   helpers `Debug`/`Info`/`Warn`/`Error`, their `…Context(ctx, …)` variants,
   `Log`, `With`, `L` forward to
   `slog.Default()` and keep the caller as source.
+- Root package `chassis`: `Service` (an `app.Application` and a
+  `Transport`) built with `New(app, transport)`; `Service.Serve()` registers
+  the transport last, runs the app until SIGINT/SIGTERM and stops the
+  transport first. `Transport` (Name, Serve, Shutdown) and `MockTransport`,
+  which serves nothing, until real HTTP/gRPC transports exist.
+- `app.Application`: the lifecycle API of an App, implemented by `*app.App`.
 - `app` package, `App` lifecycle engine: `New` with options (name, version, logger,
   startup/shutdown timeouts), `Register` / `RegisterOptional`, blocking
   `Run(ctx)`, idempotent `Shutdown(ctx)`, `State`, `Done`, `Err`, `Degraded`.
@@ -34,30 +40,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a required module stops every initialized module; optional failures
   degrade the app; panics are recovered; per-module startup timeout and
   global shutdown timeout.
-- `app.Service` (`Init`, `Run`, `Close`, all with ctx) and
-  `app.RunService(svc, opts...)`: the simple way to write a service; it runs
-  until SIGINT/SIGTERM. `app.ServiceModule` registers a Service next to other
-  modules.
 - Start-up banner printed once every module is ready: logo, service, version,
-  environment, datacenter, instance, PID, GOMAXPROCS, Go version, modules and
+  environment, datacenter, address, instance, PID, GOMAXPROCS, Go version, modules and
   start-up time. Only on a terminal by default (colored unless `NO_COLOR`);
   `app.WithBanner(bool)` forces it on or off.
-- `core/metadata`: `Info` (name, version, environment, datacenter, node,
-  hostname, pod name/IP, instance ID). `app.New` resolves it from options,
+- `app.Config`, the `app` config section (name, version, environment,
+  datacenter, node, hostname, pod name/IP, address, instance ID). `app.New`
+  resolves it from options,
   then the `app` config section, then Kubernetes Downward API variables
   (`POD_NAME`, `POD_IP`, `NODE_NAME`, also `K8S_*`), then the OS host name
-  and a random instance ID; `App.Info()` returns it, every module gets it
-  with `metadata.FromContext(ctx)`, and app log lines carry service,
+  and a random instance ID; `App.Config()` returns it, every module gets it
+  with `app.ConfigFromContext(ctx)`, and app log lines carry service,
   version, env and instance.
-- `chassiserr.Recover(&err)` and `chassiserr.Safe(fn)` turn panics in goroutines started by
+- `app.Recover(&err)` and `app.Safe(fn)` turn panics in goroutines started by
   modules into errors with the stack kept apart; App logs that stack when
   the error is returned from `Start`.
-- Lifecycle error model in `core/chassiserr`: `Error` (module, phase, code,
+- Lifecycle error model in `app`: `Error` (module, phase, code,
   cause, rollback errors, panic stack kept out of `Error()`), pattern
   matching with `errors.Is(err, &Error{Code: ...})`, `slog.LogValuer`;
   `AggregateError` with `HasModule` / `ByPhase`; sentinels
   (`ErrAlreadyRunning`, `ErrStartupTimeout`, `ErrShutdownTimeout`, …).
-- Module registry in `core/module`: registration order, required/optional
+- Module registry (internal to `app`): registration order, required/optional
   criticality, duplicate-name detection, atomic batch add, seal after run.
 
 ### Removed

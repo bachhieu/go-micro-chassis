@@ -1,0 +1,29 @@
+// Command examples serves an app with a database module and the mock
+// transport, then stops it after a moment as Ctrl+C would.
+//
+//	go run ./examples/serve
+package main
+
+import (
+	"context"
+	"time"
+
+	chassis "github.com/bachhieu/go-micro-chassis"
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/logger"
+)
+
+func main() {
+
+	a := app.New()
+	if err := a.Register(); err != nil {
+		logger.Error("register", "err", err)
+		return
+	}
+
+	// Stand-in for Ctrl+C so the example ends by itself.
+	time.AfterFunc(300*time.Millisecond, func() { _ = a.Shutdown(context.Background()) })
+
+	svc := chassis.New(a, &chassis.MockTransport{Label: "http"})
+	logger.Info("serve returned", "err", svc.Serve())
+}

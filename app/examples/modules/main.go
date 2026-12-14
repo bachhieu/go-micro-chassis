@@ -12,8 +12,6 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/config"
-	"github.com/bachhieu/go-micro-chassis/core/chassiserr"
-	"github.com/bachhieu/go-micro-chassis/core/metadata"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -23,7 +21,7 @@ type db struct{ failInit bool }
 func (d *db) Name() string { return "db" }
 
 func (d *db) Init(ctx context.Context) error {
-	if info, ok := metadata.FromContext(ctx); ok {
+	if info, ok := app.ConfigFromContext(ctx); ok {
 		logger.InfoContext(ctx, "db init", "instance", info.InstanceID)
 	}
 	if d.failInit {
@@ -78,21 +76,21 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
 	defer cancel()
 
-	svc := app.New(app.WithName("demo"), app.WithVersion("dev"), app.WithBanner(true))
+	svc := app.New()
 	if err := svc.Register(&db{}, &worker{}); err != nil {
 		logger.Error("register", "err", err)
 		return
 	}
-	logger.Info("metadata", "info", svc.Info())
+	logger.Info("metadata", "info", svc.Config())
 	logger.Info("run returned", "err", svc.Run(ctx))
 
 	// A required module fails in Init: started modules are rolled back and
 	// Run returns the error with module and phase.
-	failing := app.New(app.WithName("demo-failing"))
+	failing := app.New()
 	_ = failing.Register(&worker{}, &db{failInit: true})
 	err := failing.Run(context.Background())
 
-	var ce *chassiserr.Error
+	var ce *app.Error
 	if errors.As(err, &ce) {
 		logger.Info("run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)
 	}

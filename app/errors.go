@@ -1,4 +1,4 @@
-package chassiserr
+package app
 
 import (
 	"errors"
@@ -6,8 +6,6 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-
-	"github.com/bachhieu/go-micro-chassis/core/module"
 )
 
 // Phase is the lifecycle step in which an error happened.
@@ -44,11 +42,11 @@ const (
 // Sentinel errors. Check them with errors.Is.
 var (
 	// ErrDuplicateModule means two modules were registered with the same name.
-	ErrDuplicateModule = module.ErrDuplicateModule
+	ErrDuplicateModule = errors.New("duplicate module")
 	// ErrRegistrationClosed means a module was registered after Run.
-	ErrRegistrationClosed = module.ErrRegistrationClosed
-	// ErrInvalidModule means a nil module or a module with an empty name.
-	ErrInvalidModule = module.ErrInvalidModule
+	ErrRegistrationClosed = errors.New("registration closed")
+	// ErrInvalidModule means a nil module or a module with an invalid name.
+	ErrInvalidModule = errors.New("invalid module")
 	// ErrAlreadyRunning means Run was called more than once.
 	ErrAlreadyRunning = errors.New("chassis: already running")
 	// ErrNotRunning means Shutdown was called before Run.
@@ -126,8 +124,8 @@ func (e *Error) Unwrap() []error {
 // Is reports whether target is an *Error whose non-empty Module, Phase and
 // Code all match e. It lets callers test for a kind of failure:
 //
-//	errors.Is(err, &chassiserr.Error{Code: chassiserr.CodePanic})
-//	errors.Is(err, &chassiserr.Error{Module: "postgres", Phase: chassiserr.PhaseInit})
+//	errors.Is(err, &Error{Code: CodePanic})
+//	errors.Is(err, &Error{Module: "postgres", Phase: PhaseInit})
 func (e *Error) Is(target error) bool {
 	t, ok := target.(*Error)
 	if !ok {
@@ -159,10 +157,10 @@ func (e *Error) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
-// NewPanic converts a recovered panic value into an *Error with
+// newPanicError converts a recovered panic value into an *Error with
 // CodePanic. The cause wraps ErrPanic, and the recovered value if it is an
 // error; the stack goes to Stack only.
-func NewPanic(module string, phase Phase, recovered any, stack []byte) *Error {
+func newPanicError(module string, phase Phase, recovered any, stack []byte) *Error {
 	var cause error
 	if err, ok := recovered.(error); ok {
 		cause = fmt.Errorf("%w: %w", ErrPanic, err)

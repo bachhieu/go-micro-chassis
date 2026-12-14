@@ -7,11 +7,9 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-
-	"github.com/bachhieu/go-micro-chassis/core/chassiserr"
 )
 
-// goroutineModule starts a background goroutine guarded by chassiserr.Safe that panics
+// goroutineModule starts a background goroutine guarded by Safe that panics
 // after the module is ready.
 type goroutineModule struct {
 	stop  chan struct{}
@@ -24,7 +22,7 @@ func (m *goroutineModule) Init(context.Context) error { return nil }
 func (m *goroutineModule) Start(_ context.Context, ready func()) error {
 	errc := make(chan error, 1)
 	go func() {
-		errc <- chassiserr.Safe(func() error {
+		errc <- Safe(func() error {
 			<-m.panic
 			panic("bad message")
 		})()
@@ -61,10 +59,10 @@ func TestGoroutinePanicStopsAppWithStack(t *testing.T) {
 
 	err := result(t, done)
 	e := aggregate(t, err, 1).Errors[0]
-	if e.Module != "consumer" || e.Code != chassiserr.CodeRuntimeFailed {
+	if e.Module != "consumer" || e.Code != CodeRuntimeFailed {
 		t.Errorf("error = %+v", e)
 	}
-	if !errors.Is(err, &chassiserr.Error{Code: chassiserr.CodePanic}) || !strings.Contains(err.Error(), "bad message") {
+	if !errors.Is(err, &Error{Code: CodePanic}) || !strings.Contains(err.Error(), "bad message") {
 		t.Errorf("panic not in error chain: %v", err)
 	}
 	if !strings.Contains(logs.String(), "module panic stack") || !strings.Contains(logs.String(), "recover_test.go") {
@@ -76,7 +74,7 @@ func TestStackOf(t *testing.T) {
 	t.Parallel()
 
 	stack := []byte("goroutine 7")
-	inner := &chassiserr.Error{Code: chassiserr.CodePanic, Stack: stack}
+	inner := &Error{Code: CodePanic, Stack: stack}
 	tests := map[string]struct {
 		err  error
 		want []byte
@@ -84,9 +82,9 @@ func TestStackOf(t *testing.T) {
 		"nil":       {nil, nil},
 		"plain":     {errors.New("x"), nil},
 		"direct":    {inner, stack},
-		"wrapped":   {&chassiserr.Error{Code: chassiserr.CodeRuntimeFailed, Cause: inner}, stack},
+		"wrapped":   {&Error{Code: CodeRuntimeFailed, Cause: inner}, stack},
 		"joined":    {errors.Join(errors.New("a"), inner), stack},
-		"aggregate": {&chassiserr.AggregateError{Errors: []*chassiserr.Error{{Code: chassiserr.CodeStopFailed}, {Cause: inner}}}, stack},
+		"aggregate": {&AggregateError{Errors: []*Error{{Code: CodeStopFailed}, {Cause: inner}}}, stack},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

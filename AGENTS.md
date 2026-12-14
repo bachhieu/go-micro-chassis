@@ -10,8 +10,10 @@ transport and infrastructure adapters, observability, and a first-class test
 harness. It is **not** a web framework and contains no business logic.
 
 - Module path: `github.com/bachhieu/go-micro-chassis`
-- No root package. Entry point: `app.New(...)` in `app/`; contracts in
-  `core/module`, lifecycle errors in `core/chassiserr`.
+- Root package `chassis` serves a service:
+  `chassis.New(app, transport).Serve()`.
+  Everything to build the app is in package `app`: `app.New(...)`, the
+  `Application` interface, the `Module` contract, `Config`, lifecycle errors.
 - Status: **Phase 0 — foundation**. The public API is a draft; breaking changes
   are expected before v1.0.
 
@@ -23,17 +25,16 @@ or security behavior. Decisions still open are listed in its section 1.2
 ## Layout
 
 ```
-app/                  App lifecycle engine: New, Register, Run, Shutdown, Info,
-                      start-up banner; Service + RunService for single-part services
-  examples/           modules/ (App with two modules), service/ (a Service)
-core/
-  module/             Module contract (Module, Validator, HealthChecker) and
-                      ordered registry (names, criticality, seal)
-  metadata/           instance metadata (name, version, environment, datacenter,
-                      node, host, pod, instance ID); passed to modules via ctx
-  chassiserr/         lifecycle errors: Error, AggregateError, codes, sentinels,
+service.go            root package chassis: Service (app + transport), New, Serve
+transport.go          Transport interface; MockTransport until real transports exist
+examples/             serve/ (app + db module + mock transport)
+app/                  Application interface, App lifecycle engine (New, Register, Run, Shutdown, banner);
+                      Module contract and ordered registry; Config (the "app"
+                      section: name, version, environment, datacenter, node, host,
+                      pod, address, instance ID; passed to modules via ctx);
+                      lifecycle errors (Error, AggregateError, codes, sentinels);
                       Recover / Safe for module goroutines
-    examples/         example: build lifecycle errors and log them
+  examples/           modules/ (App with two modules), config/, errors/
 config/               package config instance (cfg): Init once, UnmarshalKey / Get* (ADR 0006)
   examples/           example: load config and log it
 logger/               configures slog.Default from the "log" section: json/text/console,
@@ -49,7 +50,7 @@ docs/
 Implementation details that are not public API yet live under `internal/`.
 
 Planned packages (create only when implemented, no empty packages):
-`core/dependency`, `health/`, `security/`, `transport/http/`, `chassistest/`. Adapters with
+`health/`, `security/`, `transport/http/`, `chassistest/`. Adapters with
 external drivers (`database/*`, `messaging/*`, `transport/grpc`,
 `observability/*`, `storage/*`) each get their **own `go.mod`**; a `go.work`
 is added with the first adapter.
@@ -99,8 +100,8 @@ Architecture
 
 Go style
 - `context.Context` is the first parameter; never store it in a struct.
-- Wrap errors with `%w`; lifecycle errors are `*chassiserr.Error` (module, phase,
-  code, cause) and several of them `*chassiserr.AggregateError`, not
+- Wrap errors with `%w`; lifecycle errors are `*app.Error` (module, phase,
+  code, cause) and several of them `*app.AggregateError`, not
   `errors.Join`. Panic stacks go in `Error.Stack`, never in `Error()`.
 - Log with `log/slog`; never log secrets, tokens, `Authorization`/`Cookie`
   headers, or request bodies by default.

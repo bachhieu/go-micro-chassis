@@ -8,15 +8,15 @@ background are in [architecture-plan.html](architecture-plan.html).
 - Wrap with `fmt.Errorf("...: %w", err)`; never `%v` for an error you return.
 - Sentinel errors (`ErrDuplicateModule`, `ErrStartupTimeout`, …) are
   package-level `var`s created with `errors.New` and checked with `errors.Is`.
-- Lifecycle failures are reported as `*chassiserr.Error` (module, phase, `Code`,
+- Lifecycle failures are reported as `*app.Error` (module, phase, `Code`,
   cause, rollback errors). Multiple failures are reported as
-  `*chassiserr.AggregateError`, not `errors.Join`, so module and phase context is
+  `*app.AggregateError`, not `errors.Join`, so module and phase context is
   kept. Both unwrap, so `errors.Is` / `errors.As` reach every cause.
 - Test for a kind of failure with a pattern:
-  `errors.Is(err, &chassiserr.Error{Code: chassiserr.CodePanic})`.
+  `errors.Is(err, &app.Error{Code: app.CodePanic})`.
 - A recovered panic becomes `Code: CodePanic` wrapping `ErrPanic`; its stack
   is in `Error.Stack` and is logged on the server only.
-- Log errors as `slog.Error("...", "err", err)`; `*chassiserr.Error` logs as a
+- Log errors as `slog.Error("...", "err", err)`; `*app.Error` logs as a
   group (module, phase, code, cause) without the stack.
 - Error messages are lowercase, without trailing punctuation, and never
   contain secrets, SQL, file paths or stack traces. Stack traces are logged,
@@ -57,8 +57,8 @@ background are in [architecture-plan.html](architecture-plan.html).
   groups of goroutines that share a lifetime.
 - Recover panics at goroutine boundaries owned by the chassis and convert them
   to errors with the stack logged.
-- Every goroutine a module starts begins with `defer chassiserr.Recover(&err)`
-  or is wrapped with `chassiserr.Safe(fn)` (e.g. `g.Go(chassiserr.Safe(fn))`), and
+- Every goroutine a module starts begins with `defer app.Recover(&err)`
+  or is wrapped with `app.Safe(fn)` (e.g. `g.Go(app.Safe(fn))`), and
   its error is returned from `Start`. An unrecovered panic in any goroutine
   kills the whole process.
 - Protect state transitions with a mutex or atomics; run tests with `-race`.

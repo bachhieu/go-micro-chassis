@@ -1,4 +1,4 @@
-package chassiserr
+package app
 
 import (
 	"errors"

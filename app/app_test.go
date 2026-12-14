@@ -10,8 +10,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/bachhieu/go-micro-chassis/core/chassiserr"
 )
 
 // recorder collects lifecycle calls in order.
@@ -181,12 +179,12 @@ func result(t *testing.T, ch <-chan error) error {
 	}
 }
 
-// aggregate asserts err is an *chassiserr.AggregateError with n errors.
-func aggregate(t *testing.T, err error, n int) *chassiserr.AggregateError {
+// aggregate asserts err is an *AggregateError with n errors.
+func aggregate(t *testing.T, err error, n int) *AggregateError {
 	t.Helper()
-	var agg *chassiserr.AggregateError
+	var agg *AggregateError
 	if !errors.As(err, &agg) {
-		t.Fatalf("err = %v (%T), want *chassiserr.AggregateError", err, err)
+		t.Fatalf("err = %v (%T), want *AggregateError", err, err)
 	}
 	if len(agg.Errors) != n {
 		t.Fatalf("got %d errors, want %d: %v", len(agg.Errors), n, agg)
@@ -277,8 +275,8 @@ func TestRequiredStartupFailures(t *testing.T) {
 		name      string
 		setup     func(c *fakeModule)
 		timeout   time.Duration
-		wantPhase chassiserr.Phase
-		wantCode  chassiserr.Code
+		wantPhase Phase
+		wantCode  Code
 		wantCause error
 		// events after the failing step: what gets stopped
 		wantStops []string
@@ -286,44 +284,44 @@ func TestRequiredStartupFailures(t *testing.T) {
 		{
 			name:      "validate error stops nothing",
 			setup:     func(c *fakeModule) { c.validateErr = boom },
-			wantPhase: chassiserr.PhaseValidate, wantCode: chassiserr.CodeValidateFailed, wantCause: boom,
+			wantPhase: PhaseValidate, wantCode: CodeValidateFailed, wantCause: boom,
 		},
 		{
 			name:      "init error stops initialized modules only",
 			setup:     func(c *fakeModule) { c.initErr = boom },
-			wantPhase: chassiserr.PhaseInit, wantCode: chassiserr.CodeInitFailed, wantCause: boom,
+			wantPhase: PhaseInit, wantCode: CodeInitFailed, wantCause: boom,
 			wantStops: []string{"stop:b", "stop:a"},
 		},
 		{
 			name:      "init panic",
 			setup:     func(c *fakeModule) { c.initPanic = true },
-			wantPhase: chassiserr.PhaseInit, wantCode: chassiserr.CodePanic, wantCause: chassiserr.ErrPanic,
+			wantPhase: PhaseInit, wantCode: CodePanic, wantCause: ErrPanic,
 			wantStops: []string{"stop:b", "stop:a"},
 		},
 		{
 			name:      "init timeout",
 			setup:     func(c *fakeModule) { c.initHang = true },
 			timeout:   20 * time.Millisecond,
-			wantPhase: chassiserr.PhaseInit, wantCode: chassiserr.CodeTimeout, wantCause: chassiserr.ErrStartupTimeout,
+			wantPhase: PhaseInit, wantCode: CodeTimeout, wantCause: ErrStartupTimeout,
 			wantStops: []string{"stop:b", "stop:a"},
 		},
 		{
 			name:      "start error stops the failed module too",
 			setup:     func(c *fakeModule) { c.start, c.startErr = startFail, boom },
-			wantPhase: chassiserr.PhaseStart, wantCode: chassiserr.CodeStartFailed, wantCause: boom,
+			wantPhase: PhaseStart, wantCode: CodeStartFailed, wantCause: boom,
 			wantStops: []string{"stop:c", "stop:b", "stop:a"},
 		},
 		{
 			name:      "start panic",
 			setup:     func(c *fakeModule) { c.start = startPanic },
-			wantPhase: chassiserr.PhaseStart, wantCode: chassiserr.CodePanic, wantCause: chassiserr.ErrPanic,
+			wantPhase: PhaseStart, wantCode: CodePanic, wantCause: ErrPanic,
 			wantStops: []string{"stop:c", "stop:b", "stop:a"},
 		},
 		{
 			name:      "start never ready",
 			setup:     func(c *fakeModule) { c.start = startHang },
 			timeout:   20 * time.Millisecond,
-			wantPhase: chassiserr.PhaseStart, wantCode: chassiserr.CodeTimeout, wantCause: chassiserr.ErrStartupTimeout,
+			wantPhase: PhaseStart, wantCode: CodeTimeout, wantCause: ErrStartupTimeout,
 			wantStops: []string{"stop:c", "stop:b", "stop:a"},
 		},
 	}
@@ -349,7 +347,7 @@ func TestRequiredStartupFailures(t *testing.T) {
 			if !errors.Is(err, tt.wantCause) {
 				t.Errorf("errors.Is(err, %v) = false: %v", tt.wantCause, err)
 			}
-			if tt.wantCode == chassiserr.CodePanic && (len(e.Stack) == 0 || strings.Contains(err.Error(), "goroutine")) {
+			if tt.wantCode == CodePanic && (len(e.Stack) == 0 || strings.Contains(err.Error(), "goroutine")) {
 				t.Errorf("panic stack not kept apart: stack %d bytes, message %q", len(e.Stack), err.Error())
 			}
 
@@ -362,7 +360,7 @@ func TestRequiredStartupFailures(t *testing.T) {
 			if !slices.Equal(stops, tt.wantStops) {
 				t.Errorf("stops = %v, want %v", stops, tt.wantStops)
 			}
-			if rec.has("start:a") != (tt.wantPhase == chassiserr.PhaseStart) {
+			if rec.has("start:a") != (tt.wantPhase == PhaseStart) {
 				t.Errorf("start:a called = %v in phase %s", rec.has("start:a"), tt.wantPhase)
 			}
 		})
@@ -387,7 +385,7 @@ func TestRollbackErrorsAreKept(t *testing.T) {
 	if e.Module != "c" || len(e.Rollback) != 1 {
 		t.Fatalf("error = %+v", e)
 	}
-	if !errors.Is(err, initErr) || !errors.Is(err, stopErr) || !errors.Is(err, &chassiserr.Error{Module: "a", Phase: chassiserr.PhaseStop}) {
+	if !errors.Is(err, initErr) || !errors.Is(err, stopErr) || !errors.Is(err, &Error{Module: "a", Phase: PhaseStop}) {
 		t.Errorf("cause or rollback error lost: %v", err)
 	}
 }
@@ -460,7 +458,7 @@ func TestRuntimeFailure(t *testing.T) {
 
 			err := result(t, done)
 			e := aggregate(t, err, 1).Errors[0]
-			if e.Module != "b" || e.Code != chassiserr.CodeRuntimeFailed || !errors.Is(err, tt.wantCause) {
+			if e.Module != "b" || e.Code != CodeRuntimeFailed || !errors.Is(err, tt.wantCause) {
 				t.Errorf("error = %+v", e)
 			}
 			if !rec.has("stop:a") || !rec.has("stop:b") {
@@ -544,14 +542,14 @@ func TestStopFailures(t *testing.T) {
 	agg := aggregate(t, result(t, done), 3)
 	want := []struct {
 		module string
-		code   chassiserr.Code
-	}{{"c", chassiserr.CodeTimeout}, {"b", chassiserr.CodePanic}, {"a", chassiserr.CodeStopFailed}}
+		code   Code
+	}{{"c", CodeTimeout}, {"b", CodePanic}, {"a", CodeStopFailed}}
 	for i, w := range want {
-		if e := agg.Errors[i]; e.Module != w.module || e.Code != w.code || e.Phase != chassiserr.PhaseStop {
+		if e := agg.Errors[i]; e.Module != w.module || e.Code != w.code || e.Phase != PhaseStop {
 			t.Errorf("error %d = %+v, want %s %s", i, e, w.module, w.code)
 		}
 	}
-	if !errors.Is(agg, chassiserr.ErrShutdownTimeout) || !errors.Is(agg, stopErr) {
+	if !errors.Is(agg, ErrShutdownTimeout) || !errors.Is(agg, stopErr) {
 		t.Errorf("causes lost: %v", agg)
 	}
 	if agg.HasModule("opt") {
@@ -621,17 +619,17 @@ func TestRunAndShutdownMisuse(t *testing.T) {
 	app := newTestApp()
 	_ = app.Register(newFake(t, rec, "a"))
 
-	if err := app.Shutdown(context.Background()); !errors.Is(err, chassiserr.ErrNotRunning) {
-		t.Errorf("Shutdown before Run = %v, want chassiserr.ErrNotRunning", err)
+	if err := app.Shutdown(context.Background()); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("Shutdown before Run = %v, want ErrNotRunning", err)
 	}
 
 	done := runApp(context.Background(), app)
 	waitRunning(t, app)
-	if err := app.Run(context.Background()); !errors.Is(err, chassiserr.ErrAlreadyRunning) {
-		t.Errorf("second Run = %v, want chassiserr.ErrAlreadyRunning", err)
+	if err := app.Run(context.Background()); !errors.Is(err, ErrAlreadyRunning) {
+		t.Errorf("second Run = %v, want ErrAlreadyRunning", err)
 	}
 	err := app.Register(newFake(t, rec, "late"))
-	if !errors.Is(err, chassiserr.ErrRegistrationClosed) || !errors.Is(err, &chassiserr.Error{Phase: chassiserr.PhaseRegister}) {
+	if !errors.Is(err, ErrRegistrationClosed) || !errors.Is(err, &Error{Phase: PhaseRegister}) {
 		t.Errorf("Register after Run = %v", err)
 	}
 
@@ -647,8 +645,8 @@ func TestRunAndShutdownMisuse(t *testing.T) {
 	if err := result(t, done); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if err := app.Run(context.Background()); !errors.Is(err, chassiserr.ErrAlreadyRunning) {
-		t.Errorf("Run after stop = %v, want chassiserr.ErrAlreadyRunning", err)
+	if err := app.Run(context.Background()); !errors.Is(err, ErrAlreadyRunning) {
+		t.Errorf("Run after stop = %v, want ErrAlreadyRunning", err)
 	}
 	if err := app.Shutdown(context.Background()); err != nil {
 		t.Errorf("Shutdown after stop = %v", err)
@@ -688,10 +686,10 @@ func TestRegisterErrors(t *testing.T) {
 	app := newTestApp()
 	_ = app.Register(newFake(t, rec, "a"))
 	err := app.RegisterOptional(newFake(t, rec, "a"))
-	if !errors.Is(err, chassiserr.ErrDuplicateModule) || !errors.Is(err, &chassiserr.Error{Code: chassiserr.CodeRegisterFailed}) {
+	if !errors.Is(err, ErrDuplicateModule) || !errors.Is(err, &Error{Code: CodeRegisterFailed}) {
 		t.Errorf("duplicate = %v", err)
 	}
-	if err := app.Register(nil); !errors.Is(err, chassiserr.ErrInvalidModule) {
+	if err := app.Register(nil); !errors.Is(err, ErrInvalidModule) {
 		t.Errorf("nil module = %v", err)
 	}
 }
@@ -714,7 +712,7 @@ func TestOptionsIgnoreInvalidValues(t *testing.T) {
 	t.Parallel()
 
 	a := New(WithStartupTimeout(0), WithShutdownTimeout(-1), WithLogger(nil), WithVersion("1.2.3"))
-	if a.startupTimeout != DefaultStartupTimeout || a.shutdownTimeout != DefaultShutdownTimeout || a.log == nil || a.info.Version != "1.2.3" {
+	if a.startupTimeout != DefaultStartupTimeout || a.shutdownTimeout != DefaultShutdownTimeout || a.log == nil || a.cfg.Version != "1.2.3" {
 		t.Errorf("app = %+v", a)
 	}
 }

@@ -1,4 +1,4 @@
-package chassiserr
+package app
 
 import (
 	"bytes"
@@ -95,7 +95,7 @@ func TestPanicErrorKeepsStackOutOfMessage(t *testing.T) {
 	for name, recovered := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			err := NewPanic("worker", PhaseStart, recovered, stack)
+			err := newPanicError("worker", PhaseStart, recovered, stack)
 
 			if err.Code != CodePanic || !bytes.Equal(err.Stack, stack) {
 				t.Fatalf("err = %+v", err)

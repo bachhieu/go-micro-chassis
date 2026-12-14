@@ -23,15 +23,15 @@ const stopGrace = time.Second
 type Option func(*App)
 
 // WithName sets the service name. It wins over the name in config (see
-// Info).
+// Config).
 func WithName(name string) Option {
-	return func(a *App) { a.info.Name = name }
+	return func(a *App) { a.cfg.Name = name }
 }
 
 // WithVersion sets the service version. It wins over the version in config
-// (see Info).
+// (see Config).
 func WithVersion(version string) Option {
-	return func(a *App) { a.info.Version = version }
+	return func(a *App) { a.cfg.Version = version }
 }
 
 // WithLogger sets the logger for lifecycle events. The default is

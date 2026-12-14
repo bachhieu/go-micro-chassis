@@ -1,4 +1,4 @@
-package chassiserr
+package app
 
 import "runtime/debug"
 
@@ -6,7 +6,7 @@ import "runtime/debug"
 // the top of every goroutine a module starts, with a named error result:
 //
 //	go func() (err error) {
-//		defer chassiserr.Recover(&err)
+//		defer Recover(&err)
 //		return w.consume(ctx)
 //	}()
 //
@@ -19,7 +19,7 @@ import "runtime/debug"
 // such goroutines must use Recover (or Safe).
 func Recover(err *error) {
 	if r := recover(); r != nil && err != nil {
-		*err = NewPanic("", "", r, debug.Stack())
+		*err = newPanicError("", "", r, debug.Stack())
 	}
 }
 
@@ -27,7 +27,7 @@ func Recover(err *error) {
 // It fits errgroup and similar APIs:
 //
 //	g, ctx := errgroup.WithContext(ctx)
-//	g.Go(chassiserr.Safe(func() error { return w.consume(ctx) }))
+//	g.Go(Safe(func() error { return w.consume(ctx) }))
 //	ready()
 //	return g.Wait()
 func Safe(fn func() error) func() error {

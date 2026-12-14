@@ -1,22 +1,17 @@
-package module_test
+package app
 
 import (
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
-
-	"github.com/bachhieu/go-micro-chassis/core/module"
 )
 
 type mod string
 
 func (m mod) Name() string { return string(m) }
 
-// named lets tests pass a nil interface value.
-type named interface{ Name() string }
-
-func names[M module.Named](entries []module.Entry[M]) []string {
+func names[M named](entries []entry[M]) []string {
 	out := make([]string, len(entries))
 	for i, e := range entries {
 		out[i] = e.Module.Name()
@@ -39,14 +34,14 @@ func equal(a, b []string) bool {
 func TestAddKeepsRegistrationOrder(t *testing.T) {
 	t.Parallel()
 
-	var r module.Registry[mod]
-	if err := r.Add(module.Required, "config", "logger"); err != nil {
+	var r registry[mod]
+	if err := r.Add(required, "config", "logger"); err != nil {
 		t.Fatalf("Add required: %v", err)
 	}
-	if err := r.Add(module.Optional, "cache"); err != nil {
+	if err := r.Add(optional, "cache"); err != nil {
 		t.Fatalf("Add optional: %v", err)
 	}
-	if err := r.Add(module.Required, "http-main"); err != nil {
+	if err := r.Add(required, "http-main"); err != nil {
 		t.Fatalf("Add required: %v", err)
 	}
 
@@ -54,10 +49,10 @@ func TestAddKeepsRegistrationOrder(t *testing.T) {
 	if got, want := names(entries), []string{"config", "logger", "cache", "http-main"}; !equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
-	wantCrit := []module.Criticality{module.Required, module.Required, module.Optional, module.Required}
+	wantCrit := []criticality{required, required, optional, required}
 	for i, e := range entries {
-		if e.Criticality != wantCrit[i] {
-			t.Errorf("%s criticality = %s, want %s", e.Module, e.Criticality, wantCrit[i])
+		if e.criticality != wantCrit[i] {
+			t.Errorf("%s criticality = %s, want %s", e.Module, e.criticality, wantCrit[i])
 		}
 	}
 }
@@ -68,7 +63,7 @@ func TestAddRejects(t *testing.T) {
 	tests := []struct {
 		name     string
 		existing []named
-		crit     module.Criticality
+		crit     criticality
 		add      []named
 		wantErr  error
 	}{
@@ -76,40 +71,40 @@ func TestAddRejects(t *testing.T) {
 			name:     "duplicate of registered module",
 			existing: []named{mod("db")},
 			add:      []named{mod("db")},
-			wantErr:  module.ErrDuplicateModule,
+			wantErr:  ErrDuplicateModule,
 		},
 		{
 			name:     "duplicate across criticality",
 			existing: []named{mod("cache")},
-			crit:     module.Optional,
+			crit:     optional,
 			add:      []named{mod("cache")},
-			wantErr:  module.ErrDuplicateModule,
+			wantErr:  ErrDuplicateModule,
 		},
 		{
 			name:    "duplicate within one call",
 			add:     []named{mod("a"), mod("b"), mod("a")},
-			wantErr: module.ErrDuplicateModule,
+			wantErr: ErrDuplicateModule,
 		},
 		{
 			name:    "empty name",
 			add:     []named{mod("")},
-			wantErr: module.ErrInvalidModule,
+			wantErr: ErrInvalidModule,
 		},
 		{
 			name:    "name with surrounding whitespace",
 			add:     []named{mod(" db")},
-			wantErr: module.ErrInvalidModule,
+			wantErr: ErrInvalidModule,
 		},
 		{
 			name:    "nil module",
 			add:     []named{mod("ok"), nil},
-			wantErr: module.ErrInvalidModule,
+			wantErr: ErrInvalidModule,
 		},
 		{
 			name:    "unknown criticality",
-			crit:    module.Criticality(7),
+			crit:    criticality(7),
 			add:     []named{mod("x")},
-			wantErr: module.ErrInvalidModule,
+			wantErr: ErrInvalidModule,
 		},
 	}
 
@@ -117,8 +112,8 @@ func TestAddRejects(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var r module.Registry[named]
-			if err := r.Add(module.Required, tt.existing...); err != nil {
+			var r registry[named]
+			if err := r.Add(required, tt.existing...); err != nil {
 				t.Fatalf("setup: %v", err)
 			}
 
@@ -137,8 +132,8 @@ func TestAddRejects(t *testing.T) {
 func TestSealClosesRegistration(t *testing.T) {
 	t.Parallel()
 
-	var r module.Registry[mod]
-	if err := r.Add(module.Required, "db"); err != nil {
+	var r registry[mod]
+	if err := r.Add(required, "db"); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if r.Sealed() {
@@ -151,8 +146,8 @@ func TestSealClosesRegistration(t *testing.T) {
 	if !r.Sealed() {
 		t.Fatal("Sealed() = false after Seal")
 	}
-	if err := r.Add(module.Required, "late"); !errors.Is(err, module.ErrRegistrationClosed) {
-		t.Fatalf("Add after Seal error = %v, want %v", err, module.ErrRegistrationClosed)
+	if err := r.Add(required, "late"); !errors.Is(err, ErrRegistrationClosed) {
+		t.Fatalf("Add after Seal error = %v, want %v", err, ErrRegistrationClosed)
 	}
 	if got := r.Len(); got != 1 {
 		t.Fatalf("Len = %d, want 1", got)
@@ -162,8 +157,8 @@ func TestSealClosesRegistration(t *testing.T) {
 func TestEntriesReturnsCopy(t *testing.T) {
 	t.Parallel()
 
-	var r module.Registry[mod]
-	if err := r.Add(module.Required, "a", "b"); err != nil {
+	var r registry[mod]
+	if err := r.Add(required, "a", "b"); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -178,8 +173,8 @@ func TestEntriesReturnsCopy(t *testing.T) {
 func TestEmptyCallIsNoop(t *testing.T) {
 	t.Parallel()
 
-	var r module.Registry[mod]
-	if err := r.Add(module.Required); err != nil {
+	var r registry[mod]
+	if err := r.Add(required); err != nil {
 		t.Fatalf("Add with no modules: %v", err)
 	}
 	if got := r.Len(); got != 0 {
@@ -192,7 +187,7 @@ func TestConcurrentAdd(t *testing.T) {
 
 	const n = 50
 	var (
-		r  module.Registry[mod]
+		r  registry[mod]
 		wg sync.WaitGroup
 	)
 	errs := make(chan error, n*2)
@@ -204,7 +199,7 @@ func TestConcurrentAdd(t *testing.T) {
 		for range 2 {
 			go func() {
 				defer wg.Done()
-				errs <- r.Add(module.Required, name)
+				errs <- r.Add(required, name)
 			}()
 		}
 	}
@@ -216,7 +211,7 @@ func TestConcurrentAdd(t *testing.T) {
 		switch {
 		case err == nil:
 			ok++
-		case errors.Is(err, module.ErrDuplicateModule):
+		case errors.Is(err, ErrDuplicateModule):
 			dup++
 		default:
 			t.Fatalf("unexpected error: %v", err)
@@ -233,10 +228,10 @@ func TestConcurrentAdd(t *testing.T) {
 func TestCriticalityString(t *testing.T) {
 	t.Parallel()
 
-	tests := map[module.Criticality]string{
-		module.Required:        "required",
-		module.Optional:        "optional",
-		module.Criticality(42): "criticality(42)",
+	tests := map[criticality]string{
+		required:        "required",
+		optional:        "optional",
+		criticality(42): "criticality(42)",
 	}
 	for c, want := range tests {
 		if got := c.String(); got != want {
