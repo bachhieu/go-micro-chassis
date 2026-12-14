@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Roadmap chi tiết xây dựng Go Microservice Chassis theo hướng modular application runtime và infrastructure toolkit.">
+<title>Go Microservice Chassis — Architecture & Delivery Roadmap</title>
+<style>
+:root{--bg:#f5f7fb;--surface:#fff;--ink:#172033;--muted:#64748b;--line:#e2e8f0;--blue:#2563eb;--blue-soft:#eff6ff;--green:#15803d;--green-soft:#f0fdf4;--amber:#b45309;--amber-soft:#fffbeb;--purple:#7c3aed;--purple-soft:#f5f3ff;--code:#0b1220;--shadow:0 8px 28px rgba(15,23,42,.06)}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:84px}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.68 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.shell{max-width:1220px;margin:auto;padding:28px 24px 80px}
+header.hero{background:linear-gradient(135deg,#0f172a,#1e3a8a 70%,#2563eb);color:#fff;border-radius:22px;padding:48px 48px 42px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;width:340px;height:340px;border:1px solid #ffffff24;border-radius:50%;right:-100px;top:-150px;box-shadow:0 0 0 35px #ffffff0a,0 0 0 75px #ffffff08}
+.eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:12px;font-weight:800;color:#bfdbfe}.hero h1{font-size:clamp(32px,5vw,52px);line-height:1.1;margin:12px 0}.hero p{max-width:780px;color:#dbeafe;font-size:17px;margin:12px 0 22px}.chips{display:flex;gap:9px;flex-wrap:wrap}.chip{border:1px solid #ffffff40;border-radius:99px;padding:5px 11px;font-size:12px;color:#eff6ff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px;margin-top:28px}.toc{position:sticky;top:18px;align-self:start;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;max-height:calc(100vh - 36px);overflow:auto}.toc h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}.toc a{display:block;color:#334155;font-size:13px;padding:6px 8px;border-radius:7px}.toc a:hover{background:var(--blue-soft);text-decoration:none;color:var(--blue)}.toc a.sub{padding-left:22px;font-size:12px;color:#64748b}main{min-width:0}
+section{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:30px;margin-bottom:22px;box-shadow:0 2px 8px rgba(15,23,42,.025)}
+h2{font-size:25px;line-height:1.25;margin:0 0 14px}h3{font-size:18px;margin:25px 0 9px}h4{font-size:15px;margin:18px 0 7px}p{margin:8px 0 13px}ul,ol{padding-left:23px;margin:8px 0 16px}li{padding-left:3px;margin:4px 0}.muted{color:var(--muted)}.lead{font-size:16px;color:#475569}.kicker{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--blue);margin-bottom:8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}.panel{border:1px solid var(--line);border-radius:12px;padding:16px;background:#fff}.panel h3,.panel h4{margin-top:0}.soft-blue{background:var(--blue-soft);border-color:#bfdbfe}.soft-green{background:var(--green-soft);border-color:#bbf7d0}.soft-amber{background:var(--amber-soft);border-color:#fde68a}.soft-purple{background:var(--purple-soft);border-color:#ddd6fe}
+.tag{display:inline-block;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:800;background:#e2e8f0;color:#334155;margin-right:5px}.tag.p0{background:#fee2e2;color:#991b1b}.tag.p1{background:#dbeafe;color:#1d4ed8}.tag.p2{background:#fef3c7;color:#92400e}.tag.p3{background:#ede9fe;color:#6d28d9}.tag.new{background:#dcfce7;color:#166534}
+table{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:14px}th,td{text-align:left;vertical-align:top;padding:10px 11px;border-bottom:1px solid var(--line)}th{background:#f8fafc;color:#334155;font-size:12px;text-transform:uppercase;letter-spacing:.04em}tr:last-child td{border-bottom:0}
+pre{background:var(--code);color:#e2e8f0;padding:18px;border-radius:12px;overflow:auto;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;margin:12px 0 18px}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}p code,li code,td code{background:#f1f5f9;padding:2px 5px;border-radius:5px;color:#0f172a;font-size:.92em}
+.callout{padding:14px 16px;border-left:4px solid var(--blue);background:var(--blue-soft);border-radius:8px;margin:15px 0}.callout.warn{border-color:var(--amber);background:var(--amber-soft)}.callout.good{border-color:var(--green);background:var(--green-soft)}.callout.danger{border-color:#dc2626;background:#fef2f2}
+.phase{border-top:4px solid var(--blue)}.phase-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.phase-no{font-size:12px;font-weight:900;color:var(--blue);letter-spacing:.1em}.phase h2{margin-top:3px}.deliver{background:#f8fafc;border:1px dashed #cbd5e1;padding:14px 16px;border-radius:10px;margin-top:16px}.deliver strong{display:block;margin-bottom:6px}
+.flow{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin:16px 0}.flow span{flex:1;min-width:115px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:9px;padding:11px;text-align:center;font-size:13px;font-weight:700}.flow b{align-self:center;color:#94a3b8}
+.checklist label{display:flex;gap:9px;align-items:flex-start;margin:7px 0}.checklist input{margin-top:5px;accent-color:var(--blue)}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.toc{position:relative;top:auto;max-height:none}.grid.three{grid-template-columns:1fr 1fr}}
+@media(max-width:620px){.shell{padding:14px 12px 50px}.hero{padding:30px 22px}.layout{gap:14px}section{padding:21px 17px}.grid,.grid.three{grid-template-columns:1fr}.phase-head{display:block}table{display:block;overflow-x:auto;white-space:normal}}
+@media print{body{background:#fff}.shell{max-width:none;padding:0}.hero{border-radius:0;box-shadow:none;print-color-adjust:exact}.layout{display:block}.toc{display:none}section{box-shadow:none;break-inside:avoid;border:0;border-bottom:1px solid #ddd;padding:20px 0}.panel,.callout,.deliver{print-color-adjust:exact}a{color:inherit}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="hero">
+  <div class="eyebrow">Architecture blueprint · Engineering roadmap</div>
+  <h1>Go Microservice Chassis</h1>
+  <p>Blueprint chi tiết để xây dựng một modular application runtime và infrastructure toolkit cho các microservice viết bằng Go — từ lifecycle engine đến adapters, observability, resilience và developer experience.</p>
+  <div class="chips"><span class="chip">Go</span><span class="chip">Modular runtime</span><span class="chip">Lifecycle orchestration</span><span class="chip">Production readiness</span><span class="chip">Security baseline</span><span class="chip">Test harness</span><span class="chip">8 phases</span></div>
+</header>
+
+<div class="layout">
+<nav class="toc">
+<h3>Mục lục</h3>
+<a href="#vision">1. Vision & nguyên tắc</a>
+<a href="#decisions" class="sub">1.1 Quick decisions summary</a>
+<a href="#architecture">2. Kiến trúc tổng thể</a>
+<a href="#contracts">3. Core contracts</a>
+<a href="#errors" class="sub">3.4 Error taxonomy</a>
+<a href="#optional" class="sub">3.5 Optional vs required</a>
+<a href="#security">4. Security baseline</a>
+<a href="#phase0">Phase 0 · Foundation</a>
+<a href="#phase1">Phase 1 · Lifecycle</a>
+<a href="#phase2">Phase 2 · Runtime modules</a>
+<a href="#phase3">Phase 3 · Transport</a>
+<a href="#phase4">Phase 4 · Infrastructure</a>
+<a href="#phase5">Phase 5 · Observability & resilience</a>
+<a href="#phase6">Phase 6 · Developer experience</a>
+<a href="#phase7">Phase 7 · Production readiness</a>
+<a href="#testharness">5. Test harness</a>
+<a href="#adoption">6. Adoption path</a>
+<a href="#structure">7. Repository structure</a>
+<a href="#api">8. Developer experience / API</a>
+<a href="#milestones">9. Milestones & acceptance</a>
+<a href="#risks">10. Rủi ro kiến trúc</a>
+<a href="#references">11. Thư viện tham khảo</a>
+</nav>
+
+<main>
+<section id="vision">
+<div class="kicker">01 · Product definition</div>
+<h2>Vision & phạm vi sản phẩm</h2>
+<p class="lead"><strong>Go Microservice Chassis</strong> là bộ khung runtime dùng chung để chuẩn hóa cách một Go service được cấu hình, khởi tạo, vận hành, quan sát và dừng. Nó không thay thế business framework, không chứa business logic và không bắt buộc ứng dụng phải dùng một database hay transport cụ thể.</p>
+<div class="grid">
+<div class="panel soft-blue"><h3>Chassis chịu trách nhiệm</h3><ul><li>Application lifecycle và module orchestration.</li><li>Configuration, logging, health và metadata.</li><li>Transport và infrastructure adapters.</li><li>Observability, resilience và shutdown.</li><li>Security baseline (TLS, secrets, redaction).</li><li>Test harness cho consumer services.</li><li>Convention và tooling cho developer.</li></ul></div>
+<div class="panel soft-green"><h3>Chassis không nên chịu trách nhiệm</h3><ul><li>Business rules, domain model và use cases.</li><li>Quyết định schema nghiệp vụ.</li><li>Ép buộc một ORM hoặc message broker duy nhất.</li><li>Thay thế Kubernetes, service mesh hoặc API gateway.</li><li>Ẩn hoàn toàn semantics riêng của từng backend.</li><li>Xây một web framework mới.</li></ul></div>
+</div>
+<h3>Nguyên tắc thiết kế</h3>
+<ol><li><strong>Explicit over magic:</strong> ưu tiên constructor injection, options rõ ràng, ít reflection.</li><li><strong>Small interfaces:</strong> interface do consumer định nghĩa, không tạo interface khổng lồ.</li><li><strong>Core independent from adapters:</strong> core không import driver của PostgreSQL, Kafka, Fiber…</li><li><strong>Lifecycle deterministic:</strong> thứ tự init/start/stop có thể dự đoán và kiểm thử.</li><li><strong>Composable:</strong> ứng dụng chỉ đăng ký đúng module cần dùng.</li><li><strong>Go idiomatic:</strong> tận dụng context, error wrapping, slog, net/http và thư viện chuẩn khi hợp lý.</li><li><strong>Testable by default:</strong> chassis cung cấp test harness first-class, không phải afterthought.</li><li><strong>Safe defaults:</strong> timeout, size limit, redaction, TLS minimum đều có default an toàn.</li></ol>
+<div class="callout good"><strong>Định vị đề xuất</strong><br>A modular application runtime and infrastructure toolkit for building production-ready Go microservices — with a first-class test harness and security baseline.</div>
+
+<h3 id="decisions">1.1. Quick decisions summary</h3>
+<p class="muted">Bảng tóm tắt các quyết định kiến trúc lớn cần chốt sớm. Đây là "at-a-glance view" — chi tiết nằm ở các section tương ứng. Dùng bảng này trong kick-off meeting để align team trước khi viết code.</p>
+<table>
+<thead><tr><th>Quyết định</th><th>Đề xuất</th><th>Lý do</th><th>Tham chiếu</th></tr></thead>
+<tbody>
+<tr><td>DI approach</td><td>Constructor injection; optional typed registry</td><td>Go idiomatic, dễ debug, không reflection</td><td>3.3</td></tr>
+<tr><td>Module identity</td><td>String name + typed key cho internal wiring</td><td>Cân bằng flexibility và type safety</td><td>3.1, Phase 1</td></tr>
+<tr><td>Config flow</td><td>Load ngoài app; truyền vào module constructors</td><td>Rõ ràng, dễ test; app-level config qua WithOption</td><td>Phase 2</td></tr>
+<tr><td>Config library</td><td>koanf (hoặc Viper) làm backend, không tự viết parser</td><td>Tránh reinvent the wheel</td><td>Phase 2</td></tr>
+<tr><td>Logger</td><td><code>log/slog</code> trực tiếp, wrapper chỉ khi thật cần</td><td>Stdlib đủ dùng; tránh wrapper vô nghĩa</td><td>Phase 2</td></tr>
+<tr><td>Error model</td><td>Custom <code>ChassisError</code> + sentinel errors + aggregate</td><td>Giữ module/phase context cho debugging</td><td>3.4</td></tr>
+<tr><td>Panic handling</td><td>Recover trong Init/Start/Stop, convert thành error</td><td>Một module bug không crash cả process</td><td>Phase 1</td></tr>
+<tr><td>Optional modules</td><td>Có, với criticality flag; health riêng</td><td>Production cần degraded mode</td><td>3.5</td></tr>
+<tr><td>Health aggregation</td><td>Critical unhealthy → unhealthy; optional unhealthy → degraded</td><td>Đúng cho K8s probes</td><td>Phase 2</td></tr>
+<tr><td>Liveness trong shutdown</td><td>Giữ <code>true</code> cho đến khi process exit</td><td>Tránh K8s kill trước khi drain xong</td><td>Phase 1, 2</td></tr>
+<tr><td>Middleware order</td><td>Trace → Recovery → Access log → Auth → Authz → Rate limit → Handler</td><td>Trace context cho panic; recovery trong access log</td><td>Phase 3</td></tr>
+<tr><td>Adapters ownership</td><td>Core: lifecycle, config, logger, health, HTTP, Postgres, Redis. Còn lại: community / on-demand</td><td>Tránh maintain burden khổng lồ</td><td>Phase 4</td></tr>
+<tr><td>Versioning</td><td>Core và adapter version riêng; semver cho cả hai</td><td>Cho phép phát hành độc lập</td><td>Phase 7</td></tr>
+<tr><td>Dependency budget</td><td>Core: &lt; 5 direct deps; adapters: theo nhu cầu</td><td>Giữ binary nhẹ, nâng cấp dễ</td><td>Phase 7, NFR</td></tr>
+<tr><td>Adoption</td><td>Staged adoption (5 stages); coexistence patterns</td><td>Existing services không thể big-bang migrate</td><td>Section 6</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="architecture">
+<div class="kicker">02 · System architecture</div><h2>Kiến trúc tổng thể</h2>
+<div class="panel">
+<div class="flow"><span>Business application<br><small>Domain · Use cases · Handlers</small></span><b>↕</b><span>Go Microservice Chassis<br><small>Runtime · Contracts · Adapters</small></span><b>↕</b><span>External infrastructure<br><small>DB · Broker · Cache · APIs</small></span></div>
+<p class="muted">Business layer phụ thuộc vào contract mà nó cần; runtime điều phối module; adapter kết nối với công nghệ cụ thể. Không để package core import ngược adapter.</p>
+</div>
+<h3>Các vùng kiến trúc</h3>
+<table><thead><tr><th>Vùng</th><th>Trách nhiệm</th><th>Ví dụ package</th></tr></thead><tbody>
+<tr><td>Application runtime</td><td>Khởi tạo app, registry, dependency graph, lifecycle, shutdown.</td><td><code>app</code>, <code>core/module</code></td></tr>
+<tr><td>Cross-cutting runtime</td><td>Config, logger, health, metadata, event bus, scheduler.</td><td><code>config</code>, <code>logger</code>, <code>health</code></td></tr>
+<tr><td>Transport</td><td>Inbound/outbound network communication.</td><td><code>transport/http</code>, <code>transport/grpc</code></td></tr>
+<tr><td>Infrastructure adapters</td><td>Database, broker, cache, object storage.</td><td><code>database/postgres</code>, <code>messaging/kafka</code></td></tr>
+<tr><td>Operational capabilities</td><td>Telemetry, metrics, tracing, retry, rate limit.</td><td><code>observability</code>, <code>resilience</code></td></tr>
+<tr><td>Security primitives</td><td>TLS config, secret provider, redaction, input limits.</td><td><code>security/tls</code>, <code>security/secrets</code></td></tr>
+<tr><td>Developer tooling</td><td>CLI, templates, generators, docs, test harness.</td><td><code>cmd/chassis</code>, <code>chassistest</code>, <code>templates</code></td></tr>
+</tbody></table>
+<h3>Quy tắc dependency</h3>
+<pre>Business code ───────► contracts it consumes
+                           ▲
+                           │
+App runtime ─────────► module contracts
+                           ▲
+                           │
+Adapters ────────────► contracts / third-party drivers
+
+Không cho phép:
+app ─────► database/postgres
+core ────► transport/fiber
+domain ──► chassis implementation details
+chassistest ──► adapter implementation (chỉ dùng contracts)</pre>
+</section>
+
+<section id="contracts">
+<div class="kicker">03 · Core API design</div><h2>Core contracts nên thiết kế trước</h2>
+<p>Đây là bản phác thảo để thảo luận, chưa phải API cuối cùng. Nên giữ contract tối thiểu và bổ sung capability qua interface nhỏ.</p>
+
+<h3>3.1. Module lifecycle</h3>
+<pre>type Module interface {
+    Name() string
+    Init(ctx context.Context) error
+    Start(ctx context.Context) error
+    Stop(ctx context.Context) error
+}
+
+type DependencyProvider interface {
+    DependsOn() []string
+}
+
+type Validator interface {
+    Validate(ctx context.Context) error
+}
+
+type HealthChecker interface {
+    Check(ctx context.Context) error
+}</pre>
+<p><strong>Quy ước:</strong> <code>Init</code> chuẩn bị tài nguyên và dependency; <code>Start</code> bắt đầu nhận traffic hoặc chạy goroutine; <code>Stop</code> dừng nhận việc mới, chờ việc đang chạy và giải phóng tài nguyên. Phải quy định rõ method nào được gọi khi giai đoạn trước thất bại.</p>
+
+<h3>3.2. Application API</h3>
+<pre>type App interface {
+    Register(modules ...Module) error
+    RegisterOptional(modules ...Module) error
+    Run(ctx context.Context) error
+    Shutdown(ctx context.Context) error
+}
+
+app := chassis.New(
+    chassis.WithName("notification-service"),
+    chassis.WithVersion("1.0.0"),
+    chassis.WithShutdownTimeout(30*time.Second),
+    chassis.WithStartupTimeout(60*time.Second),
+)</pre>
+
+<h4>Semantics của <code>App.Run(ctx)</code></h4>
+<ul>
+<li><strong>Blocking:</strong> <code>Run</code> block cho đến khi shutdown hoàn tất (hoặc startup fail).</li>
+<li><strong>Context:</strong> <code>ctx</code> là parent context cho toàn bộ runtime. Cancel <code>ctx</code> tương đương trigger shutdown. App cũng tự bắt signal nếu được cấu hình.</li>
+<li><strong>Return:</strong> trả <code>nil</code> nếu graceful shutdown; trả <code>*AggregateError</code> nếu có module fail trong startup hoặc shutdown.</li>
+<li><strong>Idempotency:</strong> gọi <code>Run</code> lần 2 trả <code>ErrAlreadyRunning</code>. Gọi <code>Shutdown</code> khi chưa <code>Run</code> trả <code>ErrNotRunning</code> hoặc no-op tùy policy.</li>
+<li><strong>Advanced:</strong> cung cấp <code>App.Wait() &lt;-chan struct{}</code> và <code>App.Err() error</code> cho use case cần observe lifecycle mà không block.</li>
+</ul>
+
+<h3>3.3. Dependency injection</h3>
+<ul><li>Giai đoạn đầu ưu tiên constructor injection: module nhận dependency qua constructor.</li><li>Nếu cần registry, chỉ cung cấp typed registration/resolution có kiểm soát.</li><li>Không dùng global service locator làm cơ chế mặc định.</li><li>Phát hiện duplicate module name, missing dependency và dependency cycle trước khi start.</li></ul>
+<div class="callout warn"><strong>Điểm cần chốt sớm:</strong> Chassis có thực sự cần container không? Với phần lớn service, constructor injection + module dependency graph đủ dùng. Một DI container tổng quát sẽ làm tăng độ phức tạp và khó debug.</div>
+
+<h4>String name vs typed key</h4>
+<p>Quyết định rõ ràng để tránh inconsistency:</p>
+<table>
+<thead><tr><th>Cơ chế</th><th>Dùng khi nào</th><th>Ví dụ</th></tr></thead>
+<tbody>
+<tr><td><strong>String name</strong></td><td>Cross-module boundary; module không biết nhau; declaration order quan trọng</td><td><code>DependsOn() []string</code> trả <code>["config", "logger"]</code></td></tr>
+<tr><td><strong>Typed key</strong></td><td>Internal wiring; module biết kiểu dependency; IDE-friendly</td><td><code>dep.Get[*sql.DB](ctx)</code> hoặc constructor injection</td></tr>
+</tbody>
+</table>
+<p>Khuyến nghị: string cho dependency graph (dễ debug, dễ visualize), typed key cho actual dependency resolution (an toàn, IDE hỗ trợ). Không dùng string key để resolve dependency tại runtime — dễ typo, khó refactor.</p>
+
+<h3 id="errors">3.4. Error taxonomy</h3>
+<p>Error handling nhất quán là nền tảng để debug production issue. Chassis cần định nghĩa error model rõ ràng trước khi viết code.</p>
+
+<h4>ChassisError</h4>
+<pre>type Phase string
+
+const (
+    PhaseRegister Phase = "register"
+    PhaseValidate Phase = "validate"
+    PhaseInit     Phase = "init"
+    PhaseStart    Phase = "start"
+    PhaseStop     Phase = "stop"
+    PhaseShutdown Phase = "shutdown"
+)
+
+type ChassisError struct {
+    Module   string   // module gây lỗi (empty nếu lỗi app-level)
+    Phase    Phase    // phase xảy ra lỗi
+    Code     string   // machine-readable code, ví dụ "MODULE_INIT_FAILED"
+    Cause    error    // wrapped error
+    Rollback []error  // lỗi khi rollback (nếu có)
+}
+
+func (e *ChassisError) Error() string
+func (e *ChassisError) Unwrap() error
+func (e *ChassisError) Is(target error) bool</pre>
+
+<h4>Sentinel errors</h4>
+<table>
+<thead><tr><th>Sentinel</th><th>Khi nào trả</th><th>Caller nên làm gì</th></tr></thead>
+<tbody>
+<tr><td><code>ErrDuplicateModule</code></td><td>Register trùng module name</td><td>Fix trong code, không retry</td></tr>
+<tr><td><code>ErrMissingDependency</code></td><td>Module khai báo dependency không tồn tại</td><td>Fix trong wiring</td></tr>
+<tr><td><code>ErrDependencyCycle</code></td><td>Dependency graph có cycle</td><td>Fix trong wiring; log cycle path</td></tr>
+<tr><td><code>ErrRegistrationClosed</code></td><td>Register sau khi Run</td><td>Fix trong code; không cho phép dynamic register</td></tr>
+<tr><td><code>ErrAlreadyRunning</code></td><td>Run được gọi lần 2</td><td>Idempotent hoặc reject tùy policy</td></tr>
+<tr><td><code>ErrShutdownTimeout</code></td><td>Shutdown vượt deadline</td><td>Log, điều tra module chậm</td></tr>
+<tr><td><code>ErrStartupTimeout</code></td><td>Startup vượt deadline</td><td>Log, điều tra module chậm</td></tr>
+<tr><td><code>ErrNotRunning</code></td><td>Shutdown khi chưa Run</td><td>Idempotent (no-op) hoặc reject</td></tr>
+</tbody>
+</table>
+
+<h4>Aggregate errors</h4>
+<p>Khi nhiều module fail trong shutdown, dùng custom aggregate để giữ module name + phase per error (thay vì <code>errors.Join</code> làm mất context):</p>
+<pre>type AggregateError struct {
+    Errors []*ChassisError
+}
+
+func (a *AggregateError) Error() string
+func (a *AggregateError) Unwrap() []error   // Go 1.20+ multi-unwrap
+func (a *AggregateError) HasModule(name string) bool
+func (a *AggregateError) FilterByPhase(p Phase) []*ChassisError</pre>
+
+<div class="callout warn"><strong>Quy ước wrapping:</strong> Luôn dùng <code>%w</code> (<code>fmt.Errorf("init failed: %w", err)</code>) thay vì <code>%v</code> để giữ error chain cho <code>errors.Is</code>/<code>errors.As</code>. Với lỗi từ lifecycle methods, luôn wrap trong <code>ChassisError</code> để caller có đủ module name + phase.</div>
+
+<h3 id="optional">3.5. Optional và required modules</h3>
+<p>Không phải module nào cũng critical như nhau. PostgreSQL down có thể là outage; Redis cache down chỉ là degraded.</p>
+
+<pre>// Required (default): fail → app fail
+app.Register(postgres.New(cfg.DB))
+
+// Optional: fail → degraded mode, app vẫn chạy
+app.RegisterOptional(
+    redis.New(cfg.Redis),
+    metrics.New(cfg.Metrics),
+)
+
+// Hoặc explicit
+app.Register(
+    postgres.New(cfg.DB).AsRequired(),
+    redis.New(cfg.Redis).AsOptional(),
+)</pre>
+
+<h4>Semantics</h4>
+<table>
+<thead><tr><th>Khía cạnh</th><th>Required module</th><th>Optional module</th></tr></thead>
+<tbody>
+<tr><td>Init fail</td><td>App fail, rollback toàn bộ</td><td>Log, mark degraded, tiếp tục</td></tr>
+<tr><td>Start fail</td><td>App fail, rollback toàn bộ</td><td>Log, mark degraded, tiếp tục</td></tr>
+<tr><td>Runtime unhealthy</td><td>Readiness false (nếu critical)</td><td>Status degraded, readiness vẫn true</td></tr>
+<tr><td>Stop fail</td><td>Aggregate error, các module khác vẫn stop</td><td>Log warning, tiếp tục stop modules khác</td></tr>
+<tr><td>Health endpoint</td><td>Ảnh hưởng status</td><td>Chỉ hiện trong chi tiết</td></tr>
+<tr><td>Metric</td><td><code>chassis_module_up{criticality="required"}</code></td><td><code>chassis_module_up{criticality="optional"}</code></td></tr>
+</tbody>
+</table>
+
+<h4>Degraded mode considerations</h4>
+<ul>
+<li>Business logic phải có fallback path khi optional module unavailable (ví dụ: bỏ qua cache).</li>
+<li>Document rõ degraded behavior trong module doc.</li>
+<li>Metric <code>chassis_degraded_modules</code> để alert khi có optional module down.</li>
+<li>Optional module có thể có circuit breaker để tránh hammer dependency đang down.</li>
+<li>Health status tổng hợp: <code>healthy</code> | <code>degraded</code> | <code>unhealthy</code>.</li>
+</ul>
+</section>
+
+<section id="security">
+<div class="kicker">04 · Security baseline</div>
+<h2>Security baseline cho production</h2>
+<p class="lead">Chassis là shared infrastructure — sai sót security ở đây ảnh hưởng toàn bộ service. Baseline này là mức tối thiểu phải có trước khi release v0.x.</p>
+
+<h3>Transport security</h3>
+<ul>
+<li>TLS 1.2 minimum, ưu tiên 1.3. Không cho phép downgrade.</li>
+<li>mTLS cho service-to-service nội bộ (nếu dùng service mesh hoặc internal CA).</li>
+<li>Certificate rotation: hỗ trợ reload cert không cần restart process (dùng <code>tls.Config.GetCertificate</code>).</li>
+<li>Cipher suite policy rõ ràng, không dùng cipher yếu.</li>
+<li>HTTP server: bind localhost cho admin/metrics mặc định; main API mới bind public.</li>
+<li>Không disable certificate verification trong production code.</li>
+</ul>
+
+<h3>Secrets management</h3>
+<ul>
+<li>Secret reference thay vì plaintext trong config: <code>${secret:db_password}</code> hoặc tương đương.</li>
+<li>Hỗ trợ ít nhất: env var, file, và pluggable secret provider (Vault, AWS Secrets Manager, K8s Secret).</li>
+<li>Không log secret value — redaction mặc định cho fields có tên <code>*password*</code>, <code>*token*</code>, <code>*secret*</code>, <code>*key*</code>.</li>
+<li>Secret rotation hook: module cần secret reload khi rotate.</li>
+<li>Không lưu secret trong memory lâu hơn cần thiết; zero-out nếu có thể.</li>
+<li>Secret không xuất hiện trong error messages, stack traces, hoặc debug dumps.</li>
+</ul>
+
+<h3>Admin và debug endpoints</h3>
+<table>
+<thead><tr><th>Endpoint</th><th>Default binding</th><th>Auth</th></tr></thead>
+<tbody>
+<tr><td><code>/metrics</code> (Prometheus)</td><td>Localhost hoặc port riêng</td><td>Optional</td></tr>
+<tr><td><code>/debug/pprof</code></td><td>Localhost only</td><td>Required nếu public</td></tr>
+<tr><td><code>/health</code>, <code>/ready</code>, <code>/live</code></td><td>Port riêng</td><td>Không cần (cho probe)</td></tr>
+<tr><td><code>/config</code> (dump)</td><td>Localhost only, dev mode</td><td>Required</td></tr>
+<tr><td><code>/admin/*</code></td><td>Port riêng</td><td>Required</td></tr>
+</tbody>
+</table>
+
+<div class="callout danger"><strong>Không bật pprof trên public port.</strong> pprof leak memory layout, goroutine dump (có thể chứa secret), và cho phép DoS. Chỉ enable khi cần debug, qua feature flag có auth. Tương tự với <code>/config</code> dump — phải redact secret fields.</div>
+
+<h3>Supply chain</h3>
+<ul>
+<li>SBOM tự động generate (Syft, CycloneDX).</li>
+<li>Dependency scanning trong CI (govulncheck, Dependabot/Renovate).</li>
+<li>License review trước khi thêm dependency mới.</li>
+<li>Reproducible builds: pin Go version, go.sum verified, build flags documented.</li>
+<li>Signed releases (cosign/GPG).</li>
+<li>Không dùng <code>replace</code> directive trỏ tới fork cá nhân trong public module.</li>
+</ul>
+
+<h3>Input validation boundary</h3>
+<ul>
+<li>Max body size (default 1MB, configurable per route).</li>
+<li>Max header size (default 16KB).</li>
+<li>Read header timeout (default 5s), read body timeout (default 30s).</li>
+<li>Request timeout per route (default 30s).</li>
+<li>Không dùng <code>io.ReadAll</code> không bound — dùng <code>http.MaxBytesReader</code>.</li>
+<li>Query param length limit, URL length limit.</li>
+<li>Chống slowloris: idle timeout, header timeout.</li>
+</ul>
+
+<h3>Error response sanitization</h3>
+<ul>
+<li>Không leak internal error message, stack trace, file path, SQL query ra ngoài.</li>
+<li>Client error chỉ trả error code + generic message + request ID.</li>
+<li>Server error log chi tiết, trả 500 generic.</li>
+<li>Không trả version của dependency trong response header hoặc body.</li>
+<li>Không trả DB column name / table name trong validation error.</li>
+</ul>
+
+<h3>Logging và tracing security</h3>
+<ul>
+<li>Redaction list bắt buộc: <code>Authorization</code>, <code>Cookie</code>, <code>Set-Cookie</code>, <code>X-Api-Key</code>, query params có tên <code>token*</code>, <code>api_key</code>, <code>password</code>, <code>secret</code>, body của auth endpoints.</li>
+<li>PII: log strategy phải document, có thể opt-in không log.</li>
+<li>Trace attributes: không put secret trong span attributes.</li>
+<li>Sampling strategy phải không sample full-body error response có thể chứa secret.</li>
+<li>Redaction phải case-insensitive và testable (<code>chassistest</code> cung cấp helper).</li>
+</ul>
+
+<div class="deliver"><strong>Definition of Done — Security baseline</strong><div class="checklist">
+<label><input type="checkbox"> TLS config có minimum version và cipher policy.</label>
+<label><input type="checkbox"> Secret reference mechanism hoạt động; không có plaintext secret trong config example.</label>
+<label><input type="checkbox"> Admin/metrics/pprof endpoints có binding policy và auth policy.</label>
+<label><input type="checkbox"> SBOM generation và dependency scanning trong CI.</label>
+<label><input type="checkbox"> Input size limits và timeouts có default an toàn.</label>
+<label><input type="checkbox"> Error response không leak internal details.</label>
+<label><input type="checkbox"> Redaction đã test với các field nhạy cảm đã biết.</label>
+<label><input type="checkbox"> Cert rotation hoạt động không cần restart process.</label>
+</div></div>
+</section>
+
+<section id="phase0" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 0</div><h2>Architecture & Foundation</h2></div><span class="tag p0">P0 · Bắt buộc</span></div>
+<p class="lead">Mục tiêu: thống nhất boundary, conventions và các quyết định ảnh hưởng đến toàn bộ vòng đời project trước khi xây module.</p>
+<h3>Workstreams</h3>
+<table><thead><tr><th>Hạng mục</th><th>Việc cần làm</th><th>Kết quả</th></tr></thead><tbody>
+<tr><td>Product scope</td><td>Chốt use cases, non-goals, nhóm người dùng và mức abstraction.</td><td>Product scope / README</td></tr>
+<tr><td>Architecture</td><td>Phân vùng core, runtime, adapters, tooling; xác định dependency direction.</td><td>Architecture diagram</td></tr>
+<tr><td>Module contract</td><td>Định nghĩa Name, Init, Start, Stop và optional capabilities.</td><td>Module RFC</td></tr>
+<tr><td>Error model</td><td>Quy ước sentinel errors, wrapping, errors.Join và error context.</td><td>Error conventions (xem 3.4)</td></tr>
+<tr><td>Context model</td><td>Phân biệt app context, startup context, runtime context, shutdown context.</td><td>Context lifecycle ADR</td></tr>
+<tr><td>Versioning</td><td>Semantic versioning, compatibility policy, deprecation policy. Version riêng cho core và adapters.</td><td>Release policy</td></tr>
+<tr><td>Quality baseline</td><td>Go version, lint, test layout, race test, benchmark conventions.</td><td>CI baseline</td></tr>
+<tr><td>Security baseline</td><td>Chốt TLS policy, secret reference format, redaction list.</td><td>Security RFC (xem 04)</td></tr>
+</tbody></table>
+<h3>ADR cần viết</h3>
+<ul><li>ADR-001: một Go module hay multi-module repository?</li><li>ADR-002: lifecycle contract và startup rollback semantics.</li><li>ADR-003: dependency graph và constructor injection.</li><li>ADR-004: logging abstraction hay expose <code>*slog.Logger</code>?</li><li>ADR-005: transport abstraction và adapter boundaries.</li><li>ADR-006: config library và precedence rules.</li><li>ADR-007: error model — ChassisError + sentinel + aggregate.</li><li>ADR-008: optional module semantics và degraded mode.</li><li>ADR-009: security baseline — TLS, secrets, redaction.</li><li>ADR-010: adapter versioning và compatibility.</li></ul>
+<div class="deliver"><strong>Definition of Done</strong><div class="checklist">
+<label><input type="checkbox"> Có sơ đồ dependency direction và package boundary.</label>
+<label><input type="checkbox"> Có ADR cho các quyết định có ảnh hưởng lớn.</label>
+<label><input type="checkbox"> Có convention về error, context, logging và testing.</label>
+<label><input type="checkbox"> Có skeleton repository build/test được.</label>
+<label><input type="checkbox"> Có Quick Decisions Summary được team align.</label>
+</div></div>
+</section>
+
+<section id="phase1" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 1</div><h2>Application Lifecycle Engine</h2></div><span class="tag p0">P0 · Trái tim</span></div>
+<p class="lead">Mục tiêu: điều phối toàn bộ module từ registration, validation, initialization, startup đến shutdown một cách deterministic và an toàn.</p>
+<h3>1. Module registry</h3>
+<ul><li>Đăng ký module trước khi app chạy; từ chối đăng ký sau khi runtime đã bắt đầu.</li><li>Module name phải duy nhất; báo lỗi rõ nếu trùng tên.</li><li>Lưu metadata, dependencies và capabilities.</li><li>Không cho module tự ý mutate registry trong lúc start.</li><li>Track criticality (required/optional) cho mỗi module.</li></ul>
+<h3>2. Dependency graph</h3>
+<ul><li>Resolve dependency theo tên hoặc typed key.</li><li>Validate dependency tồn tại.</li><li>Phát hiện circular dependency và in ra cycle path.</li><li>Topological sort để tạo startup order.</li><li>Shutdown theo thứ tự ngược.</li><li>Cho phép nhiều module độc lập ở cùng một level; chỉ parallelize khi semantics an toàn và có thiết kế rõ.</li></ul>
+<h3>3. Lifecycle state machine</h3>
+<div class="flow"><span>Created</span><b>→</b><span>Initializing</span><b>→</b><span>Starting</span><b>→</b><span>Running</span><b>→</b><span>Stopping</span><b>→</b><span>Stopped</span></div>
+<p>State bổ sung có thể gồm <code>Failed</code>. Mỗi transition phải được bảo vệ concurrency; không cho phép Run/Shutdown chạy đồng thời gây race hoặc double-close.</p>
+<h3>4. Startup và rollback</h3>
+<ol><li>Validate app options và module registry.</li><li>Resolve dependency graph.</li><li>Validate cấu hình và module capabilities.</li><li>Init module theo dependency order.</li><li>Start module theo dependency order.</li><li>Nếu Init/Start thất bại: dừng các module đã start thành công theo reverse order; giải phóng tài nguyên đã Init theo policy đã định.</li><li>Trả lỗi gốc kèm module name và phase; giữ đủ thông tin rollback error.</li><li>Optional module fail → log, mark degraded, tiếp tục. Required module fail → fail toàn bộ.</li></ol>
+<h3>5. Graceful shutdown</h3>
+<ol><li>Chuyển app sang trạng thái stopping, từ chối start mới.</li><li>Đánh dấu readiness false.</li><li><strong>Liveness giữ nguyên</strong> — xem callout bên dưới.</li><li>Ngừng nhận request và message mới.</li><li>Dừng scheduler/worker hoặc consumer theo thứ tự đã cấu hình.</li><li>Chờ in-flight request/task trong deadline.</li><li>Flush telemetry/logging nếu có.</li><li>Đóng database, cache, broker và tài nguyên nền.</li><li>Trả aggregate error nếu có nhiều lỗi shutdown.</li></ol>
+<div class="callout warn"><strong>Liveness trong shutdown:</strong> Readiness phải chuyển <code>false</code> ngay khi bắt đầu shutdown, nhưng liveness <strong>phải giữ nguyên <code>true</code></strong> cho đến khi process exit. Nếu liveness chuyển false trong shutdown, Kubernetes có thể kill process trước khi drain xong → mất in-flight request. Đây là subtle bug phổ biến và rất khó debug trong production.</div>
+<h3>6. Signal handling</h3>
+<p>Hỗ trợ SIGINT/SIGTERM tại lớp entrypoint. Nên tách signal handling khỏi lifecycle engine để app có thể được nhúng và test mà không cần OS signal. Cung cấp <code>chassistest.SendSignal</code> để test mà không cần OS signal thật.</p>
+<h3>7. Timeout và idempotency</h3>
+<ul><li>Mỗi module stop nhận context deadline.</li><li>Có global shutdown timeout và có thể có per-module timeout.</li><li><strong>Startup timeout per module:</strong> mỗi module có deadline riêng cho Init và Start (default + override). Module hang quá deadline → coi như fail và trigger rollback.</li><li>Có global startup timeout (tổng thời gian từ process start đến ready).</li><li>Stop nhiều lần phải có semantics rõ ràng, thường là idempotent.</li><li>Không dùng context đã bị cancel của runtime làm context shutdown; tạo shutdown context mới có deadline.</li></ul>
+<pre>runCtx, cancelRun := context.WithCancel(parent)
+defer cancelRun()
+
+// Khi nhận tín hiệu dừng:
+cancelRun() // báo các thành phần runtime ngừng công việc mới
+
+shutdownCtx, cancelShutdown := context.WithTimeout(
+    context.Background(),
+    30*time.Second,
+)
+defer cancelShutdown()
+
+err := app.Shutdown(shutdownCtx)</pre>
+<div class="callout warn"><strong>Quan trọng:</strong> Shutdown context nên độc lập với context runtime đã bị cancel. Nếu tái sử dụng context đã cancel, các module có thể thoát ngay mà không kịp flush hoặc drain.</div>
+
+<h3>8. Panic handling trong lifecycle methods</h3>
+<p>Nếu <code>Module.Init/Start/Stop</code> panic, chassis phải recover và convert thành error. Không để một module bug crash toàn bộ process:</p>
+<pre>func (a *App) safeCall(ctx context.Context, m Module, phase Phase, fn func() error) (err error) {
+    defer func() {
+        if r := recover(); r != nil {
+            err = &ChassisError{
+                Module: m.Name(),
+                Phase:  phase,
+                Code:   "PANIC",
+                Cause:  fmt.Errorf("panic: %v\n%s", r, debug.Stack()),
+            }
+        }
+    }()
+    return fn()
+}</pre>
+<ul>
+<li>Panic trong <code>Init/Start</code> của required module → treat như fail, trigger rollback.</li>
+<li>Panic trong <code>Stop</code> → log với stack trace, tiếp tục stop các module khác.</li>
+<li>Stack trace phải được log ở mức error với đầy đủ context (module name, phase).</li>
+<li>Không expose stack trace ra client — chỉ trong server logs.</li>
+</ul>
+
+<h3>9. Concurrency safety</h3>
+<ul>
+<li>State transition phải atomic; dùng mutex hoặc atomic operations.</li>
+<li><code>Run</code> và <code>Shutdown</code> gọi đồng thời → một trong hai phải win, cái kia trả error rõ ràng (không deadlock).</li>
+<li><code>Shutdown</code> gọi nhiều lần → idempotent, lần 2+ trả error hoặc block cho đến khi lần 1 xong.</li>
+<li>Signal đến trong khi startup chưa xong → cancel startup, rollback, exit sạch.</li>
+<li>Test race condition với <code>go test -race</code>.</li>
+</ul>
+
+<div class="deliver"><strong>Definition of Done</strong><div class="checklist">
+<label><input type="checkbox"> Register, duplicate detection, missing dependency và cycle detection hoạt động.</label>
+<label><input type="checkbox"> Init/Start đúng thứ tự; Stop theo reverse order.</label>
+<label><input type="checkbox"> Startup failure rollback được kiểm thử.</label>
+<label><input type="checkbox"> SIGTERM không làm mất request/task trong shutdown budget.</label>
+<label><input type="checkbox"> Liveness giữ true trong shutdown; readiness false ngay khi bắt đầu stop.</label>
+<label><input type="checkbox"> Concurrent Run/Shutdown không gây race, deadlock hoặc double-close.</label>
+<label><input type="checkbox"> Panic trong Init/Start/Stop được recover với stack trace log.</label>
+<label><input type="checkbox"> Per-module startup timeout hoạt động; hang module được detect.</label>
+<label><input type="checkbox"> Integration test xác nhận thứ tự lifecycle và error propagation.</label>
+</div></div>
+</section>
+
+<section id="phase2" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 2</div><h2>Internal Runtime Modules</h2></div><span class="tag p0">P0 / P1</span></div>
+<p class="lead">Mục tiêu: cung cấp các module nền tảng mà phần lớn service cần, nhưng vẫn cho phép thay implementation.</p>
+<h3>2.1 Configuration</h3>
+<ul><li>Load từ file, environment variables và defaults.</li><li>Quy định precedence rõ ràng, ví dụ: defaults → file → env → explicit overrides.</li><li>Parse duration, size, URL và typed values.</li><li>Validate required fields và cross-field constraints.</li><li>Secret không được log; hỗ trợ secret reference thay vì lưu plaintext trong repository.</li><li>Hot reload chỉ triển khai khi có use case; phải định nghĩa atomic update và callback failure.</li></ul>
+<p><strong>Gợi ý:</strong> koanf hoặc Viper làm backend; Chassis chỉ định nghĩa cách cấu hình và validation, không cần tự viết parser.</p>
+
+<h4>Config schema và validation pattern</h4>
+<ul>
+<li>Config struct với tags cho validation (ví dụ <code>validate:"required,url"</code>).</li>
+<li>Cross-field validation qua method <code>Validate() error</code> trên config struct.</li>
+<li>Có thể generate docs từ schema (ví dụ <code>chassis config docs</code>).</li>
+<li>Config version migration: khi schema thay đổi, có path chuyển đổi tự động hoặc clear error message.</li>
+</ul>
+
+<h3>2.2 Logger</h3>
+<ul><li>Structured logging, JSON cho production và console cho local development.</li><li>Fields chuẩn: service, version, environment, request_id, trace_id, span_id.</li><li>Context-aware logging và log level.</li><li>Redaction cho token, password, credential và PII.</li><li>Flush/Sync trong shutdown nếu backend yêu cầu.</li></ul>
+<p>Đề xuất bắt đầu bằng <code>log/slog</code>. Chỉ tạo wrapper nếu có nhu cầu thực tế về field model, context enrichment hoặc thay backend.</p>
+<ul>
+<li>Sampling cho high-volume logs (ví dụ: 1/100 access logs, giữ 100% errors).</li>
+<li>Async writer với bounded queue để tránh block on stdout.</li>
+<li>Không log trong hot path nếu có thể tránh (dùng <code>logger.Enabled(ctx, level)</code>).</li>
+</ul>
+
+<h3>2.3 Health manager</h3>
+<table><thead><tr><th>Probe</th><th>Câu hỏi</th><th>Hành vi</th></tr></thead><tbody><tr><td>Liveness</td><td>Process có còn hoạt động?</td><td>Không nên phụ thuộc mọi external dependency. Giữ <code>true</code> trong shutdown.</td></tr><tr><td>Readiness</td><td>Service có nhận traffic được?</td><td>False khi startup chưa xong hoặc đang shutdown.</td></tr><tr><td>Startup</td><td>Khởi tạo đã hoàn tất?</td><td>Giúp orchestrator không kiểm tra liveness quá sớm.</td></tr></tbody></table>
+<p>Health checker nên có timeout, trạng thái degraded/unhealthy và output không lộ credential hay thông tin nhạy cảm.</p>
+
+<h4>Health aggregation semantics</h4>
+<table>
+<thead><tr><th>Tình huống</th><th>Status</th><th>Readiness</th><th>Liveness</th></tr></thead>
+<tbody>
+<tr><td>Tất cả module healthy</td><td><code>healthy</code></td><td><code>true</code></td><td><code>true</code></td></tr>
+<tr><td>Chỉ optional module unhealthy</td><td><code>degraded</code></td><td><code>true</code></td><td><code>true</code></td></tr>
+<tr><td>Required module unhealthy</td><td><code>unhealthy</code></td><td><code>false</code></td><td><code>true</code></td></tr>
+<tr><td>Startup chưa xong</td><td><code>starting</code></td><td><code>false</code></td><td><code>true</code></td></tr>
+<tr><td>Đang shutdown</td><td><code>draining</code></td><td><code>false</code></td><td><code>true</code></td></tr>
+</tbody>
+</table>
+<div class="callout warn"><strong>Liveness trong shutdown:</strong> Khi nhận SIGTERM, readiness chuyển <code>false</code> ngay lập tức để ngừng nhận traffic mới, nhưng <strong>liveness phải giữ <code>true</code> cho đến khi process exit</strong>. Kubernetes dùng liveness để quyết định restart container — nếu liveness false trong shutdown, K8s sẽ kill process trước khi drain xong. Đây là lỗi cực kỳ phổ biến.</div>
+
+<h4>Health check semantics</h4>
+<ul>
+<li>Per-module timeout (default 2s, override per module).</li>
+<li>Result caching: kết quả health check có thể cache 1-5 giây để tránh hammer DB mỗi 5s.</li>
+<li>Health check endpoint trả JSON với schema rõ ràng: <code>{"status":"degraded","checks":[...]}</code>.</li>
+<li>Không leak internal error message ra health endpoint public.</li>
+<li>Health check không phụ thuộc lẫn nhau (module A health không gọi module B).</li>
+</ul>
+
+<h3>2.4 Scheduler</h3>
+<ul><li>Register cron và one-shot jobs.</li><li>Job identity, enable/disable, cancellation.</li><li>Concurrency policy: allow, skip hoặc replace overlapping run.</li><li>Timeout, retry policy và panic recovery.</li><li>Graceful stop: ngừng trigger mới và chờ job đang chạy trong deadline.</li><li>Metrics: run count, duration, failure, last success.</li><li>Fake clock support cho testing.</li></ul>
+<h3>2.5 Worker pool</h3>
+<ul><li>Bounded queue để kiểm soát memory và backpressure.</li><li>Configurable worker count và queue capacity.</li><li>Task context, timeout, cancellation.</li><li>Panic recovery có log/metric và stack trace; không âm thầm bỏ task.</li><li>Shutdown policy: drain queue hay reject pending task (mặc định: drain với timeout).</li><li>Không tự retry task không idempotent.</li></ul>
+<h3>2.6 Internal event bus</h3>
+<p>Chỉ dùng cho in-process events, không thay thế Kafka/RabbitMQ. Cần định nghĩa synchronous/asynchronous dispatch, handler error policy, ordering và cancellation. Tránh event bus toàn cục khiến luồng điều khiển khó truy vết.</p>
+<h3>2.7 Metadata</h3>
+<p>Chuẩn hóa app name, version, environment, commit SHA, build time, Go version và instance identity. Build metadata nên được inject lúc build; không dùng metadata để làm định danh bảo mật.</p>
+<div class="deliver"><strong>Definition of Done</strong><div class="checklist">
+<label><input type="checkbox"> Config có precedence, validation, secret redaction và schema docs.</label>
+<label><input type="checkbox"> Logger có correlation/trace fields, sampling và shutdown behavior.</label>
+<label><input type="checkbox"> Health có startup, readiness, liveness riêng; aggregation semantics rõ ràng.</label>
+<label><input type="checkbox"> Liveness giữ true trong shutdown; readiness false khi bắt đầu stop.</label>
+<label><input type="checkbox"> Scheduler/worker có bounded concurrency và shutdown semantics.</label>
+<label><input type="checkbox"> Mỗi module có unit test và ví dụ sử dụng độc lập.</label>
+</div></div>
+</section>
+
+<section id="phase3" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 3</div><h2>Transport Layer</h2></div><span class="tag p1">P1 · Integration</span></div>
+<p class="lead">Mục tiêu: chuẩn hóa inbound/outbound communication, nhưng không tạo một web framework mới.</p>
+<h3>HTTP server</h3>
+<ul><li>Lifecycle: bind, serve, readiness, graceful shutdown.</li><li>Adapter cho <code>net/http</code> trước; Fiber/Gin là adapter bổ sung nếu có nhu cầu.</li><li>Middleware: request ID, recovery, access log, tracing, CORS, auth hook, rate limit.</li><li>Timeout: read header, read, write, idle và request deadline.</li><li>Expose metrics và health endpoint.</li><li>Không hard-code routing hoặc business handler vào app core.</li></ul>
+
+<h4>Multiple servers pattern</h4>
+<p>Nhiều service cần nhiều hơn một listener: main API, admin, metrics, health, debug. Chassis phải hỗ trợ pattern này first-class:</p>
+<pre>// Đặt tên rõ ràng cho từng server
+app.Register(
+    httpserver.New("http-main", cfg.HTTP.Main, apiRouter),
+    httpserver.New("http-admin", cfg.HTTP.Admin, adminRouter),
+    httpserver.New("http-metrics", cfg.HTTP.Metrics, metricsRouter),
+)
+
+// Port conflict detection khi register
+// Shutdown ordering: main trước, admin/metrics sau
+// Default: admin/metrics bind localhost nếu không explicit config</pre>
+<ul>
+<li><strong>Naming convention:</strong> <code>http-main</code>, <code>http-admin</code>, <code>http-metrics</code>, <code>http-health</code>, <code>http-debug</code>.</li>
+<li><strong>Port conflict detection:</strong> hai server bind cùng port → fail sớm khi register.</li>
+<li><strong>Shutdown order:</strong> main API stop trước (drain traffic), sau đó admin/metrics/debug. Health endpoint giữ đến cuối để orchestrator biết status.</li>
+<li><strong>Default binding:</strong> admin/metrics/debug bind localhost (hoặc port riêng) trừ khi explicit config. Main API bind <code>:port</code>.</li>
+<li><strong>Auth policy per server:</strong> main server dùng service auth; admin server dùng separate auth hoặc mTLS; metrics/health thường không auth nhưng port riêng.</li>
+</ul>
+
+<h3>HTTP client</h3>
+<ul><li>Connection pooling và transport reuse.</li><li>Timeout mặc định và per-request override.</li><li>Trace propagation và request ID propagation.</li><li>Retry chỉ cho operation an toàn hoặc có idempotency key.</li><li>Giới hạn response body và hỗ trợ streaming.</li><li>Redact header nhạy cảm khi log.</li></ul>
+<h3>gRPC</h3>
+<ul><li>Server/client lifecycle, interceptors, health service.</li><li>Deadline propagation, metadata propagation.</li><li><strong>GracefulStop có timeout và fallback Stop:</strong> <code>GracefulStop()</code> block vĩnh viễn nếu có streaming RPC đang mở. Phải force <code>Stop()</code> sau timeout.</li><li>Streaming handlers phải listen <code>ctx.Done()</code> để exit sớm khi shutdown.</li><li>Reflection chỉ bật ở môi trường phù hợp.</li></ul>
+
+<h3>Middleware pipeline</h3>
+<p>Thứ tự middleware có tradeoff quan trọng — cần cân nhắc kỹ:</p>
+<pre>Incoming request
+  → Trace extraction / span
+  → Recovery (defer; convert panic → 500)
+  → Request ID
+  → Access logging (defer; log cả panic case)
+  → IP-based rate limit (cheap, chống DoS trước auth)
+  → Authentication
+  → Authorization
+  → Per-user rate limit (accurate, sau auth)
+  → Handler
+  → Response metrics</pre>
+
+<h4>Middleware ordering tradeoffs</h4>
+<table>
+<thead><tr><th>Quyết định</th><th>Ưu</th><th>Nhược</th><th>Recommendation</th></tr></thead>
+<tbody>
+<tr><td>Trace trước Recovery</td><td>Panic có trace context</td><td>Trace setup có thể panic (rare)</td><td><strong>Trace trước</strong></td></tr>
+<tr><td>Recovery trong Access log</td><td>Log được cả panic case</td><td>Phức tạp hơn</td><td><strong>Access log bao Recovery</strong> (dùng defer)</td></tr>
+<tr><td>IP rate limit trước Auth</td><td>Chống DoS trước khi tốn CPU cho auth</td><td>User experience kém nếu NAT</td><td><strong>Layered: IP trước, per-user sau</strong></td></tr>
+<tr><td>Rate limit sau Authz</td><td>Rate limit chính xác per role</td><td>Request chưa auth vẫn tốn CPU</td><td><strong>Xem xét theo use case</strong></td></tr>
+</tbody>
+</table>
+<div class="callout warn"><strong>Không log body mặc định</strong> vì rủi ro PII, credential và chi phí. Nếu cần log body cho debugging, phải có feature flag, redaction, và sampling.</div>
+
+<h3>WebSocket và hijacked connections</h3>
+<p><code>http.Server.Shutdown()</code> <strong>không wait</strong> cho hijacked connections (WebSocket, raw TCP). Cần explicit handling:</p>
+<pre>// Track hijacked connections riêng (dùng ConnState hook)
+// Shutdown flow:
+// 1. srv.Shutdown(ctx) — wait cho normal requests
+// 2. Gửi close frame cho WebSocket connections
+// 3. srv.Close() nếu vẫn còn sau timeout</pre>
+
+<div class="deliver"><strong>Definition of Done</strong><div class="checklist">
+<label><input type="checkbox"> Server shutdown không nhận connection/request mới và drain request đang chạy.</label>
+<label><input type="checkbox"> WebSocket/hijacked connections được close đúng cách khi shutdown.</label>
+<label><input type="checkbox"> Client timeout và cancellation được test.</label>
+<label><input type="checkbox"> Trace context được propagate qua inbound/outbound.</label>
+<label><input type="checkbox"> Middleware có test thứ tự, panic và error response.</label>
+<label><input type="checkbox"> Multiple servers pattern hoạt động; port conflict detection.</label>
+<label><input type="checkbox"> gRPC GracefulStop có timeout và force Stop fallback.</label>
+</div></div>
+</section>
+
+<section id="phase4" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 4</div><h2>Infrastructure Adapters</h2></div><span class="tag p1">P1 / P2</span></div>
+<p class="lead">Mục tiêu: cung cấp adapter có lifecycle, health, metrics và tracing nhất quán; không che giấu semantics riêng của công nghệ.</p>
+
+<h3>Adapter ownership policy</h3>
+<div class="callout"><strong>Không cố gắng maintain tất cả adapters trong core repo.</strong> Danh sách adapters trong repository structure là roadmap dài hạn, không phải cam kết core team maintain tất cả.</div>
+<table>
+<thead><tr><th>Nhóm</th><th>Ownership</th><th>Cam kết</th></tr></thead>
+<tbody>
+<tr><td>Core (lifecycle, config, logger, health, HTTP, Postgres, Redis)</td><td>Core team</td><td>Full support, semver, test coverage &gt; 80%</td></tr>
+<tr><td>Extended (gRPC, Kafka, S3, MongoDB, SMTP)</td><td>Core team hoặc community</td><td>Best effort; integration tests required</td></tr>
+<tr><td>Community (RabbitMQ, NATS, external APIs)</td><td>Community</td><td>Community maintained; core team review</td></tr>
+</tbody>
+</table>
+<p>Adapters phức tạp (Kafka, gRPC) nên có repo riêng để tránh bloat go.mod của core.</p>
+
+<h3>Database</h3>
+<table><thead><tr><th>Adapter</th><th>Scope ban đầu</th><th>Yêu cầu chung</th></tr></thead><tbody>
+<tr><td>PostgreSQL</td><td>Connection pool, ping, transaction helper, migration integration.</td><td>Pool sizing, timeout, health, metrics, tracing, close.</td></tr>
+<tr><td>MySQL</td><td>Connection pool và transaction.</td><td>Driver config, health, metrics, close.</td></tr>
+<tr><td>MongoDB</td><td>Client, database selection, session/transaction integration.</td><td>Connect timeout, ping, disconnect.</td></tr>
+<tr><td>Redis</td><td>Client, cluster/sentinel tùy nhu cầu.</td><td>Pool, timeout, health, metrics, close.</td></tr>
+</tbody></table>
+<p>Không xây một ORM chung cho tất cả database. Ưu tiên expose native client hoặc một wrapper mỏng có giá trị rõ ràng.</p>
+
+<h3>Messaging</h3>
+<table><thead><tr><th>Adapter</th><th>Semantics cần giữ rõ</th></tr></thead><tbody>
+<tr><td>Kafka</td><td>Partitions, offsets, consumer groups, rebalance, commit semantics.</td></tr>
+<tr><td>RabbitMQ</td><td>Exchange, queue, routing key, ack/nack, prefetch, DLX.</td></tr>
+<tr><td>NATS / JetStream</td><td>Subject, stream, durable consumer, ack policy, redelivery.</td></tr>
+<tr><td>Redis Streams</td><td>Consumer group, pending entries, claim và acknowledgement.</td></tr>
+</tbody></table>
+<p>Contract chung chỉ nên bao phủ use case phổ biến như publish/consume, message metadata, handler và lifecycle. Những tính năng đặc thù phải truy cập được qua adapter-specific options hoặc native client.</p>
+
+<h3>Messaging reliability checklist</h3>
+<ul><li>At-least-once delivery thường đồng nghĩa handler phải idempotent.</li><li>Retry có giới hạn, backoff và phân loại lỗi retryable/non-retryable.</li><li>DLQ hoặc parking-lot queue có observability.</li><li>Commit/ack chỉ sau khi xử lý thành công theo semantics broker.</li><li>Graceful shutdown dừng nhận message mới và chờ in-flight handler.</li><li>Propagate trace context qua message headers.</li><li>Không tuyên bố exactly-once end-to-end nếu hệ thống không đảm bảo được điều đó.</li><li><strong>Shutdown ordering:</strong> stop fetch/consume trước → wait in-flight → commit offset → close connection.</li><li><strong>Rebalance during shutdown:</strong> Kafka consumer rebalance khi shutdown có thể gây duplicate processing — cần document rõ.</li></ul>
+
+<h3>Cache & object storage</h3>
+<ul><li>Cache: TTL, cache-aside helper, invalidation convention, stampede protection.</li><li>Distributed lock chỉ cung cấp khi có semantics lease/fencing phù hợp; không quảng bá như mutex đơn giản.</li><li>S3/MinIO: streaming upload/download, multipart, presigned URL, context cancellation.</li></ul>
+<h3>External integrations</h3>
+<p>SMTP, webhook, OAuth2/OIDC client và external API nên là adapter độc lập. Chuẩn hóa timeout, retry, tracing, credential loading và error classification.</p>
+<div class="deliver"><strong>Definition of Done</strong><div class="checklist">
+<label><input type="checkbox"> Adapter đóng/mở connection đúng lifecycle.</label>
+<label><input type="checkbox"> Health check không tạo tải quá mức.</label>
+<label><input type="checkbox"> Timeout, retry và cancellation có policy rõ.</label>
+<label><input type="checkbox"> Messaging có ack/retry/DLQ semantics được tài liệu hóa.</label>
+<label><input type="checkbox"> Integration test chạy được với container/test environment.</label>
+<label><input type="checkbox"> Adapter pass contract test suite (<code>chassistest.RunModuleContractTests</code>).</label>
+<label><input type="checkbox"> Ownership policy và versioning rõ ràng.</label>
+</div></div>
+</section>
+
+<section id="phase5" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 5</div><h2>Observability & Resilience</h2></div><span class="tag p2">P2 · Production</span></div>
+<h3>Observability — logs, metrics, traces</h3>
+<div class="grid three">
+<div class="panel soft-blue"><h3>Logs</h3><p>Structured events, severity, correlation ID, trace/span ID, redaction và sampling có kiểm soát.</p></div>
+<div class="panel soft-green"><h3>Metrics</h3><p>Request rate, error rate, latency histogram, queue depth, worker utilization, DB pool và broker metrics.</p></div>
+<div class="panel soft-purple"><h3>Traces</h3><p>OpenTelemetry spans cho inbound/outbound, DB, messaging và background tasks.</p></div>
+</div>
+
+<h3>Chassis self-observability</h3>
+<p>Chassis cần tự emit metrics/logs về chính nó để debug khi chassis là bottleneck. Đây là phần thường bị bỏ quên:</p>
+<table>
+<thead><tr><th>Metric</th><th>Type</th><th>Mục đích</th></tr></thead>
+<tbody>
+<tr><td><code>chassis_startup_duration_seconds{module="..."}</code></td><td>Histogram</td><td>Per-module startup time</td></tr>
+<tr><td><code>chassis_shutdown_duration_seconds{module="..."}</code></td><td>Histogram</td><td>Per-module shutdown time</td></tr>
+<tr><td><code>chassis_module_state{module="...", state="running\|stopped\|failed"}</code></td><td>Gauge</td><td>Current state per module</td></tr>
+<tr><td><code>chassis_lifecycle_transitions_total{module="...", from="...", to="..."}</code></td><td>Counter</td><td>State machine transitions</td></tr>
+<tr><td><code>chassis_registration_errors_total{reason="duplicate\|missing_dep\|cycle"}</code></td><td>Counter</td><td>Registration failures</td></tr>
+<tr><td><code>chassis_degraded_modules</code></td><td>Gauge</td><td>Number of optional modules unhealthy</td></tr>
+<tr><td><code>chassis_version{version="..."}</code></td><td>Info</td><td>Chassis version info metric</td></tr>
+</tbody>
+</table>
+<p>Structured log cho mỗi lifecycle transition (module name, phase, duration, error nếu có). Chassis version xuất hiện trong mọi log entry. Health check result cũng emit metric.</p>
+
+<h3>Metric conventions</h3>
+<ul><li>Dùng histogram cho latency; quan tâm p50/p90/p95/p99 từ histogram hoặc backend query.</li><li>Không dùng user ID, email, request ID làm metric labels vì cardinality cao.</li><li>Đặt tên metric và unit nhất quán.</li><li>Phân biệt application metrics và infrastructure metrics.</li></ul>
+
+<h3>Resilience building blocks</h3>
+<table><thead><tr><th>Pattern</th><th>Use case</th><th>Guardrail</th></tr></thead><tbody>
+<tr><td>Timeout</td><td>Giới hạn thời gian chờ dependency.</td><td>Deadline phải được propagate.</td></tr>
+<tr><td>Retry + backoff</td><td>Lỗi tạm thời.</td><td>Chỉ retry lỗi phù hợp; giới hạn attempts và tổng thời gian.</td></tr>
+<tr><td>Circuit breaker</td><td>Dependency lỗi liên tục.</td><td>Tránh tạo retry storm; có half-open policy.</td></tr>
+<tr><td>Rate limiter</td><td>Giới hạn request/task.</td><td>Phân biệt local và distributed limiter.</td></tr>
+<tr><td>Bulkhead/semaphore</td><td>Cô lập concurrency và tài nguyên.</td><td>Bound queue và định nghĩa overload behavior.</td></tr>
+<tr><td>Singleflight</td><td>Gộp các request đồng thời cùng key.</td><td>Chỉ phù hợp với kết quả có thể chia sẻ.</td></tr>
+</tbody></table>
+<div class="callout warn"><strong>Không bật retry mặc định cho mọi thứ.</strong> Retry một lệnh thanh toán, tạo đơn hàng hoặc publish có side effect có thể gây duplicate. Cần idempotency key, deduplication hoặc transaction/outbox phù hợp.</div>
+<h3>Operational dashboards</h3>
+<ul><li>Golden signals: traffic, errors, latency, saturation.</li><li>Runtime: goroutines, heap, GC pause, CPU.</li><li>Dependency: DB pool, broker lag, connection errors.</li><li>Background: job duration, failures, queue depth, retry count.</li>
+<li>Chassis self: startup/shutdown duration, module states, degraded modules.</li></ul>
+<div class="deliver"><strong>Definition of Done</strong><div class="checklist">
+<label><input type="checkbox"> Trace context đi xuyên HTTP → service → DB/broker.</label>
+<label><input type="checkbox"> Metric labels có cardinality policy.</label>
+<label><input type="checkbox"> Sensitive fields được redaction.</label>
+<label><input type="checkbox"> Resilience policy có timeout budget và retry classification.</label>
+<label><input type="checkbox"> Chassis self-observability metrics/logs hoạt động.</label>
+<label><input type="checkbox"> Có dashboard và alert mẫu cho service.</label>
+</div></div>
+</section>
+
+<section id="phase6" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 6</div><h2>Developer Experience & Tooling</h2></div><span class="tag p3">P3 · Ecosystem</span></div>
+<h3>CLI</h3>
+<pre>chassis new notification-service
+chassis doctor
+chassis version
+chassis generate http-handler
+chassis generate consumer
+chassis generate migration
+chassis config docs
+chassis completion bash</pre>
+<h3>Service template</h3>
+<pre>notification-service/
+├── cmd/server/main.go
+├── internal/
+│   ├── domain/
+│   ├── usecase/
+│   ├── repository/
+│   └── transport/http/
+├── configs/
+├── migrations/
+├── deployments/kubernetes/
+├── tests/
+├── Dockerfile
+├── Makefile
+└── go.mod</pre>
+
+<h3>Local development guide</h3>
+<ul>
+<li><strong>docker-compose template:</strong> PostgreSQL, Redis, Kafka (hoặc NATS cho nhẹ) sẵn sàng với một lệnh <code>make dev-up</code>.</li>
+<li><strong>Hot reload:</strong> <code>air</code> hoặc <code>reflex</code> để rebuild khi code thay đổi.</li>
+<li><strong>Dev mode differences:</strong> verbose logs (console format), relaxed timeouts, pprof enabled, config dump endpoint enabled.</li>
+<li><strong>Seed data:</strong> script để seed DB và broker cho dev.</li>
+<li><strong>Local secrets:</strong> <code>.env</code> file hoặc dev secret provider (không commit secret vào repo).</li>
+<li><strong>Makefile targets:</strong> <code>dev-up</code>, <code>dev-down</code>, <code>dev-logs</code>, <code>test</code>, <code>test-race</code>, <code>lint</code>, <code>bench</code>.</li>
+<li><strong>VSCode/GoLand config:</strong> launch.json, run configurations cho debug.</li>
+</ul>
+
+<h3>Generator principles</h3>
+<ul><li>Generated code phải dễ đọc, dễ sửa và không phụ thuộc generator lúc runtime.</li><li>Generator có version và template migration policy.</li><li>Không generate business logic giả định.</li><li>Cho phép chọn transport/database/broker; không kéo toàn bộ dependency vào service mới.</li></ul>
+<h3>Documentation set</h3>
+<ul><li>Quick start: service đầu tiên trong 10 phút.</li><li>Concepts: App, Module, lifecycle, dependency graph.</li><li>Reference: config, logger, health, transport, adapters.</li><li>Recipes: graceful shutdown, worker, consumer, tracing.</li><li>Operations: Docker, Kubernetes, probes, signals, resource limits.</li><li>Security: TLS, secrets, redaction, admin endpoints.</li><li>Testing: chassistest guide, contract tests.</li><li>Migration guide và changelog.</li></ul>
+<div class="deliver"><strong>Definition of Done</strong><div class="checklist">
+<label><input type="checkbox"> Có template tạo service chạy được end-to-end.</label>
+<label><input type="checkbox"> CLI có help, validation và exit code chuẩn.</label>
+<label><input type="checkbox"> Ví dụ được kiểm tra trong CI, tránh docs bị lỗi thời.</label>
+<label><input type="checkbox"> Generated code không kéo dependency không cần thiết.</label>
+<label><input type="checkbox"> Local development flow documented với docker-compose và hot reload.</label>
+</div></div>
+</section>
+
+<section id="phase7" class="phase">
+<div class="phase-head"><div><div class="phase-no">PHASE 7</div><h2>Production Readiness & Release</h2></div><span class="tag p2">Release gate</span></div>
+<h3>Testing strategy</h3>
+<table><thead><tr><th>Loại test</th><th>Phạm vi</th><th>Ví dụ</th></tr></thead><tbody>
+<tr><td>Unit</td><td>Core logic và từng module.</td><td>State transition, graph sort, retry policy.</td></tr>
+<tr><td>Integration</td><td>Adapter với dependency thật.</td><td>Postgres, Redis, Kafka bằng container.</td></tr>
+<tr><td>Contract</td><td>Module contract và adapter behavior.</td><td>Start/stop, health, cancellation.</td></tr>
+<tr><td>End-to-end</td><td>Service mẫu đầy đủ.</td><td>HTTP request → DB → response.</td></tr>
+<tr><td>Stress/soak</td><td>Concurrency và độ ổn định.</td><td>Load dài, queue pressure, shutdown under load.</td></tr>
+<tr><td>Fault injection</td><td>Failure handling.</td><td>DB disconnect, broker unavailable, slow dependency.</td></tr>
+</tbody></table>
+<h3>Go quality commands</h3>
+<pre>gofmt -w .
+go vet ./...
+go test ./...
+go test -race ./...
+go test -bench=. -benchmem ./...
+golangci-lint run
+govulncheck ./...</pre>
+<h3>Failure scenarios bắt buộc</h3>
+<ol><li>Module B fail Init sau khi module A đã Init.</li><li>Module C fail Start sau khi A và B đã Start.</li><li>SIGTERM khi đang có HTTP request in-flight.</li><li>Consumer đang xử lý message khi shutdown.</li><li>Worker panic hoặc task bị treo.</li><li>Database mất kết nối trong lúc service chạy.</li><li>Shutdown callback vượt deadline.</li><li>Run và Shutdown được gọi đồng thời.</li><li>Hai module tạo dependency cycle.</li><li>Module Stop trả lỗi nhưng các module còn lại vẫn phải được stop.</li>
+<li>Optional module fail — app vẫn chạy degraded, readiness true.</li>
+<li>Liveness giữ true trong shutdown; readiness false ngay khi bắt đầu stop.</li>
+<li>Panic trong Init/Start/Stop được recover, không crash process.</li>
+<li>Module hang trong Init/Start — startup timeout trigger rollback.</li>
+</ol>
+<h3>Release engineering</h3>
+<ul><li>Semantic versioning và changelog.</li><li>Tag release, Go module proxy compatibility.</li><li>SBOM/dependency scanning và license review.</li><li>Backward compatibility test cho public API.</li><li>Deprecation window trước breaking changes.</li><li>Release notes có migration notes và known limitations.</li></ul>
+
+<h3>Versioning core vs adapters</h3>
+<table>
+<thead><tr><th>Package</th><th>Version scheme</th><th>Compatibility</th></tr></thead>
+<tbody>
+<tr><td>Core (<code>app</code>, <code>core/*</code>, <code>config</code>, <code>logger</code>, <code>health</code>)</td><td>Semver riêng</td><td>Public API compatible trong major version</td></tr>
+<tr><td>Transport adapters (<code>transport/*</code>)</td><td>Semver riêng</td><td>Compatible với core cùng major hoặc major-1</td></tr>
+<tr><td>Infrastructure adapters (<code>database/*</code>, <code>messaging/*</code>)</td><td>Semver riêng, có thể ở separate repo</td><td>Compatible với core major cụ thể</td></tr>
+</tbody>
+</table>
+<div class="callout"><strong>Breaking change policy:</strong> Thay đổi <code>Module</code> interface (thêm method, rename) → major version bump cho core. Chỉ thêm method (không remove) → minor version. Adapter phải update khi core bump major.</div>
+
+<div class="deliver"><strong>Release gate</strong><div class="checklist">
+<label><input type="checkbox"> CI xanh trên các Go version được hỗ trợ.</label>
+<label><input type="checkbox"> Race test và integration tests pass.</label>
+<label><input type="checkbox"> Không có goroutine/resource leak trong lifecycle tests.</label>
+<label><input type="checkbox"> Benchmark baseline được lưu và so sánh.</label>
+<label><input type="checkbox"> Public API được review và tài liệu hóa.</label>
+<label><input type="checkbox"> Security baseline checklist đã pass.</label>
+<label><input type="checkbox"> Versioning policy rõ ràng cho core và adapters.</label>
+<label><input type="checkbox"> Có sample service triển khai được bằng Docker/Kubernetes.</label>
+</div></div>
+</section>
+
+<section id="testharness">
+<div class="kicker">05 · Test harness</div>
+<h2>Test harness cho consumer services</h2>
+<p class="lead">Chassis không chỉ để chạy service — phải giúp service test dễ dàng. Package <code>chassistest</code> là first-class citizen, không phải afterthought.</p>
+
+<div class="callout"><strong>Vì sao quan trọng:</strong> Nếu không có test harness, mỗi team tự viết test infrastructure → chất lượng không đồng đều, adoption chậm, và những failure scenario quan trọng (shutdown under load, dependency cycle) không bao giờ được test.</div>
+
+<h3>Fake modules</h3>
+<pre>// Tạo module giả với behavior tùy chọn
+fake := chassistest.NewFakeModule("db",
+    chassistest.WithInitDelay(50*time.Millisecond),
+    chassistest.WithStartError(errors.New("connection refused")),
+    chassistest.WithStopDelay(100*time.Millisecond),
+    chassistest.WithHealth(chassistest.HealthUnhealthy),
+    chassistest.WithCriticality(chassistest.Optional),
+)
+
+// Inject vào app như module thật
+app.Register(fake)
+
+// Kiểm tra state
+assert.Equal(t, module.StateStopped, fake.State())
+assert.True(t, fake.InitCalled())
+assert.True(t, fake.StopCalled())
+assert.Equal(t, 1, fake.StopCallCount())</pre>
+
+<h3>Lifecycle assertions</h3>
+<pre>// Assert thứ tự lifecycle
+chassistest.AssertInitOrder(t, app, "config", "logger", "db", "http")
+chassistest.AssertStartOrder(t, app, "config", "logger", "db", "http")
+chassistest.AssertStopOrder(t, app, "http", "db", "logger", "config")
+
+// Assert rollback behavior
+chassistest.AssertRollbackOnStartError(t, app, "module-b")
+
+// Assert degraded mode
+chassistest.AssertDegradedMode(t, app, "cache")</pre>
+
+<h3>Signal và shutdown testing</h3>
+<pre>// Simulate SIGTERM/SIGINT (không cần OS signal thật)
+chassistest.SendSignal(app, syscall.SIGTERM)
+
+// Test shutdown under load
+chassistest.RunWithInFlightRequests(t, app, func(baseURL string) {
+    // send requests, then send signal, assert all complete
+})
+
+// Assert shutdown completes trong deadline
+chassistest.AssertShutdownDuration(t, app, 5*time.Second)
+
+// Assert liveness giữ true trong shutdown
+chassistest.AssertLivenessDuringShutdown(t, app)
+
+// Assert readiness false ngay khi bắt đầu shutdown
+chassistest.AssertReadinessFalseOnShutdown(t, app)</pre>
+
+<h3>Goroutine leak detection</h3>
+<pre>// Detect goroutine leak sau start/stop
+before := runtime.NumGoroutine()
+// ... run app lifecycle ...
+chassistest.AssertNoGoroutineLeak(t, app, before)
+
+// Hoặc dùng goleak
+chassistest.WithGoleak(t)  // tự động verify sau test</pre>
+
+<h3>Fake clock và time-based testing</h3>
+<pre>// Fake clock cho scheduler, retry, timeout tests
+clock := chassistest.NewFakeClock(time.Now())
+app := chassis.New(chassis.WithClock(clock))
+// ... scheduler setup ...
+clock.Advance(time.Hour)  // trigger cron jobs without waiting</pre>
+
+<h3>Test app builder</h3>
+<pre>// Test app rút gọn, không cần full config
+app := chassistest.NewTestApp(t,
+    chassistest.WithModule(fakeDB),
+    chassistest.WithModule(fakeHTTP),
+    chassistest.WithShutdownTimeout(1*time.Second),
+)
+
+// Auto cleanup khi test kết thúc
+// Auto assert no goroutine leak
+// Auto assert all modules stopped</pre>
+
+<h3>Contract testing cho adapters</h3>
+<p>Mỗi adapter phải pass một bộ contract tests chuẩn:</p>
+<pre>// Test adapter tuân thủ module contract
+chassistest.RunModuleContractTests(t, postgres.New(cfg))</pre>
+<p>Contract test suite bao gồm: idempotent Stop, health check semantics, context cancellation, concurrent Stop safety, panic recovery, và graceful shutdown behavior.</p>
+
+<h3>Security testing helpers</h3>
+<pre>// Assert redaction hoạt động
+chassistest.AssertRedacted(t, logger, "password", "my-secret-value")
+
+// Assert admin endpoints require auth
+chassistest.AssertAdminEndpointAuth(t, app, "/debug/pprof")
+
+// Assert error response sanitized
+chassistest.AssertErrorResponseSanitized(t, handler)</pre>
+
+<div class="deliver"><strong>Definition of Done — Test harness</strong><div class="checklist">
+<label><input type="checkbox"> <code>chassistest</code> package có fake modules, assertions, signal simulation.</label>
+<label><input type="checkbox"> Goroutine leak detection hoạt động trong CI.</label>
+<label><input type="checkbox"> Fake clock available cho time-based tests.</label>
+<label><input type="checkbox"> Contract test suite cho adapters.</label>
+<label><input type="checkbox"> Security test helpers (redaction, auth, sanitization).</label>
+<label><input type="checkbox"> Ví dụ test cho các failure scenario chính (rollback, timeout, cycle, degraded).</label>
+<label><input type="checkbox"> Documentation: cách test service dùng chassis.</label>
+</div></div>
+</section>
+
+<section id="adoption">
+<div class="kicker">06 · Adoption path</div>
+<h2>Adoption path cho existing services</h2>
+<p class="lead">Service đang chạy production không thể rewrite một lần. Chassis phải có adoption path từng bước, không ép big-bang migration.</p>
+
+<h3>Staged adoption</h3>
+<table>
+<thead><tr><th>Stage</th><th>Thay đổi</th><th>Rủi ro</th><th>Rollback</th></tr></thead>
+<tbody>
+<tr><td><strong>Stage 1 — Lifecycle wrapper</strong></td><td>Wrap existing main() bằng chassis chỉ để quản lý lifecycle. Business code không đổi.</td><td>Thấp</td><td>Bỏ chassis, quay lại main() cũ</td></tr>
+<tr><td><strong>Stage 2 — Config & logger</strong></td><td>Chuyển sang chassis config và logger. Business logic giữ nguyên.</td><td>Thấp</td><td>Config adapter giữ old format đọc được</td></tr>
+<tr><td><strong>Stage 3 — Health & observability</strong></td><td>Thêm health checks, metrics, tracing qua chassis.</td><td>Thấp</td><td>Disable feature flag</td></tr>
+<tr><td><strong>Stage 4 — Infrastructure adapters</strong></td><td>Dần thay thế internal clients bằng chassis adapters, từng dependency một.</td><td>Trung bình</td><td>Giữ internal client song song</td></tr>
+<tr><td><strong>Stage 5 — Full adoption</strong></td><td>Tất cả infra qua chassis; service chỉ còn business logic.</td><td>Thấp</td><td>N/A (đã ổn định)</td></tr>
+</tbody>
+</table>
+
+<h3>Coexistence patterns</h3>
+<ul>
+<li><strong>Hybrid lifecycle:</strong> chassis quản lý một số module, code cũ quản lý phần còn lại. Chassis cung cấp hook để code cũ register như một module.</li>
+<li><strong>Legacy config adapter:</strong> đọc config cũ format, chuyển thành chassis config. Cho phép service chuyển dần.</li>
+<li><strong>Dual logging:</strong> chassis logger và logger cũ cùng tồn tại trong giai đoạn chuyển. Cần tránh duplicate log (ví dụ: forward old logger vào chassis logger).</li>
+<li><strong>Feature flags:</strong> bật/tắt từng thành phần chassis (tracing, metrics) để giảm risk.</li>
+</ul>
+
+<h3>Legacy module pattern</h3>
+<pre>// Wrap code cũ như một chassis module
+type LegacyWorker struct {
+    worker *old.Worker
+}
+
+func (m *LegacyWorker) Name() string { return "legacy-worker" }
+func (m *LegacyWorker) Init(ctx context.Context) error { return m.worker.Setup() }
+func (m *LegacyWorker) Start(ctx context.Context) error { m.worker.Run(); return nil }
+func (m *LegacyWorker) Stop(ctx context.Context) error { return m.worker.Shutdown(ctx) }
+
+// Register như module bình thường
+app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
+
+<h3>Escape hatches</h3>
+<ul>
+<li>Chassis cho phép module access native client (không bọc kín) để service dùng tính năng đặc thù.</li>
+<li>Có thể register "legacy module" chỉ có Init/Start/Stop gọi code cũ.</li>
+<li>Không bắt buộc service phải dùng tất cả modules — chỉ dùng cái cần.</li>
+<li>Nếu chassis thiếu feature, service có thể dùng native library trực tiếp, không bị ép qua chassis.</li>
+</ul>
+
+<h3>Compatibility matrix</h3>
+<p>Maintain matrix trong docs:</p>
+<pre>| Chassis version | Go version | Postgres adapter | Kafka adapter |
+|-----------------|------------|------------------|---------------|
+| v0.1.x          | 1.22+      | v0.1.x           | —             |
+| v0.2.x          | 1.22+      | v0.2.x           | v0.1.x        |
+| v1.0.x          | 1.23+      | v1.0.x           | v1.0.x        |</pre>
+
+<div class="deliver"><strong>Definition of Done — Adoption</strong><div class="checklist">
+<label><input type="checkbox"> Có migration guide cho từng stage.</label>
+<label><input type="checkbox"> Example service minh họa Stage 1 → Stage 5.</label>
+<label><input type="checkbox"> Legacy module pattern documented với code example.</label>
+<label><input type="checkbox"> Compatibility matrix published.</label>
+<label><input type="checkbox"> Không có breaking change trong chassis minor version ảnh hưởng existing services.</label>
+<label><input type="checkbox"> Escape hatches documented (native client access, opt-out features).</label>
+</div></div>
+</section>
+
+<section id="structure">
+<div class="kicker">07 · Repository design</div><h2>Cấu trúc repository đề xuất</h2>
+<pre>go-microservice-chassis/
+├── app/                    # App orchestration, lifecycle, shutdown
+├── core/
+│   ├── module/             # Module contracts and registry
+│   ├── dependency/         # Dependency graph
+│   ├── errors/             # ChassisError, sentinels, aggregate
+│   └── metadata/           # Build and runtime metadata
+├── config/
+├── logger/
+├── health/
+├── scheduler/
+├── worker/
+├── event/
+├── security/
+│   ├── tls/                # TLS config, cert rotation
+│   ├── secrets/            # Secret reference providers
+│   └── redact/             # Redaction helpers
+├── transport/
+│   ├── http/
+│   │   ├── server/
+│   │   ├── client/
+│   │   └── middleware/
+│   └── grpc/
+├── database/
+│   ├── postgres/
+│   ├── mysql/
+│   ├── mongodb/
+│   └── redis/
+├── messaging/
+│   ├── kafka/
+│   ├── rabbitmq/
+│   ├── nats/
+│   └── redisstream/
+├── storage/
+│   └── s3/
+├── observability/
+│   ├── tracing/
+│   ├── metrics/
+│   └── instrumentation/
+├── resilience/
+│   ├── retry/
+│   ├── circuitbreaker/
+│   └── ratelimit/
+├── chassistest/            # First-class test harness
+├── cmd/chassis/
+├── examples/
+├── docs/
+│   └── adr/
+├── go.mod
+└── README.md</pre>
+<div class="callout"><strong>Repository strategy:</strong> bắt đầu bằng một Go module để đơn giản hóa versioning và dependency. Chỉ tách thành nhiều module khi có nhu cầu phát hành độc lập, giảm dependency footprint hoặc ownership khác nhau. Không cần tạo package rỗng cho mọi thư mục ngay từ đầu.</div>
+</section>
+
+<section id="api">
+<div class="kicker">08 · Usage design</div><h2>Developer experience mục tiêu</h2>
+<p>Ứng dụng sử dụng Chassis nên có entrypoint ngắn, còn lifecycle phức tạp nằm trong runtime.</p>
+<pre>func main() {
+    cfg := config.MustLoad("configs/service.yaml")
+
+    app := chassis.New(
+        chassis.WithName("notification-service"),
+        chassis.WithVersion(build.Version),
+        chassis.WithShutdownTimeout(30*time.Second),
+        chassis.WithStartupTimeout(60*time.Second),
+    )
+
+    if err := app.Register(
+        logger.New(cfg.Logger),
+        health.New(cfg.Health),
+        postgres.New(cfg.Database),
+        httpserver.New("http-main", cfg.HTTP, apiRouter),
+    ); err != nil {
+        log.Fatal(err)
+    }
+
+    if err := app.RegisterOptional(
+        redis.New(cfg.Redis),
+        metrics.New(cfg.Metrics),
+    ); err != nil {
+        log.Fatal(err)
+    }
+
+    if err := app.Run(context.Background()); err != nil {
+        log.Fatal(err)
+    }
+}</pre>
+<h3>Luồng runtime</h3>
+<div class="flow"><span>Load options/config</span><b>→</b><span>Register modules</span><b>→</b><span>Validate graph</span><b>→</b><span>Init</span><b>→</b><span>Start</span></div>
+<div class="flow"><span>Wait for signal</span><b>→</b><span>Readiness false</span><b>→</b><span>Drain traffic/tasks</span><b>→</b><span>Stop reverse order</span><b>→</b><span>Exit</span></div>
+<h3>Ví dụ module custom</h3>
+<pre>type PaymentModule struct {
+    client *PaymentClient
+}
+
+func NewPaymentModule(cfg PaymentConfig) *PaymentModule {
+    return &PaymentModule{client: NewPaymentClient(cfg)}
+}
+
+func (m *PaymentModule) Name() string { return "payment" }
+
+func (m *PaymentModule) Init(ctx context.Context) error {
+    return m.client.ValidateConfig()
+}
+
+func (m *PaymentModule) Start(ctx context.Context) error {
+    return nil
+}
+
+func (m *PaymentModule) Stop(ctx context.Context) error {
+    return m.client.Close()
+}</pre>
+<p>Ví dụ trên chỉ minh họa contract. Nếu module cần cung cấp client cho module khác, nên thiết kế rõ cách expose dependency (constructor wiring hoặc typed provider), tránh lấy dependency bằng string key tùy tiện.</p>
+</section>
+
+<section id="milestones">
+<div class="kicker">09 · Delivery plan</div><h2>Milestones & tiêu chí nghiệm thu</h2>
+<p>Không gắn thời gian cố định khi chưa biết số người và mức đầu tư. Có thể dùng các milestone sau để chia sprint và đo tiến độ.</p>
+<table><thead><tr><th>Milestone</th><th>Scope</th><th>Exit criteria</th></tr></thead><tbody>
+<tr><td><strong>M1 · Core runtime</strong></td><td>Phase 0–1</td><td>Module graph, lifecycle, rollback, graceful shutdown, panic recovery, liveness semantics và tests hoàn chỉnh.</td></tr>
+<tr><td><strong>M2 · Essential modules</strong></td><td>Phase 2 + Security baseline</td><td>Config, logger, health, scheduler, worker + security primitives dùng được trong sample service.</td></tr>
+<tr><td><strong>M3 · Service runtime</strong></td><td>Phase 3 + chọn lọc Phase 4</td><td>HTTP (multiple servers) + PostgreSQL + Redis; service mẫu deploy được.</td></tr>
+<tr><td><strong>M4 · Distributed runtime</strong></td><td>Phần còn lại Phase 4–5</td><td>Messaging, tracing, metrics, resilience, self-observability có integration tests.</td></tr>
+<tr><td><strong>M5 · Test harness & adoption</strong></td><td>Section 5–6</td><td>chassistest package đầy đủ; migration guide; legacy module pattern.</td></tr>
+<tr><td><strong>M6 · Ecosystem & release</strong></td><td>Phase 6–7</td><td>CLI/template/docs, release pipeline, compatibility matrix và production checklist.</td></tr>
+</tbody></table>
+<h3>MVP nên giới hạn như thế nào?</h3>
+<div class="grid">
+<div class="panel soft-green"><h3>Build trước</h3><ul><li>Lifecycle engine + panic recovery.</li><li>Dependency graph.</li><li>Error taxonomy (ChassisError + sentinels).</li><li>Optional vs required modules.</li><li>Config + logger + health.</li><li>HTTP server bằng net/http (multiple servers).</li><li>PostgreSQL và Redis adapter.</li><li>Security primitives (TLS, redaction).</li><li>chassistest cơ bản (fake modules + assertions).</li><li>Graceful shutdown tests.</li></ul></div>
+<div class="panel soft-amber"><h3>Để sau</h3><ul><li>Dynamic plugin loading.</li><li>Multi-broker abstraction nâng cao.</li><li>Service discovery.</li><li>Distributed config.</li><li>Code generator phức tạp.</li><li>Distributed transaction framework.</li><li>Advanced security features (mTLS rotation UI).</li></ul></div>
+</div>
+</section>
+
+<section id="risks">
+<div class="kicker">10 · Architecture guardrails</div><h2>Rủi ro thường gặp và cách tránh</h2>
+<table><thead><tr><th>Rủi ro</th><th>Hậu quả</th><th>Biện pháp</th></tr></thead><tbody>
+<tr><td>Abstraction quá rộng</td><td>Mất khả năng dùng tính năng riêng của driver.</td><td>Interface nhỏ; expose native client khi cần.</td></tr>
+<tr><td>Global service locator</td><td>Dependency ẩn, test khó, runtime lỗi muộn.</td><td>Constructor injection và graph validation.</td></tr>
+<tr><td>Lifecycle không rõ semantics</td><td>Leak goroutine, double close, shutdown sai thứ tự.</td><td>State machine, reverse order, deadline và tests.</td></tr>
+<tr><td>Retry mặc định</td><td>Duplicate side effects, retry storm.</td><td>Retry classification, idempotency, budget.</td></tr>
+<tr><td>Health check quá sâu</td><td>Probe gây tải hoặc restart dây chuyền.</td><td>Tách liveness/readiness; liveness giữ true trong shutdown; cache kết quả.</td></tr>
+<tr><td>Quá nhiều dependency</td><td>Binary nặng, nâng cấp khó.</td><td>Optional adapters, module boundaries, minimal core.</td></tr>
+<tr><td>Build framework quá sớm</td><td>Thiếu feedback từ service thật.</td><td>Dogfood bằng 1–2 microservice thực tế.</td></tr>
+<tr><td>Thiếu test harness</td><td>Mỗi team tự viết test infra → chất lượng không đều.</td><td>chassistest first-class; contract tests cho adapters.</td></tr>
+<tr><td>Bỏ quên security</td><td>Secret leak, pprof public, error leak.</td><td>Security baseline checklist; review trước release.</td></tr>
+<tr><td>Adapter maintenance burden</td><td>Core team kiệt sức maintain 15 adapters.</td><td>Ownership policy; ưu tiên core adapters; community cho phần còn lại.</td></tr>
+<tr><td>Big-bang adoption fail</td><td>Existing services không migrate được.</td><td>Staged adoption; coexistence patterns; legacy module wrapper.</td></tr>
+<tr><td>Liveness false trong shutdown</td><td>K8s kill process trước khi drain → mất request.</td><td>Liveness giữ true; test với chassistest.</td></tr>
+</tbody></table>
+
+<h3>Non-functional requirements đề xuất</h3>
+<ul>
+<li>Không leak goroutine khi start/stop theo các failure scenario đã định nghĩa.</li>
+<li>Không có data race trong app lifecycle và module registry.</li>
+<li>Startup/shutdown có deadline rõ ràng (global + per-module).</li>
+<li>Không log secrets hoặc payload nhạy cảm mặc định.</li>
+<li>Core package không kéo driver nặng nếu không cần.</li>
+<li>Public API có compatibility policy.</li>
+<li>Benchmark và memory profile cho hot paths trước khi tối ưu.</li>
+</ul>
+
+<h3 id="perfbudget">Performance budget</h3>
+<table>
+<thead><tr><th>Metric</th><th>Target</th><th>Đo bằng</th></tr></thead>
+<tbody>
+<tr><td>Startup time (empty app, 5 modules)</td><td>&lt; 100ms</td><td>Benchmark với fake modules</td></tr>
+<tr><td>Shutdown time (empty app, 5 modules)</td><td>&lt; 50ms</td><td>Benchmark</td></tr>
+<tr><td>Chassis memory overhead</td><td>&lt; 5MB</td><td>pprof heap</td></tr>
+<tr><td>Lifecycle transition overhead</td><td>&lt; 10µs per transition</td><td>Microbenchmark</td></tr>
+<tr><td>Health check latency (no dependency)</td><td>&lt; 5ms</td><td>Benchmark</td></tr>
+<tr><td>Middleware chain overhead</td><td>&lt; 50µs per request</td><td>Benchmark</td></tr>
+<tr><td>Core direct dependencies</td><td>&lt; 5</td><td>go.mod inspection</td></tr>
+</tbody>
+</table>
+<p class="muted">Budget này là guidance, không phải SLA. Mục đích là detect regression sớm trong CI. Benchmarks phải được lưu baseline và so sánh qua các PR.</p>
+</section>
+
+<section id="references">
+<div class="kicker">11 · Prior art</div><h2>Dự án và thư viện tham khảo</h2>
+<table><thead><tr><th>Dự án</th><th>Nên nghiên cứu</th><th>Không nên sao chép máy móc</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/uber-go/fx" target="_blank" rel="noreferrer">Uber Fx</a></td><td>Application lifecycle, dependency graph, invoke/provide.</td><td>Không nhất thiết cần reflection và DI container lớn.</td></tr>
+<tr><td><a href="https://github.com/go-kit/kit" target="_blank" rel="noreferrer">Go Kit</a></td><td>Service abstraction, transport và instrumentation.</td><td>Không cần biến mọi use case thành abstraction phức tạp.</td></tr>
+<tr><td><a href="https://github.com/go-kratos/kratos" target="_blank" rel="noreferrer">Kratos</a></td><td>Project organization, transport, middleware và ecosystem.</td><td>Không bắt buộc theo toàn bộ convention của framework.</td></tr>
+<tr><td><a href="https://github.com/go-micro/go-micro" target="_blank" rel="noreferrer">go-micro</a></td><td>Service abstractions và plugin ecosystem.</td><td>Chỉ lấy những abstraction cần cho scope của bạn.</td></tr>
+<tr><td><a href="https://pkg.go.dev/go.opentelemetry.io/otel" target="_blank" rel="noreferrer">OpenTelemetry Go</a></td><td>Tracing, metrics API/SDK và propagation.</td><td>Không tự tạo telemetry standard riêng.</td></tr>
+<tr><td><a href="https://pkg.go.dev/log/slog" target="_blank" rel="noreferrer">log/slog</a></td><td>Structured logging chuẩn của Go.</td><td>Không cần wrapper chỉ để đổi tên method.</td></tr>
+<tr><td><a href="https://github.com/knadh/koanf" target="_blank" rel="noreferrer">koanf</a></td><td>Config loading với precedence rõ ràng.</td><td>Không tự viết config parser.</td></tr>
+<tr><td><a href="https://github.com/uber-go/goleak" target="_blank" rel="noreferrer">goleak</a></td><td>Goroutine leak detection cho tests.</td><td>—</td></tr>
+</tbody></table>
+</section>
+
+<section>
+<div class="kicker">Final recommendation</div><h2>Thứ tự triển khai khuyến nghị</h2>
+<ol>
+<li><strong>Thiết kế lifecycle contract + error taxonomy:</strong> Module, App, Init, Start, Stop, dependency graph, state machine, ChassisError, sentinel errors.</li>
+<li><strong>Viết test trước cho failure cases:</strong> startup rollback, shutdown timeout, concurrent shutdown, dependency cycle, panic recovery, liveness during shutdown.</li>
+<li><strong>Xây chassistest cơ bản:</strong> fake modules + lifecycle assertions. Dogfood ngay từ đầu — chính core tests cũng dùng chassistest.</li>
+<li><strong>Dogfood bằng một service nhỏ:</strong> HTTP (multiple servers) + PostgreSQL + health + logger + security baseline (TLS, redaction).</li>
+<li><strong>Bổ sung optional module semantics:</strong> Redis, metrics exporter — test degraded mode.</li>
+<li><strong>Bổ sung scheduler và worker:</strong> chỉ sau khi lifecycle ổn định.</li>
+<li><strong>Thêm OpenTelemetry và self-observability metrics:</strong> ưu tiên một broker đầu tiên, không làm nhiều adapter cùng lúc.</li>
+<li><strong>Hoàn thiện chassistest:</strong> fake clock, contract tests, security test helpers.</li>
+<li><strong>Viết adoption guide:</strong> legacy module pattern, migration stages.</li>
+<li><strong>Chốt public API và release v0.x:</strong> lấy feedback từ service sử dụng thật trước khi cam kết v1.0.</li>
+</ol>
+<div class="callout good"><strong>North star:</strong> Một developer có thể tạo service mới, đăng ký các module cần thiết, chạy local, triển khai production, quan sát, và shutdown an toàn — <strong>và viết test tin cậy cho tất cả những điều đó</strong> — mà không phải tự giải quyết lại những vấn đề runtime giống nhau ở từng repository.</div>
+</section>
+</main>
+</div>
+<footer>Go Microservice Chassis · Architecture & Delivery Roadmap · Tài liệu thiết kế ban đầu, cần được điều chỉnh theo use case và quyết định kỹ thuật của project.</footer>
+</body>
+</html>
