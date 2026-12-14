@@ -28,6 +28,9 @@ import (
 	"github.com/bachhieu/go-micro-chassis/config"
 )
 
+// DefaultSection is the config section Init reads when no section is given.
+const DefaultSection = "log"
+
 // Option configures New.
 type Option func(*options)
 
@@ -123,17 +126,26 @@ func New(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	return slog.New(&contextHandler{next: h}), closeFn, nil
 }
 
-// Init reads the config section (usually "log") from the package config
-// instance, builds the logger and installs it with slog.SetDefault. Missing
-// keys fall back to DefaultConfig. The returned function closes the log file;
-// defer it in main.
-func Init(section string, opts ...Option) (closeFn func() error, err error) {
+// Init reads a config section from the package config instance, builds the
+// logger and installs it with slog.SetDefault. The section is optional and
+// defaults to DefaultSection ("log"):
+//
+//	logger.Init()          // section "log"
+//	logger.Init("logging") // section "logging"
+//
+// Missing keys fall back to DefaultConfig. The returned function closes the
+// log file; defer it in main. Use New for a logger with options.
+func Init(section ...string) (closeFn func() error, err error) {
+	key, err := sectionKey(section)
+	if err != nil {
+		return nil, err
+	}
 	cfg := DefaultConfig()
-	if err := config.UnmarshalKey(section, &cfg); err != nil {
+	if err := config.UnmarshalKey(key, &cfg); err != nil {
 		return nil, fmt.Errorf("logger: %w", err)
 	}
 
-	l, closeFn, err := New(cfg, opts...)
+	l, closeFn, err := New(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -142,9 +154,12 @@ func Init(section string, opts ...Option) (closeFn func() error, err error) {
 }
 
 // MustInit is like Init but panics on error. The returned function closes the
-// log file and ignores close errors; use it as `defer logger.MustInit("log")()`.
-func MustInit(section string, opts ...Option) (closeFn func()) {
-	c, err := Init(section, opts...)
+// log file and ignores close errors:
+//
+//	defer logger.MustInit()()          // section "log"
+//	defer logger.MustInit("logging")() // section "logging"
+func MustInit(section ...string) (closeFn func()) {
+	c, err := Init(section...)
 	if err != nil {
 		panic(err)
 	}
@@ -152,6 +167,17 @@ func MustInit(section string, opts ...Option) (closeFn func()) {
 		if err := c(); err != nil && !errors.Is(err, os.ErrClosed) {
 			fmt.Fprintf(os.Stderr, "logger: close: %v\n", err)
 		}
+	}
+}
+
+func sectionKey(section []string) (string, error) {
+	switch len(section) {
+	case 0:
+		return DefaultSection, nil
+	case 1:
+		return section[0], nil
+	default:
+		return "", fmt.Errorf("logger: Init takes at most one section, got %d", len(section))
 	}
 }
 

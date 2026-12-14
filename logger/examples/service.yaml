@@ -1,7 +1,9 @@
 log:
-  level: debug
-  format: console
+  level: debug # stdout
+  format: console # stdout: json | text | console
   redact_keys: [session_id]
   file:
     enabled: true
-    path: ./../logs/app.log
+    path: logs/app.log
+    level: info # mặc định info
+    format: json # mặc định json; chỉ json | text

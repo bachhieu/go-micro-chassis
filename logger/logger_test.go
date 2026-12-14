@@ -281,29 +281,46 @@ func TestInitReadsConfigAndSetsDefault(t *testing.T) {
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	c, err := config.New(config.WithOverrides(map[string]any{"log.level": "debug", "log.format": "json"}))
+	c, err := config.New(config.WithOverrides(map[string]any{
+		"log.level":     "debug",
+		"logging.level": "error",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(config.ReplaceCfg(c))
 
-	var buf bytes.Buffer
-	closeFn, err := logger.Init("log", logger.WithStdout(&buf))
-	if err != nil {
-		t.Fatalf("Init: %v", err)
+	tests := []struct {
+		name    string
+		section []string
+		level   slog.Level // lowest enabled level
+	}{
+		{"default section log", nil, slog.LevelDebug},
+		{"explicit section", []string{"logging"}, slog.LevelError},
 	}
-	defer func() { _ = closeFn() }()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			closeFn, err := logger.Init(tt.section...)
+			if err != nil {
+				t.Fatalf("Init: %v", err)
+			}
+			defer func() { _ = closeFn() }()
 
-	slog.Debug("debug visible")
-	if !strings.Contains(buf.String(), "debug visible") {
-		t.Fatalf("slog.Default not configured: %q", buf.String())
+			ctx := context.Background()
+			if !slog.Default().Enabled(ctx, tt.level) || slog.Default().Enabled(ctx, tt.level-1) {
+				t.Errorf("slog.Default not configured from section %v", tt.section)
+			}
+		})
 	}
 }
 
 func TestInitErrors(t *testing.T) {
 	t.Cleanup(config.ReplaceCfg(nil))
-	if _, err := logger.Init("log"); err == nil {
+	if _, err := logger.Init(); err == nil {
 		t.Fatal("Init without config succeeded, want error")
+	}
+	if _, err := logger.Init("a", "b"); err == nil {
+		t.Fatal("Init with two sections succeeded, want error")
 	}
 
 	c, err := config.New(config.WithOverrides(map[string]any{"log.level": "loud"}))
@@ -311,7 +328,7 @@ func TestInitErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.ReplaceCfg(c)
-	if _, err := logger.Init("log"); err == nil {
+	if _, err := logger.Init(); err == nil {
 		t.Fatal("Init with invalid level succeeded, want error")
 	}
 
@@ -320,7 +337,7 @@ func TestInitErrors(t *testing.T) {
 			t.Fatal("MustInit did not panic")
 		}
 	}()
-	logger.MustInit("log")
+	logger.MustInit()
 }
 
 func TestMustInitClose(t *testing.T) {
@@ -333,8 +350,7 @@ func TestMustInitClose(t *testing.T) {
 	}
 	t.Cleanup(config.ReplaceCfg(c))
 
-	var buf bytes.Buffer
-	closeFn := logger.MustInit("log", logger.WithStdout(&buf))
+	closeFn := logger.MustInit("log")
 	closeFn()
 	closeFn()
 }
