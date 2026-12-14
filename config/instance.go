@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -14,18 +15,23 @@ var (
 	cfg   *Config
 )
 
-// Init loads the package config instance. Call it once in main, before any module reads
-// its section. A second call returns ErrAlreadyInitialized.
+// Init loads the package config instance. Call it in main, before any module
+// reads its section.
+//
+// Only the first successful call loads the config: later calls do nothing,
+// return nil and log a warning, so the config never changes after modules
+// have read it. Use ReplaceCfg in tests to swap it.
 func Init(opts ...Option) error {
-	c, err := New(opts...)
-	if err != nil {
-		return err
-	}
-
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
 	if cfg != nil {
-		return ErrAlreadyInitialized
+		slog.Warn("config: Init called again, ignored; the config loaded first is kept")
+		return nil
+	}
+
+	c, err := New(opts...)
+	if err != nil {
+		return err
 	}
 	cfg = c
 	return nil
@@ -34,6 +40,7 @@ func Init(opts ...Option) error {
 // MustInit is like Init but panics on error. Use it only in main.
 func MustInit(opts ...Option) {
 	if err := Init(opts...); err != nil {
+		slog.Error("config: MustInit failed", "error", err)
 		panic(err)
 	}
 }

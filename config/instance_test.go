@@ -1,7 +1,10 @@
 package config_test
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -46,9 +49,6 @@ func TestInitOnceAndRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	if err := config.Init(); !errors.Is(err, config.ErrAlreadyInitialized) {
-		t.Fatalf("second Init error = %v, want ErrAlreadyInitialized", err)
-	}
 
 	cfg := defaultHTTP()
 	if err := config.UnmarshalKey("http", &cfg); err != nil {
@@ -78,16 +78,39 @@ func TestInitErrorLeavesCfgUnset(t *testing.T) {
 	}
 }
 
+func TestSecondInitIsIgnoredWithWarning(t *testing.T) {
+	t.Cleanup(config.ReplaceCfg(nil))
+	prevLog := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prevLog) })
+	var logs bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+
+	config.MustInit(config.WithOverrides(map[string]any{"app.name": "first"}))
+	first := config.Cfg()
+
+	// Different options, even a missing file: ignored, no error, no panic.
+	if err := config.Init(config.WithFile("missing.yaml")); err != nil {
+		t.Fatalf("second Init error = %v, want nil", err)
+	}
+	config.MustInit(config.WithOverrides(map[string]any{"app.name": "second"}))
+
+	if config.Cfg() != first || config.GetString("app.name") != "first" {
+		t.Fatalf("config changed by a later Init: app.name = %q", config.GetString("app.name"))
+	}
+	if got := strings.Count(logs.String(), "Init called again"); got != 2 {
+		t.Errorf("warnings = %d, want 2; logs: %s", got, logs.String())
+	}
+}
+
 func TestMustInitPanicsOnError(t *testing.T) {
 	t.Cleanup(config.ReplaceCfg(nil))
 
-	config.MustInit()
 	defer func() {
 		if recover() == nil {
-			t.Fatal("MustInit did not panic on second call")
+			t.Fatal("MustInit did not panic on a missing file")
 		}
 	}()
-	config.MustInit()
+	config.MustInit(config.WithFile("missing.yaml"))
 }
 
 func TestReplaceCfgRestores(t *testing.T) {

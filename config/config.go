@@ -52,8 +52,6 @@ var (
 	ErrValidation = errors.New("config validation failed")
 	// ErrNotInitialized means the package config instance is used before Init.
 	ErrNotInitialized = errors.New("config not initialized")
-	// ErrAlreadyInitialized means Init was called more than once.
-	ErrAlreadyInitialized = errors.New("config already initialized")
 )
 
 // Config holds merged configuration values. It is immutable after New and
