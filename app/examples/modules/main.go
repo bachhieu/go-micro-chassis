@@ -1,7 +1,7 @@
 // Command examples runs an App with two small modules and logs the
 // lifecycle, then shows the error returned when a required module fails.
 //
-//	go run ./app/examples
+//	go run ./app/examples/modules
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/core/chassiserr"
+	"github.com/bachhieu/go-micro-chassis/core/metadata"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -22,6 +23,9 @@ type db struct{ failInit bool }
 func (d *db) Name() string { return "db" }
 
 func (d *db) Init(ctx context.Context) error {
+	if info, ok := metadata.FromContext(ctx); ok {
+		logger.InfoContext(ctx, "db init", "instance", info.InstanceID)
+	}
 	if d.failInit {
 		return errors.New("dial tcp 10.0.0.5:5432: connection refused")
 	}
@@ -74,11 +78,12 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
 	defer cancel()
 
-	svc := app.New(app.WithName("demo"), app.WithVersion("dev"))
+	svc := app.New(app.WithName("demo"), app.WithVersion("dev"), app.WithBanner(true))
 	if err := svc.Register(&db{}, &worker{}); err != nil {
 		logger.Error("register", "err", err)
 		return
 	}
+	logger.Info("metadata", "info", svc.Info())
 	logger.Info("run returned", "err", svc.Run(ctx))
 
 	// A required module fails in Init: started modules are rolled back and

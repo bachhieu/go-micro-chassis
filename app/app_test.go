@@ -714,7 +714,7 @@ func TestOptionsIgnoreInvalidValues(t *testing.T) {
 	t.Parallel()
 
 	a := New(WithStartupTimeout(0), WithShutdownTimeout(-1), WithLogger(nil), WithVersion("1.2.3"))
-	if a.startupTimeout != DefaultStartupTimeout || a.shutdownTimeout != DefaultShutdownTimeout || a.log == nil || a.version != "1.2.3" {
+	if a.startupTimeout != DefaultStartupTimeout || a.shutdownTimeout != DefaultShutdownTimeout || a.log == nil || a.info.Version != "1.2.3" {
 		t.Errorf("app = %+v", a)
 	}
 }

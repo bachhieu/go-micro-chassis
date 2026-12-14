@@ -34,6 +34,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a required module stops every initialized module; optional failures
   degrade the app; panics are recovered; per-module startup timeout and
   global shutdown timeout.
+- `app.Service` (`Init`, `Run`, `Close`, all with ctx) and
+  `app.RunService(svc, opts...)`: the simple way to write a service; it runs
+  until SIGINT/SIGTERM. `app.ServiceModule` registers a Service next to other
+  modules.
+- Start-up banner printed once every module is ready: logo, service, version,
+  environment, datacenter, instance, PID, GOMAXPROCS, Go version, modules and
+  start-up time. Only on a terminal by default (colored unless `NO_COLOR`);
+  `app.WithBanner(bool)` forces it on or off.
+- `core/metadata`: `Info` (name, version, environment, datacenter, node,
+  hostname, pod name/IP, instance ID). `app.New` resolves it from options,
+  then the `app` config section, then Kubernetes Downward API variables
+  (`POD_NAME`, `POD_IP`, `NODE_NAME`, also `K8S_*`), then the OS host name
+  and a random instance ID; `App.Info()` returns it, every module gets it
+  with `metadata.FromContext(ctx)`, and app log lines carry service,
+  version, env and instance.
 - `chassiserr.Recover(&err)` and `chassiserr.Safe(fn)` turn panics in goroutines started by
   modules into errors with the stack kept apart; App logs that stack when
   the error is returned from `Start`.

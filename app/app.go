@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/core/chassiserr"
+	"github.com/bachhieu/go-micro-chassis/core/metadata"
 	"github.com/bachhieu/go-micro-chassis/core/module"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
@@ -70,8 +72,9 @@ func interrupted(err *chassiserr.Error) bool {
 //
 // An App runs once. Create it with New.
 type App struct {
-	name            string
-	version         string
+	info            metadata.Info
+	infoErr         error
+	banner          bannerConfig
 	log             *slog.Logger
 	startupTimeout  time.Duration
 	shutdownTimeout time.Duration
@@ -93,6 +96,7 @@ type App struct {
 func New(opts ...Option) *App {
 	a := &App{
 		log:             logger.L(),
+		banner:          bannerConfig{out: os.Stdout},
 		startupTimeout:  DefaultStartupTimeout,
 		shutdownTimeout: DefaultShutdownTimeout,
 		shutdownCh:      make(chan struct{}),
@@ -101,7 +105,14 @@ func New(opts ...Option) *App {
 	for _, opt := range opts {
 		opt(a)
 	}
+	a.info, a.infoErr = resolveInfo(a.info, configInfo, os.Getenv, os.Hostname)
+	a.log = a.log.With(a.info.Attrs()...)
 	return a
+}
+
+// Info returns the metadata of this service instance, resolved by New.
+func (a *App) Info() metadata.Info {
+	return a.info
 }
 
 // Register adds required modules, in order. A required module that fails
@@ -194,8 +205,9 @@ func (a *App) requestShutdown() {
 //
 // Run returns nil after a clean shutdown, chassiserr.ErrAlreadyRunning if called more
 // than once, and otherwise a *chassiserr.AggregateError with every module failure.
-// Modules get contexts that keep the values of ctx but are not cancelled with
-// it; stopping happens through Stop.
+// Modules get contexts that keep the values of ctx, plus the instance
+// metadata (metadata.FromContext), but are not cancelled with it; stopping
+// happens through Stop.
 func (a *App) Run(ctx context.Context) (err error) {
 	a.mu.Lock()
 	if a.state != StateCreated {
@@ -203,6 +215,8 @@ func (a *App) Run(ctx context.Context) (err error) {
 		return chassiserr.ErrAlreadyRunning
 	}
 	a.state = StateInitializing
+	begin := time.Now()
+	ctx = metadata.NewContext(ctx, a.info)
 	startupCtx, cancelStartup := context.WithCancel(ctx)
 	a.cancelStartup = cancelStartup
 	a.mu.Unlock()
@@ -215,6 +229,11 @@ func (a *App) Run(ctx context.Context) (err error) {
 		a.mu.Unlock()
 		close(a.done)
 	}()
+	if a.infoErr != nil {
+		e := &chassiserr.Error{Phase: chassiserr.PhaseValidate, Code: chassiserr.CodeValidateFailed, Cause: a.infoErr}
+		a.logFailure(e)
+		return &chassiserr.AggregateError{Errors: []*chassiserr.Error{e}}
+	}
 	select {
 	case <-a.shutdownCh: // Shutdown raced with Run before cancelStartup was set
 		cancelStartup()
@@ -226,21 +245,22 @@ func (a *App) Run(ctx context.Context) (err error) {
 	runs := a.newRuns(base)
 	exits := make(chan *moduleRun, len(runs))
 
-	a.log.Info("app starting", "app", a.name, "version", a.version, "modules", moduleNames(runs))
+	a.log.Info("app starting", "metadata", a.info, "modules", moduleNames(runs))
 
 	failure := a.startup(startupCtx, runs, exits)
 
 	var errs []*chassiserr.Error
 	if failure == nil && startupCtx.Err() == nil {
 		a.setState(StateRunning)
-		a.log.Info("app running", "app", a.name)
+		a.log.Info("app running", "started_in", time.Since(begin).Round(time.Millisecond))
+		a.printBanner(runs, time.Since(begin))
 		if runtimeErr := a.wait(ctx, exits); runtimeErr != nil {
 			errs = append(errs, runtimeErr)
 		}
 	}
 
 	a.setState(StateStopping)
-	a.log.Info("app stopping", "app", a.name)
+	a.log.Info("app stopping")
 	stopErrs := a.stopAll(base, runs)
 
 	if failure != nil {
@@ -253,10 +273,10 @@ func (a *App) Run(ctx context.Context) (err error) {
 	}
 
 	if len(errs) > 0 {
-		a.log.Error("app stopped with errors", "app", a.name, "errors", len(errs))
+		a.log.Error("app stopped with errors", "errors", len(errs))
 		return &chassiserr.AggregateError{Errors: errs}
 	}
-	a.log.Info("app stopped", "app", a.name)
+	a.log.Info("app stopped")
 	return nil
 }
 

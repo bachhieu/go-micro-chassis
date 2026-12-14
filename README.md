@@ -30,6 +30,27 @@ Kubernetes, a service mesh or an API gateway.
 
 ## Planned usage
 
+A service with one part implements `app.Service`:
+
+```go
+type orders struct{ db *sql.DB }
+
+func (o *orders) Init(ctx context.Context) error  { /* open connections */ }
+func (o *orders) Run(ctx context.Context) error   { /* work until ctx is cancelled */ }
+func (o *orders) Close(ctx context.Context) error { /* release resources */ }
+
+func main() {
+    config.MustInit(config.WithFile("configs/service.yaml"), config.WithEnv("APP"))
+    defer logger.MustInit()()
+
+    if err := app.RunService(&orders{}, app.WithName("orders"), app.WithVersion(version)); err != nil {
+        os.Exit(1)
+    }
+}
+```
+
+Several parts with their own readiness and rollback are modules on an App:
+
 ```go
 func main() {
     // read file and env once; each module reads its own section

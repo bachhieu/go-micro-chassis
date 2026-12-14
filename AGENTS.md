@@ -23,11 +23,14 @@ or security behavior. Decisions still open are listed in its section 1.2
 ## Layout
 
 ```
-app/                  App lifecycle engine: New, Register, Run, Shutdown
-  examples/           example: run an App with two modules
+app/                  App lifecycle engine: New, Register, Run, Shutdown, Info,
+                      start-up banner; Service + RunService for single-part services
+  examples/           modules/ (App with two modules), service/ (a Service)
 core/
   module/             Module contract (Module, Validator, HealthChecker) and
                       ordered registry (names, criticality, seal)
+  metadata/           instance metadata (name, version, environment, datacenter,
+                      node, host, pod, instance ID); passed to modules via ctx
   chassiserr/         lifecycle errors: Error, AggregateError, codes, sentinels,
                       Recover / Safe for module goroutines
     examples/         example: build lifecycle errors and log them
@@ -46,7 +49,7 @@ docs/
 Implementation details that are not public API yet live under `internal/`.
 
 Planned packages (create only when implemented, no empty packages):
-`core/{dependency,metadata}`, `health/`, `security/`, `transport/http/`, `chassistest/`. Adapters with
+`core/dependency`, `health/`, `security/`, `transport/http/`, `chassistest/`. Adapters with
 external drivers (`database/*`, `messaging/*`, `transport/grpc`,
 `observability/*`, `storage/*`) each get their **own `go.mod`**; a `go.work`
 is added with the first adapter.

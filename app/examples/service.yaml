@@ -1,3 +1,7 @@
+app:
+  environment: dev # name and version come from app.WithName / app.WithVersion
+  datacenter: local
+
 log:
   level: debug # stdout
   format: console # stdout: json | text | console

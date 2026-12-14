@@ -22,14 +22,16 @@ const stopGrace = time.Second
 // Option configures an App.
 type Option func(*App)
 
-// WithName sets the service name used in logs.
+// WithName sets the service name. It wins over the name in config (see
+// Info).
 func WithName(name string) Option {
-	return func(a *App) { a.name = name }
+	return func(a *App) { a.info.Name = name }
 }
 
-// WithVersion sets the service version used in logs.
+// WithVersion sets the service version. It wins over the version in config
+// (see Info).
 func WithVersion(version string) Option {
-	return func(a *App) { a.version = version }
+	return func(a *App) { a.info.Version = version }
 }
 
 // WithLogger sets the logger for lifecycle events. The default is
@@ -60,4 +62,10 @@ func WithShutdownTimeout(d time.Duration) Option {
 			a.shutdownTimeout = d
 		}
 	}
+}
+
+// WithBanner turns the start-up banner on or off. By default it is printed
+// to stdout once every module is ready, only when stdout is a terminal.
+func WithBanner(on bool) Option {
+	return func(a *App) { a.banner.enabled = &on }
 }
