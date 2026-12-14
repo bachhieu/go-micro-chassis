@@ -43,6 +43,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <h3>Mục lục</h3>
 <a href="#vision">1. Vision & nguyên tắc</a>
 <a href="#decisions" class="sub">1.1 Quick decisions summary</a>
+<a href="#open-decisions" class="sub">1.2 Quyết định còn mở</a>
 <a href="#architecture">2. Kiến trúc tổng thể</a>
 <a href="#contracts">3. Core contracts</a>
 <a href="#errors" class="sub">3.4 Error taxonomy</a>
@@ -106,6 +107,20 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <tr><td>Adoption</td><td>Staged adoption (5 stages); coexistence patterns</td><td>Existing services không thể big-bang migrate</td><td>Section 6</td></tr>
 </tbody>
 </table>
+
+<h3 id="open-decisions">1.2. Quyết định còn mở</h3>
+<p>Các quyết định chưa chốt, sẽ quyết khi làm chi tiết phase tương ứng. Cột "Chốt muộn nhất" là thời điểm cuối cùng phải có quyết định, trước khi code phụ thuộc vào nó. Khi chốt: ghi vào ADR hoặc section liên quan, chuyển dòng sang bảng 1.1 và xóa khỏi bảng này.</p>
+<table>
+<thead><tr><th>#</th><th>Vấn đề</th><th>Các hướng đang cân nhắc</th><th>Chốt muộn nhất</th><th>Ảnh hưởng</th></tr></thead>
+<tbody>
+<tr><td>B2</td><td>Lỗi và panic của goroutine phụ do module tự tạo trong <code>Start</code></td><td>(a) Module tự gom bằng <code>errgroup</code>, chassis chỉ cung cấp helper <code>SafeGo</code> recover panic → error; (b) App cung cấp API <code>Go()</code> để module đăng ký goroutine</td><td>Phase 1 — trước khi viết lifecycle engine</td><td>Contract module, panic recovery</td></tr>
+<tr><td>B3</td><td>Rollback khi startup fail: có gọi <code>Stop</code> cho module đã <code>Init</code> nhưng chưa <code>Start</code>?</td><td>(a) Gọi <code>Stop</code> cho mọi module đã Init thành công, <code>Stop</code> phải chịu được trạng thái chưa start; (b) Thêm method/interface riêng để giải phóng tài nguyên của Init</td><td>Phase 1 — ADR-002</td><td><strong>Có thể đổi <code>Module</code> interface</strong></td></tr>
+<tr><td>B4</td><td>Constructor injection vs <code>Init</code>: tài nguyên như <code>*sql.DB</code> chỉ có sau <code>Init</code>, module khác nhận nó lúc construct bằng cách nào?</td><td>(a) Tạo client trong constructor (chưa connect), <code>Init</code> chỉ connect/ping; (b) Provider/lazy handle; (c) Wiring hai pha</td><td>Phase 0 — ADR-003</td><td><strong>Có thể đổi <code>Module</code> interface</strong> và cách viết mọi adapter</td></tr>
+<tr><td>B5</td><td>Drain delay: khoảng chờ giữa readiness=false và <code>srv.Shutdown</code> để K8s kịp gỡ endpoint</td><td>Option <code>WithDrainDelay</code> (mặc định ~5–10s) ở app hoặc ở HTTP server module; ràng buộc với <code>terminationGracePeriodSeconds</code></td><td>Phase 3 — HTTP server</td><td>Shutdown budget, manifest K8s</td></tr>
+<tr><td>B6</td><td>Stack trace của panic đang nằm trong <code>Cause</code> của <code>ChassisError</code> (lộ ra error message)</td><td>Tách thành field <code>Stack []byte</code> riêng, chỉ log ở server, không đưa vào <code>Error()</code></td><td>Phase 1 — error model</td><td>Security baseline</td></tr>
+</tbody>
+</table>
+<div class="callout warn"><strong>B3 và B4 phải chốt trước dòng code đầu tiên của Phase 1.</strong> Cả hai có thể làm đổi <code>Module</code> interface; đổi interface sau khi đã có adapter sẽ phải sửa mọi adapter.</div>
 </section>
 
 <section id="architecture">
