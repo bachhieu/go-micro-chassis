@@ -77,6 +77,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <h3>Nguyên tắc thiết kế</h3>
 <ol><li><strong>Explicit over magic:</strong> ưu tiên constructor injection, options rõ ràng, ít reflection.</li><li><strong>Small interfaces:</strong> interface do consumer định nghĩa, không tạo interface khổng lồ.</li><li><strong>Core independent from adapters:</strong> core không import driver của PostgreSQL, Kafka, Fiber…</li><li><strong>Lifecycle deterministic:</strong> thứ tự init/start/stop có thể dự đoán và kiểm thử.</li><li><strong>Composable:</strong> ứng dụng chỉ đăng ký đúng module cần dùng.</li><li><strong>Go idiomatic:</strong> tận dụng context, error wrapping, slog, net/http và thư viện chuẩn khi hợp lý.</li><li><strong>Testable by default:</strong> chassis cung cấp test harness first-class, không phải afterthought.</li><li><strong>Safe defaults:</strong> timeout, size limit, redaction, TLS minimum đều có default an toàn.</li></ol>
 <div class="callout good"><strong>Định vị đề xuất</strong><br>A modular application runtime and infrastructure toolkit for building production-ready Go microservices — with a first-class test harness and security baseline.</div>
+<div class="callout"><strong>Tên và module path:</strong> repo <code>go-micro-chassis</code>, module <code>github.com/bachhieu/go-micro-chassis</code>, package gốc tên <code>chassis</code> (gọi <code>chassis.New(...)</code>). Adapter import theo path con, ví dụ <code>github.com/bachhieu/go-micro-chassis/database/postgres</code>. Đây là dự án độc lập, không liên quan đến framework go-micro.</div>
 
 <h3 id="decisions">1.1. Quick decisions summary</h3>
 <p class="muted">Bảng tóm tắt các quyết định kiến trúc lớn cần chốt sớm. Đây là "at-a-glance view" — chi tiết nằm ở các section tương ứng. Dùng bảng này trong kick-off meeting để align team trước khi viết code.</p>
@@ -1030,7 +1031,7 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
 
 <section id="structure">
 <div class="kicker">07 · Repository design</div><h2>Cấu trúc repository đề xuất</h2>
-<pre>go-microservice-chassis/
+<pre>go-micro-chassis/            # github.com/bachhieu/go-micro-chassis
 ├── go.work                 # Gom core + adapter modules khi dev local
 ├── go.mod                  # Core runtime module (không chứa driver)
 ├── app/                    # App orchestration, lifecycle, shutdown
