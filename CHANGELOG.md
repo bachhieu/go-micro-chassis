@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repository skeleton: Go module, draft `Module` contract, CI, lint and
   vulnerability scanning.
 - Architecture and roadmap document (`docs/architecture-plan.html`).
-- `config` package: global config initialized once (`Init`/`MustInit`) from
+- `config` package: global config initialized once (`Init`/`MustInit`; later
+  calls are ignored with a warning) from
   YAML/JSON files, `PREFIX_A__B` environment variables, defaults and
   overrides with fixed precedence; modules read typed sections with
   `UnmarshalKey` (validated, strict on unknown keys); Viper-style `Get*`
@@ -22,7 +23,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logs to stdout with an
   optional rotating file (lumberjack) with its own level and format
   (default info, json; never colored); redacts values of sensitive keys;
-  `WithAttrs` adds context attributes to every record logged with that ctx.
+  `WithAttrs` adds context attributes to every record logged with that ctx;
+  helpers `Debug`/`Info`/`Warn`/`Error`, their `…Context(ctx, …)` variants,
+  `Log`, `With`, `L` forward to
+  `slog.Default()` and keep the caller as source.
+- `App` lifecycle engine: `New` with options (name, version, logger,
+  startup/shutdown timeouts), `Register` / `RegisterOptional`, blocking
+  `Run(ctx)`, idempotent `Shutdown(ctx)`, `State`, `Done`, `Err`, `Degraded`.
+  Modules run in registration order and stop in reverse; startup failure of
+  a required module stops every initialized module; optional failures
+  degrade the app; panics are recovered; per-module startup timeout and
+  global shutdown timeout.
+- Lifecycle error model in the root package: `Error` (module, phase, code,
+  cause, rollback errors, panic stack kept out of `Error()`), pattern
+  matching with `errors.Is(err, &Error{Code: ...})`, `slog.LogValuer`;
+  `AggregateError` with `HasModule` / `ByPhase`; sentinels
+  (`ErrAlreadyRunning`, `ErrStartupTimeout`, `ErrShutdownTimeout`, …).
 - Internal module registry: registration order, required/optional
   criticality, duplicate-name detection, atomic batch add, seal after run.
 

@@ -22,7 +22,9 @@ or security behavior. Decisions still open are listed in its section 1.2
 ## Layout
 
 ```
-.                     root package `chassis` (Module contract, later App)
+.                     root package `chassis`: Module contract, App lifecycle
+                      engine, lifecycle errors (Error, AggregateError, sentinels)
+examples/             examples for the root package: app/ (run an App), errors/
 config/               package config instance (cfg): Init once, UnmarshalKey / Get* (ADR 0006)
   examples/           example: load config and log it
 logger/               configures slog.Default from the "log" section: json/text/console,
@@ -90,8 +92,9 @@ Architecture
 
 Go style
 - `context.Context` is the first parameter; never store it in a struct.
-- Wrap errors with `%w`; lifecycle errors use `ChassisError` (planned), not
-  `errors.Join`.
+- Wrap errors with `%w`; lifecycle errors are `*chassis.Error` (module, phase,
+  code, cause) and several of them `*chassis.AggregateError`, not
+  `errors.Join`. Panic stacks go in `Error.Stack`, never in `Error()`.
 - Log with `log/slog`; never log secrets, tokens, `Authorization`/`Cookie`
   headers, or request bodies by default.
 - Every goroutine has an owner and a way to stop; tests must not leak

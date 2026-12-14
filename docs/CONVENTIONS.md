@@ -6,11 +6,18 @@ background are in [architecture-plan.html](architecture-plan.html).
 ## Errors
 
 - Wrap with `fmt.Errorf("...: %w", err)`; never `%v` for an error you return.
-- Sentinel errors (`ErrDuplicateModule`, `ErrMissingDependency`, …) are
+- Sentinel errors (`ErrDuplicateModule`, `ErrStartupTimeout`, …) are
   package-level `var`s created with `errors.New` and checked with `errors.Is`.
-- Lifecycle failures are reported as `*ChassisError` (module, phase, code,
-  cause). Multiple failures are reported as `*AggregateError`, not
-  `errors.Join`, so module and phase context is kept.
+- Lifecycle failures are reported as `*chassis.Error` (module, phase, `Code`,
+  cause, rollback errors). Multiple failures are reported as
+  `*chassis.AggregateError`, not `errors.Join`, so module and phase context is
+  kept. Both unwrap, so `errors.Is` / `errors.As` reach every cause.
+- Test for a kind of failure with a pattern:
+  `errors.Is(err, &chassis.Error{Code: chassis.CodePanic})`.
+- A recovered panic becomes `Code: CodePanic` wrapping `ErrPanic`; its stack
+  is in `Error.Stack` and is logged on the server only.
+- Log errors as `slog.Error("...", "err", err)`; `*chassis.Error` logs as a
+  group (module, phase, code, cause) without the stack.
 - Error messages are lowercase, without trailing punctuation, and never
   contain secrets, SQL, file paths or stack traces. Stack traces are logged,
   not embedded in `Error()`.
@@ -30,13 +37,19 @@ background are in [architecture-plan.html](architecture-plan.html).
 
 ## Logging
 
-- Use `*slog.Logger` directly; no wrapper unless it adds real behavior.
+- Log with the `logger` helpers: `logger.InfoContext(ctx, msg, args...)`,
+  `logger.ErrorContext`, … (or `logger.Info(msg, ...)` where there is no
+  ctx) and `logger.With(...)` for a logger with fixed attributes. They forward to `slog.Default()`, so plain `slog` calls (e.g.
+  from libraries) go to the same handler.
+- Use the `…Context` variant whenever a request/operation `ctx` exists, so
+  attributes added with `logger.WithAttrs` (request_id, …) are logged.
 - Standard fields: `service`, `version`, `environment`, `module`, `phase`,
   `request_id`, `trace_id`, `span_id`.
 - Never log: passwords, tokens, API keys, `Authorization`, `Cookie`,
   `Set-Cookie`, request/response bodies (unless explicitly enabled with
   redaction).
-- Guard expensive log arguments with `logger.Enabled(ctx, level)` in hot paths.
+- Guard expensive log arguments with `logger.L().Enabled(ctx, level)` in hot
+  paths.
 
 ## Concurrency
 

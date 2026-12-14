@@ -50,7 +50,7 @@ tidy: ## Tidy go.mod and go.sum
 
 .PHONY: examples
 examples: ## Run every <package>/examples program from the repo root
-	@for pkg in $$(go list ./... | grep '/examples$$'); do \
+	@for pkg in $$(go list ./... | grep -E '/examples(/|$$)'); do \
 		echo "### go run $$pkg"; \
 		go run $$pkg || exit 1; \
 	done
