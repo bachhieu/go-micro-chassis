@@ -1,0 +1,96 @@
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working in this repository.
+
+## Project
+
+`go-micro-chassis` is a modular application runtime and infrastructure toolkit
+for Go microservices: lifecycle orchestration, config, logging, health,
+transport and infrastructure adapters, observability, and a first-class test
+harness. It is **not** a web framework and contains no business logic.
+
+- Module path: `github.com/bachhieu/go-micro-chassis`
+- Root package name: `chassis` (`chassis.New(...)`)
+- Status: **Phase 0 — foundation**. The public API is a draft; breaking changes
+  are expected before v1.0.
+
+The design source of truth is [`docs/architecture-plan.html`](docs/architecture-plan.html).
+Read the relevant section before changing lifecycle, module contracts, errors
+or security behavior. Decisions still open are listed in its section 1.2
+("Quyết định còn mở"); do not silently decide them in code — raise them.
+
+## Layout
+
+```
+.                     root package `chassis` (Module contract, later App)
+docs/
+  architecture-plan.html  design and roadmap
+  adr/                    architecture decision records
+  CONVENTIONS.md          coding conventions (errors, context, logging, tests)
+.github/              CI, templates, dependabot
+```
+
+Planned packages (create only when implemented, no empty packages):
+`app/`, `core/{module,dependency,errors,metadata}`, `config/`, `logger/`,
+`health/`, `security/`, `transport/http/`, `chassistest/`. Adapters with
+external drivers (`database/*`, `messaging/*`, `transport/grpc`,
+`observability/*`, `storage/*`) each get their **own `go.mod`**; a `go.work`
+is added with the first adapter.
+
+## Commands
+
+```sh
+make build       # go build ./...
+make test        # unit tests
+make test-race   # tests with race detector (needs CGO / gcc)
+make lint        # golangci-lint v2 (pinned, run via go run)
+make fmt         # gofmt + goimports via golangci-lint
+make vuln        # govulncheck
+make check       # build + lint + test + vuln — run before every commit
+```
+
+Go version: the two latest Go releases are supported; `go.mod` declares the
+older one. CI runs on `oldstable` and `stable`.
+
+## Rules
+
+Architecture
+- Core never imports adapters or third-party drivers. Dependency direction:
+  adapters → core contracts, never the reverse.
+- Core module dependency budget: fewer than 5 direct dependency families
+  (planned: koanf, OpenTelemetry API, goleak). Adding a direct dependency to
+  the root `go.mod` needs a justification in the PR.
+- Explicit over magic: constructor injection and functional options; no
+  reflection-based DI, no global service locator, no `init()` side effects.
+- Small interfaces, defined by the consumer.
+- `Module.Start` is **blocking** and signals readiness via `ready()`. Changing
+  the `Module` interface or lifecycle semantics requires updating the ADR and
+  the plan in the same change.
+
+Go style
+- `context.Context` is the first parameter; never store it in a struct.
+- Wrap errors with `%w`; lifecycle errors use `ChassisError` (planned), not
+  `errors.Join`.
+- Log with `log/slog`; never log secrets, tokens, `Authorization`/`Cookie`
+  headers, or request bodies by default.
+- Every goroutine has an owner and a way to stop; tests must not leak
+  goroutines.
+- Exported identifiers have doc comments.
+
+Tests
+- Table-driven tests in the same package or `_test` package; use
+  `t.Parallel()` where safe.
+- Cover failure paths (rollback, timeout, panic, concurrent shutdown), not just
+  the happy path.
+- Integration tests that need containers use the `integration` build tag.
+
+Language
+- Code, identifiers, code comments, commit messages: **English**.
+- Design docs (`docs/architecture-plan.html`, ADRs) may be Vietnamese.
+
+## Git
+
+- Conventional Commits: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
+  `chore:`, `ci:`. Scope optional, e.g. `feat(lifecycle): ...`.
+- One logical change per commit; keep `make check` green.
+- Never commit secrets, `.env` files, or credentials.

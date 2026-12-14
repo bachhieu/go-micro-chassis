@@ -1,0 +1,29 @@
+name: Bug report
+description: Something in the chassis does not behave as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the lifecycle phase (init, start, stop, shutdown) if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      render: go
+  - type: input
+    id: version
+    attributes:
+      label: Chassis version and Go version
+      placeholder: v0.1.0, go1.27.5
+    validations:
+      required: true
