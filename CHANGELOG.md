@@ -27,19 +27,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   helpers `Debug`/`Info`/`Warn`/`Error`, their `…Context(ctx, …)` variants,
   `Log`, `With`, `L` forward to
   `slog.Default()` and keep the caller as source.
-- `App` lifecycle engine: `New` with options (name, version, logger,
+- `app` package, `App` lifecycle engine: `New` with options (name, version, logger,
   startup/shutdown timeouts), `Register` / `RegisterOptional`, blocking
   `Run(ctx)`, idempotent `Shutdown(ctx)`, `State`, `Done`, `Err`, `Degraded`.
   Modules run in registration order and stop in reverse; startup failure of
   a required module stops every initialized module; optional failures
   degrade the app; panics are recovered; per-module startup timeout and
   global shutdown timeout.
-- Lifecycle error model in the root package: `Error` (module, phase, code,
+- `chassiserr.Recover(&err)` and `chassiserr.Safe(fn)` turn panics in goroutines started by
+  modules into errors with the stack kept apart; App logs that stack when
+  the error is returned from `Start`.
+- Lifecycle error model in `core/chassiserr`: `Error` (module, phase, code,
   cause, rollback errors, panic stack kept out of `Error()`), pattern
   matching with `errors.Is(err, &Error{Code: ...})`, `slog.LogValuer`;
   `AggregateError` with `HasModule` / `ByPhase`; sentinels
   (`ErrAlreadyRunning`, `ErrStartupTimeout`, `ErrShutdownTimeout`, …).
-- Internal module registry: registration order, required/optional
+- Module registry in `core/module`: registration order, required/optional
   criticality, duplicate-name detection, atomic batch add, seal after run.
 
 ### Removed

@@ -1,4 +1,4 @@
-package registry_test
+package module_test
 
 import (
 	"errors"
@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bachhieu/go-micro-chassis/internal/registry"
+	"github.com/bachhieu/go-micro-chassis/core/module"
 )
 
 type mod string
@@ -16,7 +16,7 @@ func (m mod) Name() string { return string(m) }
 // named lets tests pass a nil interface value.
 type named interface{ Name() string }
 
-func names[M registry.Named](entries []registry.Entry[M]) []string {
+func names[M module.Named](entries []module.Entry[M]) []string {
 	out := make([]string, len(entries))
 	for i, e := range entries {
 		out[i] = e.Module.Name()
@@ -39,14 +39,14 @@ func equal(a, b []string) bool {
 func TestAddKeepsRegistrationOrder(t *testing.T) {
 	t.Parallel()
 
-	var r registry.Registry[mod]
-	if err := r.Add(registry.Required, "config", "logger"); err != nil {
+	var r module.Registry[mod]
+	if err := r.Add(module.Required, "config", "logger"); err != nil {
 		t.Fatalf("Add required: %v", err)
 	}
-	if err := r.Add(registry.Optional, "cache"); err != nil {
+	if err := r.Add(module.Optional, "cache"); err != nil {
 		t.Fatalf("Add optional: %v", err)
 	}
-	if err := r.Add(registry.Required, "http-main"); err != nil {
+	if err := r.Add(module.Required, "http-main"); err != nil {
 		t.Fatalf("Add required: %v", err)
 	}
 
@@ -54,7 +54,7 @@ func TestAddKeepsRegistrationOrder(t *testing.T) {
 	if got, want := names(entries), []string{"config", "logger", "cache", "http-main"}; !equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
-	wantCrit := []registry.Criticality{registry.Required, registry.Required, registry.Optional, registry.Required}
+	wantCrit := []module.Criticality{module.Required, module.Required, module.Optional, module.Required}
 	for i, e := range entries {
 		if e.Criticality != wantCrit[i] {
 			t.Errorf("%s criticality = %s, want %s", e.Module, e.Criticality, wantCrit[i])
@@ -68,7 +68,7 @@ func TestAddRejects(t *testing.T) {
 	tests := []struct {
 		name     string
 		existing []named
-		crit     registry.Criticality
+		crit     module.Criticality
 		add      []named
 		wantErr  error
 	}{
@@ -76,40 +76,40 @@ func TestAddRejects(t *testing.T) {
 			name:     "duplicate of registered module",
 			existing: []named{mod("db")},
 			add:      []named{mod("db")},
-			wantErr:  registry.ErrDuplicateModule,
+			wantErr:  module.ErrDuplicateModule,
 		},
 		{
 			name:     "duplicate across criticality",
 			existing: []named{mod("cache")},
-			crit:     registry.Optional,
+			crit:     module.Optional,
 			add:      []named{mod("cache")},
-			wantErr:  registry.ErrDuplicateModule,
+			wantErr:  module.ErrDuplicateModule,
 		},
 		{
 			name:    "duplicate within one call",
 			add:     []named{mod("a"), mod("b"), mod("a")},
-			wantErr: registry.ErrDuplicateModule,
+			wantErr: module.ErrDuplicateModule,
 		},
 		{
 			name:    "empty name",
 			add:     []named{mod("")},
-			wantErr: registry.ErrInvalidModule,
+			wantErr: module.ErrInvalidModule,
 		},
 		{
 			name:    "name with surrounding whitespace",
 			add:     []named{mod(" db")},
-			wantErr: registry.ErrInvalidModule,
+			wantErr: module.ErrInvalidModule,
 		},
 		{
 			name:    "nil module",
 			add:     []named{mod("ok"), nil},
-			wantErr: registry.ErrInvalidModule,
+			wantErr: module.ErrInvalidModule,
 		},
 		{
 			name:    "unknown criticality",
-			crit:    registry.Criticality(7),
+			crit:    module.Criticality(7),
 			add:     []named{mod("x")},
-			wantErr: registry.ErrInvalidModule,
+			wantErr: module.ErrInvalidModule,
 		},
 	}
 
@@ -117,8 +117,8 @@ func TestAddRejects(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var r registry.Registry[named]
-			if err := r.Add(registry.Required, tt.existing...); err != nil {
+			var r module.Registry[named]
+			if err := r.Add(module.Required, tt.existing...); err != nil {
 				t.Fatalf("setup: %v", err)
 			}
 
@@ -137,8 +137,8 @@ func TestAddRejects(t *testing.T) {
 func TestSealClosesRegistration(t *testing.T) {
 	t.Parallel()
 
-	var r registry.Registry[mod]
-	if err := r.Add(registry.Required, "db"); err != nil {
+	var r module.Registry[mod]
+	if err := r.Add(module.Required, "db"); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if r.Sealed() {
@@ -151,8 +151,8 @@ func TestSealClosesRegistration(t *testing.T) {
 	if !r.Sealed() {
 		t.Fatal("Sealed() = false after Seal")
 	}
-	if err := r.Add(registry.Required, "late"); !errors.Is(err, registry.ErrRegistrationClosed) {
-		t.Fatalf("Add after Seal error = %v, want %v", err, registry.ErrRegistrationClosed)
+	if err := r.Add(module.Required, "late"); !errors.Is(err, module.ErrRegistrationClosed) {
+		t.Fatalf("Add after Seal error = %v, want %v", err, module.ErrRegistrationClosed)
 	}
 	if got := r.Len(); got != 1 {
 		t.Fatalf("Len = %d, want 1", got)
@@ -162,8 +162,8 @@ func TestSealClosesRegistration(t *testing.T) {
 func TestEntriesReturnsCopy(t *testing.T) {
 	t.Parallel()
 
-	var r registry.Registry[mod]
-	if err := r.Add(registry.Required, "a", "b"); err != nil {
+	var r module.Registry[mod]
+	if err := r.Add(module.Required, "a", "b"); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -178,8 +178,8 @@ func TestEntriesReturnsCopy(t *testing.T) {
 func TestEmptyCallIsNoop(t *testing.T) {
 	t.Parallel()
 
-	var r registry.Registry[mod]
-	if err := r.Add(registry.Required); err != nil {
+	var r module.Registry[mod]
+	if err := r.Add(module.Required); err != nil {
 		t.Fatalf("Add with no modules: %v", err)
 	}
 	if got := r.Len(); got != 0 {
@@ -192,7 +192,7 @@ func TestConcurrentAdd(t *testing.T) {
 
 	const n = 50
 	var (
-		r  registry.Registry[mod]
+		r  module.Registry[mod]
 		wg sync.WaitGroup
 	)
 	errs := make(chan error, n*2)
@@ -204,7 +204,7 @@ func TestConcurrentAdd(t *testing.T) {
 		for range 2 {
 			go func() {
 				defer wg.Done()
-				errs <- r.Add(registry.Required, name)
+				errs <- r.Add(module.Required, name)
 			}()
 		}
 	}
@@ -216,7 +216,7 @@ func TestConcurrentAdd(t *testing.T) {
 		switch {
 		case err == nil:
 			ok++
-		case errors.Is(err, registry.ErrDuplicateModule):
+		case errors.Is(err, module.ErrDuplicateModule):
 			dup++
 		default:
 			t.Fatalf("unexpected error: %v", err)
@@ -233,10 +233,10 @@ func TestConcurrentAdd(t *testing.T) {
 func TestCriticalityString(t *testing.T) {
 	t.Parallel()
 
-	tests := map[registry.Criticality]string{
-		registry.Required:        "required",
-		registry.Optional:        "optional",
-		registry.Criticality(42): "criticality(42)",
+	tests := map[module.Criticality]string{
+		module.Required:        "required",
+		module.Optional:        "optional",
+		module.Criticality(42): "criticality(42)",
 	}
 	for c, want := range tests {
 		if got := c.String(); got != want {

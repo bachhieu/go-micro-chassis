@@ -1,7 +1,7 @@
-// Command examples runs a chassis App with two small modules and logs the
+// Command examples runs an App with two small modules and logs the
 // lifecycle, then shows the error returned when a required module fails.
 //
-//	go run ./examples/app
+//	go run ./app/examples
 package main
 
 import (
@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"time"
 
-	chassis "github.com/bachhieu/go-micro-chassis"
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/core/chassiserr"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -62,24 +64,30 @@ func (w *worker) Stop(context.Context) error {
 }
 
 func main() {
+	config.MustInit(
+		config.WithFile("app/examples/service.yaml"),
+		config.WithEnv("APP"), // e.g. APP_LOG__FORMAT=json
+	)
+	defer logger.MustInit()()
+
 	// In a service: ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
 	defer cancel()
 
-	app := chassis.New(chassis.WithName("demo"), chassis.WithVersion("dev"))
-	if err := app.Register(&db{}, &worker{}); err != nil {
+	svc := app.New(app.WithName("demo"), app.WithVersion("dev"))
+	if err := svc.Register(&db{}, &worker{}); err != nil {
 		logger.Error("register", "err", err)
 		return
 	}
-	logger.Info("run returned", "err", app.Run(ctx))
+	logger.Info("run returned", "err", svc.Run(ctx))
 
 	// A required module fails in Init: started modules are rolled back and
 	// Run returns the error with module and phase.
-	failing := chassis.New(chassis.WithName("demo-failing"))
+	failing := app.New(app.WithName("demo-failing"))
 	_ = failing.Register(&worker{}, &db{failInit: true})
 	err := failing.Run(context.Background())
 
-	var ce *chassis.Error
+	var ce *chassiserr.Error
 	if errors.As(err, &ce) {
 		logger.Info("run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)
 	}

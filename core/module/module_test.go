@@ -1,10 +1,10 @@
-package chassis_test
+package module_test
 
 import (
 	"context"
 	"testing"
 
-	chassis "github.com/bachhieu/go-micro-chassis"
+	"github.com/bachhieu/go-micro-chassis/core/module"
 )
 
 // noopModule is a minimal module used to check that the contract can be
@@ -19,15 +19,15 @@ func (noopModule) Validate(context.Context) error              { return nil }
 func (noopModule) Check(context.Context) error                 { return nil }
 
 var (
-	_ chassis.Module        = noopModule{}
-	_ chassis.Validator     = noopModule{}
-	_ chassis.HealthChecker = noopModule{}
+	_ module.Module        = noopModule{}
+	_ module.Validator     = noopModule{}
+	_ module.HealthChecker = noopModule{}
 )
 
 func TestNoopModuleLifecycle(t *testing.T) {
 	t.Parallel()
 
-	var m chassis.Module = noopModule{name: "noop"}
+	var m module.Module = noopModule{name: "noop"}
 	ctx := context.Background()
 
 	if err := m.Init(ctx); err != nil {

@@ -1,10 +1,4 @@
-// Package registry keeps the ordered set of modules registered with an app.
-//
-// Order of registration is the lifecycle order: modules are initialized and
-// started in the order they were added and stopped in reverse (ADR 0003).
-// The registry rejects duplicate names and any registration after it has been
-// sealed, which the app does when it starts running.
-package registry
+package module
 
 import (
 	"errors"
@@ -112,7 +106,7 @@ func (r *Registry[M]) Add(c Criticality, modules ...M) error {
 	return nil
 }
 
-// Seal closes the registry. Every later Add returns ErrRegistrationClosed.
+// Seal closes the module. Every later Add returns ErrRegistrationClosed.
 // Seal is idempotent.
 func (r *Registry[M]) Seal() {
 	r.mu.Lock()

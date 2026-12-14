@@ -35,22 +35,22 @@ func main() {
     // read file and env once; each module reads its own section
     config.MustInit(config.WithFile("configs/service.yaml"), config.WithEnv("APP"))
 
-    app := chassis.New(
-        chassis.WithName("notification-service"),
-        chassis.WithShutdownTimeout(30*time.Second),
+    svc := app.New(
+        app.WithName("notification-service"),
+        app.WithShutdownTimeout(30*time.Second),
     )
 
-    app.Register(
+    svc.Register(
         logger.New("log"),
         sqlclient.InstallClientManager("sql"),
         httpserver.New("http-main", "http", apiRouter),
     )
-    app.RegisterOptional(redisclient.InstallClientManager("redis"))
+    svc.RegisterOptional(redisclient.InstallClientManager("redis"))
 
     ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
     defer stop()
 
-    if err := app.Run(ctx); err != nil {
+    if err := svc.Run(ctx); err != nil {
         log.Fatal(err)
     }
 }

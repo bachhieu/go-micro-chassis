@@ -1,4 +1,4 @@
-package chassis
+package module
 
 import "context"
 
@@ -24,7 +24,9 @@ import "context"
 //     normal stop always goes through Stop.
 //   - Goroutines a module starts inside Start are owned by the module: it
 //     waits for them and returns their errors from Start (e.g. with
-//     errgroup). App recovers panics only in Validate, Init, Start and Stop.
+//     errgroup). App recovers panics only in Validate, Init, Start and Stop;
+//     a panic in another goroutine kills the process, so every such goroutine
+//     is guarded with Recover or Safe.
 //
 // Modules are validated, initialized and started sequentially in
 // registration order and stopped in reverse order. There is no dependency

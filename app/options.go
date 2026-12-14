@@ -1,4 +1,4 @@
-package chassis
+package app
 
 import (
 	"log/slog"

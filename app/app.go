@@ -1,4 +1,4 @@
-package chassis
+package app
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bachhieu/go-micro-chassis/config"
-	"github.com/bachhieu/go-micro-chassis/internal/registry"
+	"github.com/bachhieu/go-micro-chassis/core/chassiserr"
+	"github.com/bachhieu/go-micro-chassis/core/module"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -56,7 +56,7 @@ var (
 	errExitedUnexpectedly = errors.New("exited unexpectedly")
 )
 
-func interrupted(err *Error) bool {
+func interrupted(err *chassiserr.Error) bool {
 	return err != nil && errors.Is(err.Cause, errInterrupted)
 }
 
@@ -76,7 +76,7 @@ type App struct {
 	startupTimeout  time.Duration
 	shutdownTimeout time.Duration
 
-	reg registry.Registry[Module]
+	reg module.Registry[module.Module]
 
 	mu            sync.Mutex
 	state         State
@@ -91,11 +91,6 @@ type App struct {
 
 // New creates an App. Register modules, then call Run.
 func New(opts ...Option) *App {
-	config.MustInit(
-		config.WithFile("logger/examples/service.yaml"),
-		config.WithEnv("APP"), // e.g. APP_LOG__FORMAT=console
-	)
-	logger.Init()
 	a := &App{
 		log:             logger.L(),
 		startupTimeout:  DefaultStartupTimeout,
@@ -111,19 +106,19 @@ func New(opts ...Option) *App {
 
 // Register adds required modules, in order. A required module that fails
 // stops the whole app. Register fails after Run has been called.
-func (a *App) Register(modules ...Module) error {
-	return a.register(registry.Required, modules)
+func (a *App) Register(modules ...module.Module) error {
+	return a.register(module.Required, modules)
 }
 
 // RegisterOptional adds optional modules, in order. An optional module that
 // fails is logged and reported by Degraded; the app keeps running.
-func (a *App) RegisterOptional(modules ...Module) error {
-	return a.register(registry.Optional, modules)
+func (a *App) RegisterOptional(modules ...module.Module) error {
+	return a.register(module.Optional, modules)
 }
 
-func (a *App) register(c registry.Criticality, modules []Module) error {
+func (a *App) register(c module.Criticality, modules []module.Module) error {
 	if err := a.reg.Add(c, modules...); err != nil {
-		return &Error{Phase: PhaseRegister, Code: CodeRegisterFailed, Cause: err}
+		return &chassiserr.Error{Phase: chassiserr.PhaseRegister, Code: chassiserr.CodeRegisterFailed, Cause: err}
 	}
 	return nil
 }
@@ -159,7 +154,7 @@ func (a *App) Err() error {
 
 // Shutdown asks a running app to stop and waits until it has stopped, or
 // until ctx is done. It returns the same result as Run. Calling it again
-// waits for the same shutdown. It returns ErrNotRunning if Run has not been
+// waits for the same shutdown. It returns chassiserr.ErrNotRunning if Run has not been
 // called.
 //
 // The modules get the app's shutdown timeout, not ctx: ctx only bounds how
@@ -168,7 +163,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	a.mu.Lock()
 	if a.state == StateCreated {
 		a.mu.Unlock()
-		return ErrNotRunning
+		return chassiserr.ErrNotRunning
 	}
 	a.mu.Unlock()
 
@@ -197,15 +192,15 @@ func (a *App) requestShutdown() {
 // stops when ctx is cancelled (e.g. by signal.NotifyContext), when Shutdown
 // is called, or when a required module fails.
 //
-// Run returns nil after a clean shutdown, ErrAlreadyRunning if called more
-// than once, and otherwise an *AggregateError with every module failure.
+// Run returns nil after a clean shutdown, chassiserr.ErrAlreadyRunning if called more
+// than once, and otherwise a *chassiserr.AggregateError with every module failure.
 // Modules get contexts that keep the values of ctx but are not cancelled with
 // it; stopping happens through Stop.
 func (a *App) Run(ctx context.Context) (err error) {
 	a.mu.Lock()
 	if a.state != StateCreated {
 		a.mu.Unlock()
-		return ErrAlreadyRunning
+		return chassiserr.ErrAlreadyRunning
 	}
 	a.state = StateInitializing
 	startupCtx, cancelStartup := context.WithCancel(ctx)
@@ -235,7 +230,7 @@ func (a *App) Run(ctx context.Context) (err error) {
 
 	failure := a.startup(startupCtx, runs, exits)
 
-	var errs []*Error
+	var errs []*chassiserr.Error
 	if failure == nil && startupCtx.Err() == nil {
 		a.setState(StateRunning)
 		a.log.Info("app running", "app", a.name)
@@ -259,7 +254,7 @@ func (a *App) Run(ctx context.Context) (err error) {
 
 	if len(errs) > 0 {
 		a.log.Error("app stopped with errors", "app", a.name, "errors", len(errs))
-		return &AggregateError{Errors: errs}
+		return &chassiserr.AggregateError{Errors: errs}
 	}
 	a.log.Info("app stopped", "app", a.name)
 	return nil
@@ -275,7 +270,7 @@ func (a *App) setState(s State) {
 // or writes it, except startErr, which the Start goroutine writes before
 // closing startDone.
 type moduleRun struct {
-	m        Module
+	m        module.Module
 	name     string
 	optional bool
 
@@ -288,7 +283,7 @@ type moduleRun struct {
 
 	started   bool
 	startDone chan struct{}
-	startErr  *Error
+	startErr  *chassiserr.Error
 	readyCh   chan struct{}
 	readyOnce sync.Once
 
@@ -304,7 +299,7 @@ func (a *App) newRuns(base context.Context) []*moduleRun {
 		runs[i] = &moduleRun{
 			m:         e.Module,
 			name:      e.Module.Name(),
-			optional:  e.Criticality == registry.Optional,
+			optional:  e.Criticality == module.Optional,
 			ctx:       ctx,
 			cancel:    cancel,
 			startDone: make(chan struct{}),
@@ -325,13 +320,13 @@ func moduleNames(runs []*moduleRun) []string {
 // startup validates, initializes and starts the modules. It returns the
 // failure of a required module, or nil when every required module started or
 // when shutdown was requested meanwhile.
-func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *moduleRun) *Error {
+func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *moduleRun) *chassiserr.Error {
 	for _, r := range runs {
-		v, ok := r.m.(Validator)
+		v, ok := r.m.(module.Validator)
 		if !ok {
 			continue
 		}
-		err := a.callWithTimeout(ctx, r, PhaseValidate, CodeValidateFailed, v.Validate)
+		err := a.callWithTimeout(ctx, r, chassiserr.PhaseValidate, chassiserr.CodeValidateFailed, v.Validate)
 		if failure := a.handleStartupError(r, err); failure != nil || interrupted(err) {
 			return failure
 		}
@@ -341,7 +336,7 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 		if r.skipped {
 			continue
 		}
-		err := a.callWithTimeout(ctx, r, PhaseInit, CodeInitFailed, r.m.Init)
+		err := a.callWithTimeout(ctx, r, chassiserr.PhaseInit, chassiserr.CodeInitFailed, r.m.Init)
 		if err == nil {
 			r.initialized = true
 			continue
@@ -376,7 +371,7 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 
 // handleStartupError deals with a Validate or Init error. It returns the
 // error if the module is required, and marks optional modules as skipped.
-func (a *App) handleStartupError(r *moduleRun, err *Error) *Error {
+func (a *App) handleStartupError(r *moduleRun, err *chassiserr.Error) *chassiserr.Error {
 	switch {
 	case err == nil:
 		return nil
@@ -394,34 +389,34 @@ func (a *App) handleStartupError(r *moduleRun, err *Error) *Error {
 
 // callWithTimeout runs fn with the startup timeout and recovers panics. A
 // module that ignores ctx and hangs is abandoned once the timeout passes.
-func (a *App) callWithTimeout(ctx context.Context, r *moduleRun, phase Phase, code Code, fn func(context.Context) error) *Error {
+func (a *App) callWithTimeout(ctx context.Context, r *moduleRun, phase chassiserr.Phase, code chassiserr.Code, fn func(context.Context) error) *chassiserr.Error {
 	cctx, cancel := context.WithTimeout(ctx, a.startupTimeout)
 	defer cancel()
 
-	done := make(chan *Error, 1)
+	done := make(chan *chassiserr.Error, 1)
 	go func() { done <- a.safeCall(r, phase, code, func() error { return fn(cctx) }) }()
 
 	select {
 	case err := <-done:
 		if err != nil && ctx.Err() != nil {
-			return &Error{Module: r.name, Phase: phase, Code: code, Cause: errInterrupted}
+			return &chassiserr.Error{Module: r.name, Phase: phase, Code: code, Cause: errInterrupted}
 		}
 		return err
 	case <-cctx.Done():
 		if ctx.Err() != nil {
-			return &Error{Module: r.name, Phase: phase, Code: code, Cause: errInterrupted}
+			return &chassiserr.Error{Module: r.name, Phase: phase, Code: code, Cause: errInterrupted}
 		}
-		return &Error{Module: r.name, Phase: phase, Code: CodeTimeout, Cause: ErrStartupTimeout}
+		return &chassiserr.Error{Module: r.name, Phase: phase, Code: chassiserr.CodeTimeout, Cause: chassiserr.ErrStartupTimeout}
 	}
 }
 
 // start launches Start in its own goroutine and waits until the module is
 // ready, Start returns, the startup timeout passes or shutdown is requested.
-func (a *App) start(ctx context.Context, r *moduleRun, exits chan<- *moduleRun) *Error {
+func (a *App) start(ctx context.Context, r *moduleRun, exits chan<- *moduleRun) *chassiserr.Error {
 	r.started = true
 	ready := func() { r.readyOnce.Do(func() { close(r.readyCh) }) }
 	go func() {
-		r.startErr = a.safeCall(r, PhaseStart, CodeStartFailed, func() error { return r.m.Start(r.ctx, ready) })
+		r.startErr = a.safeCall(r, chassiserr.PhaseStart, chassiserr.CodeStartFailed, func() error { return r.m.Start(r.ctx, ready) })
 		close(r.startDone)
 		exits <- r
 	}()
@@ -442,17 +437,17 @@ func (a *App) start(ctx context.Context, r *moduleRun, exits chan<- *moduleRun) 
 	case <-timer.C:
 		r.cancel()
 		r.handled = true // the error Start returns after this is expected
-		return &Error{Module: r.name, Phase: PhaseStart, Code: CodeTimeout, Cause: ErrStartupTimeout}
+		return &chassiserr.Error{Module: r.name, Phase: chassiserr.PhaseStart, Code: chassiserr.CodeTimeout, Cause: chassiserr.ErrStartupTimeout}
 	case <-ctx.Done():
 		r.cancel() // abort the start; Stop is still called
 		r.handled = true
-		return &Error{Module: r.name, Phase: PhaseStart, Code: CodeStartFailed, Cause: errInterrupted}
+		return &chassiserr.Error{Module: r.name, Phase: chassiserr.PhaseStart, Code: chassiserr.CodeStartFailed, Cause: errInterrupted}
 	}
 }
 
 // wait blocks while the app runs. It returns the runtime failure of a
 // required module, or nil when shutdown was requested.
-func (a *App) wait(ctx context.Context, exits <-chan *moduleRun) *Error {
+func (a *App) wait(ctx context.Context, exits <-chan *moduleRun) *chassiserr.Error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -464,10 +459,10 @@ func (a *App) wait(ctx context.Context, exits <-chan *moduleRun) *Error {
 				continue
 			}
 			r.handled = true
-			err := &Error{Module: r.name, Phase: PhaseStart, Code: CodeRuntimeFailed, Cause: errExitedUnexpectedly}
+			err := &chassiserr.Error{Module: r.name, Phase: chassiserr.PhaseStart, Code: chassiserr.CodeRuntimeFailed, Cause: errExitedUnexpectedly}
 			switch {
 			case r.startErr == nil:
-			case r.startErr.Code == CodePanic:
+			case r.startErr.Code == chassiserr.CodePanic:
 				err = r.startErr
 			default:
 				err.Cause = r.startErr.Cause
@@ -484,11 +479,11 @@ func (a *App) wait(ctx context.Context, exits <-chan *moduleRun) *Error {
 
 // stopAll stops every initialized module in reverse order within the
 // shutdown timeout and returns the failures of required modules.
-func (a *App) stopAll(base context.Context, runs []*moduleRun) []*Error {
+func (a *App) stopAll(base context.Context, runs []*moduleRun) []*chassiserr.Error {
 	ctx, cancel := context.WithTimeout(base, a.shutdownTimeout)
 	defer cancel()
 
-	var errs []*Error
+	var errs []*chassiserr.Error
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := runs[i]
 		if !r.initialized {
@@ -515,17 +510,17 @@ func (a *App) stopAll(base context.Context, runs []*moduleRun) []*Error {
 // deadline passes (or has already passed because earlier modules used the
 // budget) it cancels the module's context and waits stopGrace more; only a
 // module that is still not done after that is reported as a timeout.
-func (a *App) stop(ctx context.Context, r *moduleRun) *Error {
-	stopDone := make(chan *Error, 1)
+func (a *App) stop(ctx context.Context, r *moduleRun) *chassiserr.Error {
+	stopDone := make(chan *chassiserr.Error, 1)
 	go func() {
-		stopDone <- a.safeCall(r, PhaseStop, CodeStopFailed, func() error { return r.m.Stop(ctx) })
+		stopDone <- a.safeCall(r, chassiserr.PhaseStop, chassiserr.CodeStopFailed, func() error { return r.m.Stop(ctx) })
 	}()
 
 	var startDone <-chan struct{}
 	if r.started {
 		startDone = r.startDone
 	}
-	var stopErr *Error
+	var stopErr *chassiserr.Error
 	stopReturned := false
 
 	waitBoth := func(deadline <-chan struct{}) bool {
@@ -547,7 +542,7 @@ func (a *App) stop(ctx context.Context, r *moduleRun) *Error {
 		grace, cancel := context.WithTimeout(context.Background(), stopGrace)
 		defer cancel()
 		if !waitBoth(grace.Done()) {
-			return &Error{Module: r.name, Phase: PhaseStop, Code: CodeTimeout, Cause: ErrShutdownTimeout}
+			return &chassiserr.Error{Module: r.name, Phase: chassiserr.PhaseStop, Code: chassiserr.CodeTimeout, Cause: chassiserr.ErrShutdownTimeout}
 		}
 		a.log.Warn("module stopped after the shutdown deadline", "module", r.name)
 	}
@@ -558,26 +553,26 @@ func (a *App) stop(ctx context.Context, r *moduleRun) *Error {
 	// drain); report it unless it was already handled.
 	if r.started && !r.handled && r.startErr != nil {
 		r.handled = true
-		return &Error{Module: r.name, Phase: PhaseStop, Code: CodeStopFailed, Cause: r.startErr.Cause, Stack: r.startErr.Stack}
+		return &chassiserr.Error{Module: r.name, Phase: chassiserr.PhaseStop, Code: chassiserr.CodeStopFailed, Cause: r.startErr.Cause, Stack: r.startErr.Stack}
 	}
 	return nil
 }
 
-// safeCall runs fn, converting an error into an *Error with code and a
-// panic into an *Error with CodePanic.
-func (a *App) safeCall(r *moduleRun, phase Phase, code Code, fn func() error) (err *Error) {
+// safeCall runs fn, converting an error into a *chassiserr.Error with code and a
+// panic into a *chassiserr.Error with chassiserr.CodePanic.
+func (a *App) safeCall(r *moduleRun, phase chassiserr.Phase, code chassiserr.Code, fn func() error) (err *chassiserr.Error) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = newPanicError(r.name, phase, rec, debug.Stack())
+			err = chassiserr.NewPanic(r.name, phase, rec, debug.Stack())
 		}
 	}()
 	if e := fn(); e != nil {
-		return &Error{Module: r.name, Phase: phase, Code: code, Cause: e}
+		return &chassiserr.Error{Module: r.name, Phase: phase, Code: code, Cause: e}
 	}
 	return nil
 }
 
-func (a *App) markDegraded(r *moduleRun, err *Error) {
+func (a *App) markDegraded(r *moduleRun, err *chassiserr.Error) {
 	a.mu.Lock()
 	a.degraded = append(a.degraded, r.name)
 	a.mu.Unlock()
@@ -587,7 +582,7 @@ func (a *App) markDegraded(r *moduleRun, err *Error) {
 	}
 }
 
-func (a *App) logFailure(err *Error) {
+func (a *App) logFailure(err *chassiserr.Error) {
 	a.log.Error("module failed", "err", err)
 	if stack := stackOf(err); len(stack) > 0 {
 		a.log.Error("module panic stack", "module", err.Module, "stack", string(stack))
@@ -595,15 +590,15 @@ func (a *App) logFailure(err *Error) {
 }
 
 // stackOf returns the first panic stack in the error tree of err, e.g. from a
-// goroutine that used Recover and whose error Start returned.
+// goroutine that used chassiserr.Recover and whose error Start returned.
 func stackOf(err error) []byte {
 	if err == nil {
 		return nil
 	}
-	if e, ok := err.(*Error); ok && len(e.Stack) > 0 {
+	if e, ok := err.(*chassiserr.Error); ok && len(e.Stack) > 0 { //nolint:errorlint // walks the tree itself
 		return e.Stack
 	}
-	switch u := err.(type) {
+	switch u := err.(type) { //nolint:errorlint // walks the tree itself
 	case interface{ Unwrap() []error }:
 		for _, inner := range u.Unwrap() {
 			if stack := stackOf(inner); stack != nil {
