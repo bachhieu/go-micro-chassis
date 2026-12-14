@@ -90,13 +90,14 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <tr><td>Logger</td><td><code>log/slog</code> trực tiếp, wrapper chỉ khi thật cần</td><td>Stdlib đủ dùng; tránh wrapper vô nghĩa</td><td>Phase 2</td></tr>
 <tr><td>Error model</td><td>Custom <code>ChassisError</code> + sentinel errors + aggregate</td><td>Giữ module/phase context cho debugging</td><td>3.4</td></tr>
 <tr><td>Panic handling</td><td>Recover trong Init/Start/Stop, convert thành error</td><td>Một module bug không crash cả process</td><td>Phase 1</td></tr>
-<tr><td>Optional modules</td><td>Có, với criticality flag; health riêng</td><td>Production cần degraded mode</td><td>3.5</td></tr>
+<tr><td>Optional modules</td><td>Có, chỉ qua <code>app.RegisterOptional()</code>; criticality do app quyết định khi register, không phải method của <code>Module</code></td><td>Production cần degraded mode; một cách khai báo duy nhất</td><td>3.5</td></tr>
 <tr><td>Health aggregation</td><td>Critical unhealthy → unhealthy; optional unhealthy → degraded</td><td>Đúng cho K8s probes</td><td>Phase 2</td></tr>
 <tr><td>Liveness trong shutdown</td><td>Giữ <code>true</code> cho đến khi process exit</td><td>Tránh K8s kill trước khi drain xong</td><td>Phase 1, 2</td></tr>
-<tr><td>Middleware order</td><td>Trace → Recovery → Access log → Auth → Authz → Rate limit → Handler</td><td>Trace context cho panic; recovery trong access log</td><td>Phase 3</td></tr>
-<tr><td>Adapters ownership</td><td>Core: lifecycle, config, logger, health, HTTP, Postgres, Redis. Còn lại: community / on-demand</td><td>Tránh maintain burden khổng lồ</td><td>Phase 4</td></tr>
-<tr><td>Versioning</td><td>Core và adapter version riêng; semver cho cả hai</td><td>Cho phép phát hành độc lập</td><td>Phase 7</td></tr>
-<tr><td>Dependency budget</td><td>Core: &lt; 5 direct deps; adapters: theo nhu cầu</td><td>Giữ binary nhẹ, nâng cấp dễ</td><td>Phase 7, NFR</td></tr>
+<tr><td>Middleware order</td><td>Request ID → Trace → Access log/metrics → Recovery → IP rate limit → AuthN → AuthZ → Per-user rate limit → Handler</td><td>Mọi log và response 500 đều có request ID + trace; access log bao Recovery nên ghi được status 500 khi panic</td><td>Phase 3</td></tr>
+<tr><td>Adapters ownership</td><td>Core team: core runtime module (lifecycle, config, logger, health, HTTP net/http) + first-party adapters Postgres, Redis. Còn lại: community / on-demand</td><td>Tránh maintain burden khổng lồ</td><td>Phase 4</td></tr>
+<tr><td>Repo &amp; versioning</td><td>Một repo, nhiều Go module (<code>go.work</code>): core module ở root, mỗi adapter một <code>go.mod</code> riêng; semver + tag theo path (<code>database/postgres/v0.1.0</code>)</td><td>Phát hành adapter độc lập; core không kéo driver</td><td>07, Phase 7</td></tr>
+<tr><td>Dependency budget</td><td>Core runtime module: &lt; 5 direct deps (stdlib, koanf, goleak…); adapter module: chỉ driver của chính nó</td><td>Giữ binary nhẹ, nâng cấp dễ; Postgres/Redis driver không nằm trong core go.mod</td><td>Phase 7, NFR</td></tr>
+<tr><td>Signal handling</td><td>Entrypoint dùng <code>signal.NotifyContext</code> chuyển SIGINT/SIGTERM thành cancel <code>ctx</code>; engine không import <code>os/signal</code></td><td>Engine nhúng và test được không cần OS signal</td><td>3.2, Phase 1</td></tr>
 <tr><td>Adoption</td><td>Staged adoption (5 stages); coexistence patterns</td><td>Existing services không thể big-bang migrate</td><td>Section 6</td></tr>
 </tbody>
 </table>
@@ -177,7 +178,7 @@ app := chassis.New(
 <h4>Semantics của <code>App.Run(ctx)</code></h4>
 <ul>
 <li><strong>Blocking:</strong> <code>Run</code> block cho đến khi shutdown hoàn tất (hoặc startup fail).</li>
-<li><strong>Context:</strong> <code>ctx</code> là parent context cho toàn bộ runtime. Cancel <code>ctx</code> tương đương trigger shutdown. App cũng tự bắt signal nếu được cấu hình.</li>
+<li><strong>Context:</strong> <code>ctx</code> là parent context cho toàn bộ runtime. Cancel <code>ctx</code> tương đương trigger shutdown. App <strong>không</strong> tự bắt OS signal; entrypoint dùng <code>signal.NotifyContext</code> để chuyển SIGINT/SIGTERM thành cancel <code>ctx</code>.</li>
 <li><strong>Return:</strong> trả <code>nil</code> nếu graceful shutdown; trả <code>*AggregateError</code> nếu có module fail trong startup hoặc shutdown.</li>
 <li><strong>Idempotency:</strong> gọi <code>Run</code> lần 2 trả <code>ErrAlreadyRunning</code>. Gọi <code>Shutdown</code> khi chưa <code>Run</code> trả <code>ErrNotRunning</code> hoặc no-op tùy policy.</li>
 <li><strong>Advanced:</strong> cung cấp <code>App.Wait() &lt;-chan struct{}</code> và <code>App.Err() error</code> cho use case cần observe lifecycle mà không block.</li>
@@ -263,13 +264,8 @@ app.Register(postgres.New(cfg.DB))
 app.RegisterOptional(
     redis.New(cfg.Redis),
     metrics.New(cfg.Metrics),
-)
-
-// Hoặc explicit
-app.Register(
-    postgres.New(cfg.DB).AsRequired(),
-    redis.New(cfg.Redis).AsOptional(),
 )</pre>
+<div class="callout"><strong>Một cách khai báo duy nhất:</strong> criticality là quyết định của app tại thời điểm register (<code>Register</code> = required, <code>RegisterOptional</code> = optional), không phải thuộc tính của module. <code>Module</code> interface không có method criticality; cùng một module có thể required ở service này và optional ở service khác.</div>
 
 <h4>Semantics</h4>
 <table>
@@ -392,14 +388,14 @@ app.Register(
 <tr><td>Product scope</td><td>Chốt use cases, non-goals, nhóm người dùng và mức abstraction.</td><td>Product scope / README</td></tr>
 <tr><td>Architecture</td><td>Phân vùng core, runtime, adapters, tooling; xác định dependency direction.</td><td>Architecture diagram</td></tr>
 <tr><td>Module contract</td><td>Định nghĩa Name, Init, Start, Stop và optional capabilities.</td><td>Module RFC</td></tr>
-<tr><td>Error model</td><td>Quy ước sentinel errors, wrapping, errors.Join và error context.</td><td>Error conventions (xem 3.4)</td></tr>
+<tr><td>Error model</td><td>Quy ước sentinel errors, wrapping <code>%w</code>, <code>ChassisError</code> + <code>AggregateError</code> (không dùng <code>errors.Join</code> cho lifecycle errors vì mất module/phase context).</td><td>Error conventions (xem 3.4)</td></tr>
 <tr><td>Context model</td><td>Phân biệt app context, startup context, runtime context, shutdown context.</td><td>Context lifecycle ADR</td></tr>
 <tr><td>Versioning</td><td>Semantic versioning, compatibility policy, deprecation policy. Version riêng cho core và adapters.</td><td>Release policy</td></tr>
 <tr><td>Quality baseline</td><td>Go version, lint, test layout, race test, benchmark conventions.</td><td>CI baseline</td></tr>
 <tr><td>Security baseline</td><td>Chốt TLS policy, secret reference format, redaction list.</td><td>Security RFC (xem 04)</td></tr>
 </tbody></table>
 <h3>ADR cần viết</h3>
-<ul><li>ADR-001: một Go module hay multi-module repository?</li><li>ADR-002: lifecycle contract và startup rollback semantics.</li><li>ADR-003: dependency graph và constructor injection.</li><li>ADR-004: logging abstraction hay expose <code>*slog.Logger</code>?</li><li>ADR-005: transport abstraction và adapter boundaries.</li><li>ADR-006: config library và precedence rules.</li><li>ADR-007: error model — ChassisError + sentinel + aggregate.</li><li>ADR-008: optional module semantics và degraded mode.</li><li>ADR-009: security baseline — TLS, secrets, redaction.</li><li>ADR-010: adapter versioning và compatibility.</li></ul>
+<ul><li>ADR-001: multi-module repository — ranh giới core module vs adapter modules, <code>go.work</code>, tag convention và release flow.</li><li>ADR-002: lifecycle contract và startup rollback semantics.</li><li>ADR-003: dependency graph và constructor injection.</li><li>ADR-004: logging abstraction hay expose <code>*slog.Logger</code>?</li><li>ADR-005: transport abstraction và adapter boundaries.</li><li>ADR-006: config library và precedence rules.</li><li>ADR-007: error model — ChassisError + sentinel + aggregate.</li><li>ADR-008: optional module semantics và degraded mode.</li><li>ADR-009: security baseline — TLS, secrets, redaction.</li><li>ADR-010: adapter versioning và compatibility.</li></ul>
 <div class="deliver"><strong>Definition of Done</strong><div class="checklist">
 <label><input type="checkbox"> Có sơ đồ dependency direction và package boundary.</label>
 <label><input type="checkbox"> Có ADR cho các quyết định có ảnh hưởng lớn.</label>
@@ -425,7 +421,7 @@ app.Register(
 <ol><li>Chuyển app sang trạng thái stopping, từ chối start mới.</li><li>Đánh dấu readiness false.</li><li><strong>Liveness giữ nguyên</strong> — xem callout bên dưới.</li><li>Ngừng nhận request và message mới.</li><li>Dừng scheduler/worker hoặc consumer theo thứ tự đã cấu hình.</li><li>Chờ in-flight request/task trong deadline.</li><li>Flush telemetry/logging nếu có.</li><li>Đóng database, cache, broker và tài nguyên nền.</li><li>Trả aggregate error nếu có nhiều lỗi shutdown.</li></ol>
 <div class="callout warn"><strong>Liveness trong shutdown:</strong> Readiness phải chuyển <code>false</code> ngay khi bắt đầu shutdown, nhưng liveness <strong>phải giữ nguyên <code>true</code></strong> cho đến khi process exit. Nếu liveness chuyển false trong shutdown, Kubernetes có thể kill process trước khi drain xong → mất in-flight request. Đây là subtle bug phổ biến và rất khó debug trong production.</div>
 <h3>6. Signal handling</h3>
-<p>Hỗ trợ SIGINT/SIGTERM tại lớp entrypoint. Nên tách signal handling khỏi lifecycle engine để app có thể được nhúng và test mà không cần OS signal. Cung cấp <code>chassistest.SendSignal</code> để test mà không cần OS signal thật.</p>
+<p>Hỗ trợ SIGINT/SIGTERM tại lớp entrypoint. Signal handling tách hoàn toàn khỏi lifecycle engine: entrypoint dùng <code>signal.NotifyContext</code> để chuyển signal thành cancel <code>ctx</code> truyền vào <code>App.Run</code>. Engine chỉ phản ứng với context, nên test trigger shutdown bằng cách cancel <code>ctx</code> (hoặc gọi <code>App.Shutdown</code>) — không cần OS signal hay helper giả lập signal.</p>
 <h3>7. Timeout và idempotency</h3>
 <ul><li>Mỗi module stop nhận context deadline.</li><li>Có global shutdown timeout và có thể có per-module timeout.</li><li><strong>Startup timeout per module:</strong> mỗi module có deadline riêng cho Init và Start (default + override). Module hang quá deadline → coi như fail và trigger rollback.</li><li>Có global startup timeout (tổng thời gian từ process start đến ready).</li><li>Stop nhiều lần phải có semantics rõ ràng, thường là idempotent.</li><li>Không dùng context đã bị cancel của runtime làm context shutdown; tạo shutdown context mới có deadline.</li></ul>
 <pre>runCtx, cancelRun := context.WithCancel(parent)
@@ -588,24 +584,24 @@ app.Register(
 
 <h3>Middleware pipeline</h3>
 <p>Thứ tự middleware có tradeoff quan trọng — cần cân nhắc kỹ:</p>
-<pre>Incoming request
+<pre>Incoming request            (ngoài cùng → trong cùng)
+  → Request ID              (gán sớm nhất; mọi log/response đều có ID)
   → Trace extraction / span
-  → Recovery (defer; convert panic → 500)
-  → Request ID
-  → Access logging (defer; log cả panic case)
-  → IP-based rate limit (cheap, chống DoS trước auth)
+  → Access log + metrics    (defer; ghi status/latency, kể cả 500 do panic)
+  → Recovery                (defer; convert panic → 500)
+  → IP-based rate limit     (cheap, chống DoS trước auth)
   → Authentication
   → Authorization
-  → Per-user rate limit (accurate, sau auth)
-  → Handler
-  → Response metrics</pre>
+  → Per-user rate limit     (accurate, sau auth)
+  → Handler</pre>
 
 <h4>Middleware ordering tradeoffs</h4>
 <table>
 <thead><tr><th>Quyết định</th><th>Ưu</th><th>Nhược</th><th>Recommendation</th></tr></thead>
 <tbody>
+<tr><td>Request ID ngoài cùng</td><td>Mọi log, trace và response lỗi đều có request ID</td><td>Panic trong middleware Request ID không được recover (code rất nhỏ, rủi ro thấp)</td><td><strong>Request ID đầu tiên</strong></td></tr>
 <tr><td>Trace trước Recovery</td><td>Panic có trace context</td><td>Trace setup có thể panic (rare)</td><td><strong>Trace trước</strong></td></tr>
-<tr><td>Recovery trong Access log</td><td>Log được cả panic case</td><td>Phức tạp hơn</td><td><strong>Access log bao Recovery</strong> (dùng defer)</td></tr>
+<tr><td>Access log/metrics bao Recovery</td><td>Recovery ghi 500 trước, access log và metrics đọc đúng status khi panic</td><td>Phải đảm bảo Recovery luôn ghi response trước khi defer của access log chạy</td><td><strong>Access log/metrics ngoài, Recovery trong</strong></td></tr>
 <tr><td>IP rate limit trước Auth</td><td>Chống DoS trước khi tốn CPU cho auth</td><td>User experience kém nếu NAT</td><td><strong>Layered: IP trước, per-user sau</strong></td></tr>
 <tr><td>Rate limit sau Authz</td><td>Rate limit chính xác per role</td><td>Request chưa auth vẫn tốn CPU</td><td><strong>Xem xét theo use case</strong></td></tr>
 </tbody>
@@ -640,12 +636,12 @@ app.Register(
 <table>
 <thead><tr><th>Nhóm</th><th>Ownership</th><th>Cam kết</th></tr></thead>
 <tbody>
-<tr><td>Core (lifecycle, config, logger, health, HTTP, Postgres, Redis)</td><td>Core team</td><td>Full support, semver, test coverage &gt; 80%</td></tr>
+<tr><td>Core runtime module (lifecycle, config, logger, health, HTTP net/http) + first-party adapter modules (Postgres, Redis)</td><td>Core team</td><td>Full support, semver, test coverage &gt; 80%</td></tr>
 <tr><td>Extended (gRPC, Kafka, S3, MongoDB, SMTP)</td><td>Core team hoặc community</td><td>Best effort; integration tests required</td></tr>
 <tr><td>Community (RabbitMQ, NATS, external APIs)</td><td>Community</td><td>Community maintained; core team review</td></tr>
 </tbody>
 </table>
-<p>Adapters phức tạp (Kafka, gRPC) nên có repo riêng để tránh bloat go.mod của core.</p>
+<p>Mỗi adapter là một Go module riêng (<code>go.mod</code> riêng) trong cùng repo, nên driver của adapter không bao giờ vào <code>go.mod</code> của core. Chỉ tách sang repo riêng khi ownership thuộc team khác.</p>
 
 <h3>Database</h3>
 <table><thead><tr><th>Adapter</th><th>Scope ban đầu</th><th>Yêu cầu chung</th></tr></thead><tbody>
@@ -818,9 +814,9 @@ govulncheck ./...</pre>
 <table>
 <thead><tr><th>Package</th><th>Version scheme</th><th>Compatibility</th></tr></thead>
 <tbody>
-<tr><td>Core (<code>app</code>, <code>core/*</code>, <code>config</code>, <code>logger</code>, <code>health</code>)</td><td>Semver riêng</td><td>Public API compatible trong major version</td></tr>
-<tr><td>Transport adapters (<code>transport/*</code>)</td><td>Semver riêng</td><td>Compatible với core cùng major hoặc major-1</td></tr>
-<tr><td>Infrastructure adapters (<code>database/*</code>, <code>messaging/*</code>)</td><td>Semver riêng, có thể ở separate repo</td><td>Compatible với core major cụ thể</td></tr>
+<tr><td>Core runtime module — <code>go.mod</code> ở root (<code>app</code>, <code>core/*</code>, <code>config</code>, <code>logger</code>, <code>health</code>, <code>security</code>, <code>transport/http</code>, <code>chassistest</code>)</td><td>Semver, tag <code>vX.Y.Z</code></td><td>Public API compatible trong major version</td></tr>
+<tr><td>Transport adapter modules (<code>transport/grpc</code>)</td><td>Semver riêng, tag <code>transport/grpc/vX.Y.Z</code></td><td>Compatible với core cùng major hoặc major-1</td></tr>
+<tr><td>Infrastructure adapter modules (<code>database/*</code>, <code>messaging/*</code>, <code>storage/*</code>, <code>observability/*</code>)</td><td>Semver riêng, tag theo path (vd <code>database/postgres/vX.Y.Z</code>)</td><td>Compatible với core major cụ thể</td></tr>
 </tbody>
 </table>
 <div class="callout"><strong>Breaking change policy:</strong> Thay đổi <code>Module</code> interface (thêm method, rename) → major version bump cho core. Chỉ thêm method (không remove) → minor version. Adapter phải update khi core bump major.</div>
@@ -851,8 +847,8 @@ fake := chassistest.NewFakeModule("db",
     chassistest.WithStartError(errors.New("connection refused")),
     chassistest.WithStopDelay(100*time.Millisecond),
     chassistest.WithHealth(chassistest.HealthUnhealthy),
-    chassistest.WithCriticality(chassistest.Optional),
 )
+// Criticality do cách register quyết định: app.Register(fake) hoặc app.RegisterOptional(fake)
 
 // Inject vào app như module thật
 app.Register(fake)
@@ -876,12 +872,14 @@ chassistest.AssertRollbackOnStartError(t, app, "module-b")
 chassistest.AssertDegradedMode(t, app, "cache")</pre>
 
 <h3>Signal và shutdown testing</h3>
-<pre>// Simulate SIGTERM/SIGINT (không cần OS signal thật)
-chassistest.SendSignal(app, syscall.SIGTERM)
+<pre>// Shutdown = cancel ctx truyền vào Run (tương đương SIGTERM ở production)
+ctx, cancel := context.WithCancel(context.Background())
+go app.Run(ctx)
+cancel()
 
 // Test shutdown under load
 chassistest.RunWithInFlightRequests(t, app, func(baseURL string) {
-    // send requests, then send signal, assert all complete
+    // send requests, then cancel ctx, assert all complete
 })
 
 // Assert shutdown completes trong deadline
@@ -914,6 +912,7 @@ clock.Advance(time.Hour)  // trigger cron jobs without waiting</pre>
 app := chassistest.NewTestApp(t,
     chassistest.WithModule(fakeDB),
     chassistest.WithModule(fakeHTTP),
+    chassistest.WithOptionalModule(fakeCache),
     chassistest.WithShutdownTimeout(1*time.Second),
 )
 
@@ -1016,6 +1015,8 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
 <section id="structure">
 <div class="kicker">07 · Repository design</div><h2>Cấu trúc repository đề xuất</h2>
 <pre>go-microservice-chassis/
+├── go.work                 # Gom core + adapter modules khi dev local
+├── go.mod                  # Core runtime module (không chứa driver)
 ├── app/                    # App orchestration, lifecycle, shutdown
 ├── core/
 │   ├── module/             # Module contracts and registry
@@ -1065,7 +1066,7 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
 │   └── adr/
 ├── go.mod
 └── README.md</pre>
-<div class="callout"><strong>Repository strategy:</strong> bắt đầu bằng một Go module để đơn giản hóa versioning và dependency. Chỉ tách thành nhiều module khi có nhu cầu phát hành độc lập, giảm dependency footprint hoặc ownership khác nhau. Không cần tạo package rỗng cho mọi thư mục ngay từ đầu.</div>
+<div class="callout"><strong>Repository strategy:</strong> một repo, nhiều Go module. Core runtime module nằm ở root; mỗi adapter có external driver (<code>transport/grpc</code>, <code>database/*</code>, <code>messaging/*</code>, <code>storage/*</code>, <code>observability/*</code>) có <code>go.mod</code> riêng, phát hành bằng tag theo path. <code>go.work</code> chỉ dùng cho dev local, không commit <code>replace</code> directive. Không cần tạo module/package rỗng cho mọi thư mục ngay từ đầu — chỉ tạo khi adapter thực sự được làm.</div>
 </section>
 
 <section id="api">
@@ -1097,7 +1098,10 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
         log.Fatal(err)
     }
 
-    if err := app.Run(context.Background()); err != nil {
+    ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+    defer stop()
+
+    if err := app.Run(ctx); err != nil {
         log.Fatal(err)
     }
 }</pre>
@@ -1133,11 +1137,11 @@ func (m *PaymentModule) Stop(ctx context.Context) error {
 <div class="kicker">09 · Delivery plan</div><h2>Milestones & tiêu chí nghiệm thu</h2>
 <p>Không gắn thời gian cố định khi chưa biết số người và mức đầu tư. Có thể dùng các milestone sau để chia sprint và đo tiến độ.</p>
 <table><thead><tr><th>Milestone</th><th>Scope</th><th>Exit criteria</th></tr></thead><tbody>
-<tr><td><strong>M1 · Core runtime</strong></td><td>Phase 0–1</td><td>Module graph, lifecycle, rollback, graceful shutdown, panic recovery, liveness semantics và tests hoàn chỉnh.</td></tr>
+<tr><td><strong>M1 · Core runtime</strong></td><td>Phase 0–1</td><td>Module graph, lifecycle, rollback, graceful shutdown, panic recovery, liveness semantics và tests hoàn chỉnh; <strong>chassistest cơ bản</strong> (fake modules, lifecycle assertions, goleak) — core tests dùng chính chassistest.</td></tr>
 <tr><td><strong>M2 · Essential modules</strong></td><td>Phase 2 + Security baseline</td><td>Config, logger, health, scheduler, worker + security primitives dùng được trong sample service.</td></tr>
 <tr><td><strong>M3 · Service runtime</strong></td><td>Phase 3 + chọn lọc Phase 4</td><td>HTTP (multiple servers) + PostgreSQL + Redis; service mẫu deploy được.</td></tr>
 <tr><td><strong>M4 · Distributed runtime</strong></td><td>Phần còn lại Phase 4–5</td><td>Messaging, tracing, metrics, resilience, self-observability có integration tests.</td></tr>
-<tr><td><strong>M5 · Test harness & adoption</strong></td><td>Section 5–6</td><td>chassistest package đầy đủ; migration guide; legacy module pattern.</td></tr>
+<tr><td><strong>M5 · Test harness & adoption</strong></td><td>Section 5–6</td><td>Hoàn thiện chassistest (fake clock, contract tests cho adapters, security helpers); migration guide; legacy module pattern.</td></tr>
 <tr><td><strong>M6 · Ecosystem & release</strong></td><td>Phase 6–7</td><td>CLI/template/docs, release pipeline, compatibility matrix và production checklist.</td></tr>
 </tbody></table>
 <h3>MVP nên giới hạn như thế nào?</h3>
