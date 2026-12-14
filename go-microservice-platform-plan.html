@@ -96,8 +96,11 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
 <tr><td>Middleware order</td><td>Request ID → Trace → Access log/metrics → Recovery → IP rate limit → AuthN → AuthZ → Per-user rate limit → Handler</td><td>Mọi log và response 500 đều có request ID + trace; access log bao Recovery nên ghi được status 500 khi panic</td><td>Phase 3</td></tr>
 <tr><td>Adapters ownership</td><td>Core team: core runtime module (lifecycle, config, logger, health, HTTP net/http) + first-party adapters Postgres, Redis. Còn lại: community / on-demand</td><td>Tránh maintain burden khổng lồ</td><td>Phase 4</td></tr>
 <tr><td>Repo &amp; versioning</td><td>Một repo, nhiều Go module (<code>go.work</code>): core module ở root, mỗi adapter một <code>go.mod</code> riêng; semver + tag theo path (<code>database/postgres/v0.1.0</code>)</td><td>Phát hành adapter độc lập; core không kéo driver</td><td>07, Phase 7</td></tr>
-<tr><td>Dependency budget</td><td>Core runtime module: &lt; 5 direct deps (stdlib, koanf, goleak…); adapter module: chỉ driver của chính nó</td><td>Giữ binary nhẹ, nâng cấp dễ; Postgres/Redis driver không nằm trong core go.mod</td><td>Phase 7, NFR</td></tr>
+<tr><td>Dependency budget</td><td>Core runtime module: &lt; 5 direct dep families (koanf, OpenTelemetry API, goleak); adapter module: chỉ driver của chính nó</td><td>Giữ binary nhẹ, nâng cấp dễ; Postgres/Redis driver không nằm trong core go.mod</td><td>Phase 7, NFR</td></tr>
 <tr><td>Signal handling</td><td>Entrypoint dùng <code>signal.NotifyContext</code> chuyển SIGINT/SIGTERM thành cancel <code>ctx</code>; engine không import <code>os/signal</code></td><td>Engine nhúng và test được không cần OS signal</td><td>3.2, Phase 1</td></tr>
+<tr><td>Telemetry</td><td>OpenTelemetry API cho traces + metrics; core chỉ import OTel API (no-op mặc định), SDK/exporter nằm ở <code>observability</code> module; metrics export mặc định qua Prometheus exporter (<code>/metrics</code>), OTLP tùy chọn; logs giữ <code>slog</code>, bridge sang OTel logs là tùy chọn</td><td>Một chuẩn instrument duy nhất; không khóa backend</td><td>Phase 5</td></tr>
+<tr><td>Go version policy</td><td>Hỗ trợ 2 bản Go mới nhất (theo release policy của Go); <code>go</code> directive = bản cũ nhất còn hỗ trợ</td><td>Khớp vòng đời security patch của Go</td><td>06, Phase 7</td></tr>
+<tr><td>DB migration</td><td>Chạy như job riêng (K8s Job / step trong pipeline) bằng cùng binary, không chạy trong <code>Init</code> của adapter</td><td>Tránh nhiều replica migrate đồng thời; rollback deploy độc lập với schema</td><td>Phase 4</td></tr>
 <tr><td>Adoption</td><td>Staged adoption (5 stages); coexistence patterns</td><td>Existing services không thể big-bang migrate</td><td>Section 6</td></tr>
 </tbody>
 </table>
@@ -311,7 +314,7 @@ app.RegisterOptional(
 <li>Hỗ trợ ít nhất: env var, file, và pluggable secret provider (Vault, AWS Secrets Manager, K8s Secret).</li>
 <li>Không log secret value — redaction mặc định cho fields có tên <code>*password*</code>, <code>*token*</code>, <code>*secret*</code>, <code>*key*</code>.</li>
 <li>Secret rotation hook: module cần secret reload khi rotate.</li>
-<li>Không lưu secret trong memory lâu hơn cần thiết; zero-out nếu có thể.</li>
+<li>Không giữ secret trong memory lâu hơn cần thiết. Lưu ý giới hạn thực tế: Go không đảm bảo xóa được secret khỏi memory (<code>string</code> immutable, GC có thể copy/giữ bản cũ), nên zero-out <code>[]byte</code> chỉ là best effort — không coi đó là biện pháp bảo mật chính. Biện pháp chính: không log/dump, không đưa vào error, giới hạn quyền đọc process memory (non-root, không bật core dump).</li>
 <li>Secret không xuất hiện trong error messages, stack traces, hoặc debug dumps.</li>
 </ul>
 
@@ -630,6 +633,7 @@ app.Register(
 <section id="phase4" class="phase">
 <div class="phase-head"><div><div class="phase-no">PHASE 4</div><h2>Infrastructure Adapters</h2></div><span class="tag p1">P1 / P2</span></div>
 <p class="lead">Mục tiêu: cung cấp adapter có lifecycle, health, metrics và tracing nhất quán; không che giấu semantics riêng của công nghệ.</p>
+<div class="callout"><strong>Database migration:</strong> migration chạy như một bước riêng — K8s Job hoặc step trong deploy pipeline — dùng cùng binary qua subcommand (ví dụ <code>service migrate up</code>). Không tự migrate trong <code>Init</code> của adapter: nhiều replica start cùng lúc sẽ tranh nhau migrate, startup chậm/timeout, và rollback code bị dính chặt với schema. Migration phải backward compatible với version code đang chạy (expand → migrate → contract). Adapter chỉ cung cấp check "schema version tối thiểu" khi startup để fail sớm nếu chưa migrate.</div>
 
 <h3>Adapter ownership policy</h3>
 <div class="callout"><strong>Không cố gắng maintain tất cả adapters trong core repo.</strong> Danh sách adapters trong repository structure là roadmap dài hạn, không phải cam kết core team maintain tất cả.</div>
@@ -645,7 +649,7 @@ app.Register(
 
 <h3>Database</h3>
 <table><thead><tr><th>Adapter</th><th>Scope ban đầu</th><th>Yêu cầu chung</th></tr></thead><tbody>
-<tr><td>PostgreSQL</td><td>Connection pool, ping, transaction helper, migration integration.</td><td>Pool sizing, timeout, health, metrics, tracing, close.</td></tr>
+<tr><td>PostgreSQL</td><td>Connection pool, ping, transaction helper, migration runner (gọi từ subcommand <code>migrate</code>, không chạy trong <code>Init</code>).</td><td>Pool sizing, timeout, health, metrics, tracing, close.</td></tr>
 <tr><td>MySQL</td><td>Connection pool và transaction.</td><td>Driver config, health, metrics, close.</td></tr>
 <tr><td>MongoDB</td><td>Client, database selection, session/transaction integration.</td><td>Connect timeout, ping, disconnect.</td></tr>
 <tr><td>Redis</td><td>Client, cluster/sentinel tùy nhu cầu.</td><td>Pool, timeout, health, metrics, close.</td></tr>
@@ -687,6 +691,14 @@ app.Register(
 <div class="panel soft-green"><h3>Metrics</h3><p>Request rate, error rate, latency histogram, queue depth, worker utilization, DB pool và broker metrics.</p></div>
 <div class="panel soft-purple"><h3>Traces</h3><p>OpenTelemetry spans cho inbound/outbound, DB, messaging và background tasks.</p></div>
 </div>
+
+<h3>Telemetry stack — quyết định</h3>
+<table><thead><tr><th>Tín hiệu</th><th>Instrument bằng</th><th>Export mặc định</th><th>Tùy chọn</th></tr></thead><tbody>
+<tr><td>Traces</td><td>OpenTelemetry API</td><td>OTLP (gRPC/HTTP) tới collector</td><td>Tắt hoàn toàn (no-op provider)</td></tr>
+<tr><td>Metrics</td><td>OpenTelemetry API</td><td>Prometheus exporter, phục vụ <code>/metrics</code> trên server <code>http-metrics</code></td><td>OTLP push tới collector</td></tr>
+<tr><td>Logs</td><td><code>log/slog</code></td><td>JSON ra stdout (collector/agent thu gom)</td><td>Bridge <code>slog</code> → OTel logs (<code>otelslog</code>)</td></tr>
+</tbody></table>
+<ul><li>Core runtime module chỉ import OTel <strong>API</strong> (mặc định no-op, gần như không overhead); SDK, exporter và instrumentation nằm trong <code>observability</code> module riêng.</li><li>slog handler của chassis tự gắn <code>trace_id</code>/<code>span_id</code> từ context để log và trace correlate được, kể cả khi không bật OTel logs.</li><li>Metric của HTTP/gRPC/DB theo OpenTelemetry semantic conventions (ví dụ <code>http.server.request.duration</code>); Prometheus exporter tự chuyển sang dạng <code>http_server_request_duration_seconds</code>. Tên trong bảng self-observability bên dưới là tên sau khi export sang Prometheus.</li><li>Không tự định nghĩa metric API riêng; không dùng song song <code>prometheus/client_golang</code> trực tiếp trong core.</li></ul>
 
 <h3>Chassis self-observability</h3>
 <p>Chassis cần tự emit metrics/logs về chính nó để debug khi chassis là bottleneck. Đây là phần thường bị bỏ quên:</p>
@@ -807,6 +819,10 @@ govulncheck ./...</pre>
 <li>Panic trong Init/Start/Stop được recover, không crash process.</li>
 <li>Module hang trong Init/Start — startup timeout trigger rollback.</li>
 </ol>
+<h3>Container &amp; Kubernetes runtime</h3>
+<ul><li><strong>GOMAXPROCS:</strong> từ Go 1.25 runtime tự đọc CPU limit của cgroup — không cần <code>automaxprocs</code>. Chassis log giá trị GOMAXPROCS lúc startup.</li><li><strong>GOMEMLIMIT:</strong> đặt khoảng 80–90% memory limit của container (qua env, hoặc chassis tự tính từ cgroup nếu chưa set) để GC chủ động trước khi bị OOMKill.</li><li><strong>terminationGracePeriodSeconds</strong> phải lớn hơn tổng shutdown budget của chassis (shutdown timeout + thời gian chờ drain), nếu không kubelet sẽ SIGKILL giữa chừng.</li><li><strong>Probes:</strong> map <code>startupProbe</code> → <code>/startup</code>, <code>readinessProbe</code> → <code>/ready</code>, <code>livenessProbe</code> → <code>/live</code> trên port health riêng.</li><li><strong>Image:</strong> static binary (<code>CGO_ENABLED=0</code>), base distroless/scratch, chạy non-root, read-only root filesystem.</li><li><strong>Resources:</strong> luôn đặt memory limit; CPU limit tùy chính sách cluster (nếu không đặt CPU limit thì cân nhắc set GOMAXPROCS theo request).</li></ul>
+<p>Template service (Phase 6) phải sinh sẵn Dockerfile và manifest K8s đúng các điểm trên.</p>
+
 <h3>Release engineering</h3>
 <ul><li>Semantic versioning và changelog.</li><li>Tag release, Go module proxy compatibility.</li><li>SBOM/dependency scanning và license review.</li><li>Backward compatibility test cho public API.</li><li>Deprecation window trước breaking changes.</li><li>Release notes có migration notes và known limitations.</li></ul>
 
@@ -995,12 +1011,12 @@ app.Register(&LegacyWorker{worker: old.NewWorker()})</pre>
 </ul>
 
 <h3>Compatibility matrix</h3>
-<p>Maintain matrix trong docs:</p>
+<p>Maintain matrix trong docs. Go version theo policy "2 bản Go mới nhất": mỗi khi Go ra bản mới (tháng 2 và tháng 8), bản cũ nhất bị bỏ ở minor release tiếp theo của chassis. Bảng dưới là minh họa:</p>
 <pre>| Chassis version | Go version | Postgres adapter | Kafka adapter |
 |-----------------|------------|------------------|---------------|
-| v0.1.x          | 1.22+      | v0.1.x           | —             |
-| v0.2.x          | 1.22+      | v0.2.x           | v0.1.x        |
-| v1.0.x          | 1.23+      | v1.0.x           | v1.0.x        |</pre>
+| v0.1.x          | 1.26+      | v0.1.x           | —             |
+| v0.2.x          | 1.26+      | v0.2.x           | v0.1.x        |
+| v1.0.x          | N-1, N     | v1.0.x           | v1.0.x        |</pre>
 
 <div class="deliver"><strong>Definition of Done — Adoption</strong><div class="checklist">
 <label><input type="checkbox"> Có migration guide cho từng stage.</label>
@@ -1149,6 +1165,20 @@ func (m *PaymentModule) Stop(ctx context.Context) error {
 <div class="panel soft-green"><h3>Build trước</h3><ul><li>Lifecycle engine + panic recovery.</li><li>Dependency graph.</li><li>Error taxonomy (ChassisError + sentinels).</li><li>Optional vs required modules.</li><li>Config + logger + health.</li><li>HTTP server bằng net/http (multiple servers).</li><li>PostgreSQL và Redis adapter.</li><li>Security primitives (TLS, redaction).</li><li>chassistest cơ bản (fake modules + assertions).</li><li>Graceful shutdown tests.</li></ul></div>
 <div class="panel soft-amber"><h3>Để sau</h3><ul><li>Dynamic plugin loading.</li><li>Multi-broker abstraction nâng cao.</li><li>Service discovery.</li><li>Distributed config.</li><li>Code generator phức tạp.</li><li>Distributed transaction framework.</li><li>Advanced security features (mTLS rotation UI).</li></ul></div>
 </div>
+
+<h3>Pilot service</h3>
+<p>Chọn 1 service pilot cho M3 (dogfood) theo tiêu chí:</p>
+<ul><li>Service thật, có traffic thật, nhưng không nằm trên critical path doanh thu.</li><li>Dùng đúng stack MVP: HTTP + PostgreSQL (+ Redis) — không cần adapter chưa có.</li><li>Có team owner sẵn sàng feedback thường xuyên và chấp nhận đổi API trong giai đoạn v0.x.</li><li>Chạy trên Kubernetes để kiểm chứng probes, rolling deploy và graceful shutdown dưới load.</li></ul>
+
+<h3>Chỉ số thành công</h3>
+<table><thead><tr><th>Chỉ số</th><th>Đo cái gì</th></tr></thead><tbody>
+<tr><td>Time to first deploy</td><td>Thời gian từ <code>chassis new</code> đến service mới chạy trên môi trường dev/staging.</td></tr>
+<tr><td>Số service adopt</td><td>Số service ở từng stage adoption (Section 6).</td></tr>
+<tr><td>Lỗi khi deploy/shutdown</td><td>Số request lỗi (5xx/connection reset) trong rolling deploy — mục tiêu gần 0.</td></tr>
+<tr><td>Incident do runtime</td><td>Số incident liên quan config, shutdown, probe sai, secret leak ở service đã adopt.</td></tr>
+<tr><td>Boilerplate giảm</td><td>Số dòng code wiring/lifecycle trong <code>main</code> trước và sau adopt.</td></tr>
+<tr><td>Regression của chassis</td><td>Số bug do chassis gây ra ở service đã adopt mỗi release.</td></tr>
+</tbody></table>
 </section>
 
 <section id="risks">
