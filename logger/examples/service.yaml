@@ -1,0 +1,7 @@
+log:
+  level: debug
+  format: console
+  redact_keys: [session_id]
+  file:
+    enabled: true
+    path: ./../logs/app.log

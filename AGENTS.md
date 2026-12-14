@@ -25,6 +25,9 @@ or security behavior. Decisions still open are listed in its section 1.2
 .                     root package `chassis` (Module contract, later App)
 config/               package config instance (cfg): Init once, UnmarshalKey / Get* (ADR 0006)
   examples/           example: load config and log it
+logger/               configures slog.Default from the "log" section: json/text/console,
+                      stdout + optional rotating file, redaction, context attrs
+  examples/           example: init logger and log a few records
 internal/registry/    ordered module registry (names, criticality, seal)
 docs/
   architecture-plan.html  design and roadmap
@@ -64,7 +67,7 @@ Architecture
 - Core never imports adapters or third-party drivers. Dependency direction:
   adapters → core contracts, never the reverse.
 - Core module dependency budget: fewer than 5 direct dependency families
-  (current: koanf, go-playground/validator; planned: OpenTelemetry API,
+  (current: koanf, go-playground/validator, lumberjack (log file rotation); planned: OpenTelemetry API,
   goleak). Adding a direct dependency to
   the root `go.mod` needs a justification in the PR.
 - Explicit over magic: constructor injection and functional options; no

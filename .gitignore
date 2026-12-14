@@ -32,3 +32,7 @@ Thumbs.db
 
 # Local agent settings
 .claude/settings.local.json
+
+# Log files written by examples and local runs
+logs/
+*.log
