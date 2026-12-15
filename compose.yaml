@@ -1,7 +1,7 @@
 # Local dependencies for integration tests and examples: make dev-up starts
 # them and waits until they are healthy, make dev-down removes them with
-# their data. Ports are shifted (15432, 13306, 16379) so they do not clash
-# with databases already running on the machine.
+# their data. Ports are shifted (15432, 13306, 16379, 14317, 16686) so they
+# do not clash with services already running on the machine.
 #
 # The credentials are for local development only.
 name: chassis-dev
@@ -43,6 +43,21 @@ services:
     ports: ["127.0.0.1:16379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "chassis", "--no-auth-warning", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Receives the spans of the observability integration tests over OTLP
+  # (gRPC 14317, HTTP 14318); its query API (16686) lets them read the
+  # spans back. The UI is at http://127.0.0.1:16686.
+  jaeger:
+    image: jaegertracing/jaeger:2.14.0
+    ports:
+      - "127.0.0.1:14317:4317"
+      - "127.0.0.1:14318:4318"
+      - "127.0.0.1:16686:16686"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:16686/"]
       interval: 2s
       timeout: 3s
       retries: 30

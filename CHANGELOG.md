@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Integration tests for `observability`: spans of an http server reach a
+  Jaeger collector over OTLP with the caller's trace and the service name,
+  and `/metrics` on the admin server serves the module, HTTP and resource
+  metrics. `compose.yaml` runs Jaeger (OTLP on 14317/14318, query on 16686).
 - Tracing: the http, fiber and grpc servers start a server span per request
   (`otelhttp`, gofiber `contrib/v3/otel`, `otelgrpc`; health probes are not
   traced) after the request ID and before the access log, reading the W3C
