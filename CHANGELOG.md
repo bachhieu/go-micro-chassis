@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `examples/chassis-demo` (own Go module): a service using every part of
+  the chassis (observability, sqldb, redb, worker, scheduler, admin, http)
+  from one commented `config.yaml`, with a `migrate` command and a
+  distroless `Dockerfile`; deployed by the k8s-manifest chart
+  `helm/apps/chassis-demo`.
+- `observability.metrics`: pushes the metrics over OTLP (`enabled`,
+  `protocol` grpc|http, `endpoint`, `interval`), next to the Prometheus
+  `Handler`; Stop pushes what is left.
 - `resilience` (own Go module): `retry` (exponential backoff with jitter,
   `Permanent` and `WithRetryIf` classification, a time budget that honours
   the context deadline; cenkalti/backoff), `circuitbreaker` (sony/gobreaker;
@@ -120,6 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `observability`: with `protocol: http`, spans were posted to the
+  endpoint itself instead of `<endpoint>/v1/traces`.
 - `app.New` called concurrently raced on the flag parsing and the config
   setup; the setup now runs once per process.
 

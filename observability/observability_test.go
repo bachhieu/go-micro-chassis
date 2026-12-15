@@ -114,3 +114,39 @@ func TestTracingConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestMetricsArePushedOverOTLP(t *testing.T) {
+	t.Parallel()
+
+	got := make(chan string, 16)
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.URL.Path
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK) // an empty body is an empty ExportMetricsServiceResponse
+	}))
+	t.Cleanup(collector.Close)
+
+	cfg := observability.DefaultConfig()
+	cfg.Metrics.Enabled, cfg.Metrics.Protocol, cfg.Metrics.Endpoint = true, "http", collector.URL
+	obs := observability.New(observability.WithoutGlobal(), observability.WithConfig(cfg))
+	if err := obs.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	counter, err := obs.MeterProvider().Meter("test").Int64Counter("test.pushed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counter.Add(context.Background(), 1)
+	// Stop pushes what the interval (30s) has not pushed yet.
+	if err := obs.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	select {
+	case path := <-got:
+		if path != "/v1/metrics" {
+			t.Errorf("pushed to %q, want /v1/metrics", path)
+		}
+	default:
+		t.Fatal("no metrics pushed on Stop")
+	}
+}

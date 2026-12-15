@@ -1,0 +1,8 @@
+# Build context of examples/chassis-demo/Dockerfile (the repo root).
+.git
+.claude
+**/*.exe
+**/*.test
+**/logs
+**/coverage*
+docs

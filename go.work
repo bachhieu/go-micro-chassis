@@ -6,6 +6,7 @@ use (
 	.
 	./database/redb
 	./database/sqldb
+	./examples/chassis-demo
 	./examples/orders
 	./messaging
 	./messaging/mqtt

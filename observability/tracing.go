@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
@@ -21,6 +26,29 @@ const Section = "observability"
 // Config is the section observability.
 type Config struct {
 	Tracing TracingConfig `koanf:"tracing"`
+	Metrics MetricsConfig `koanf:"metrics"`
+}
+
+// MetricsConfig is observability.metrics: it pushes the metrics over OTLP,
+// next to the Prometheus Handler, which keeps serving them.
+//
+//	observability:
+//	  metrics:
+//	    enabled: true
+//	    protocol: grpc                          # grpc | http
+//	    endpoint: http://otel-collector:4317    # empty: OTEL_EXPORTER_OTLP_ENDPOINT, then localhost
+//	    interval: 30s
+type MetricsConfig struct {
+	// Enabled pushes the metrics over OTLP every Interval.
+	Enabled bool `koanf:"enabled"`
+	// Protocol is grpc (port 4317) or http (port 4318).
+	Protocol string `koanf:"protocol" validate:"oneof=grpc http"`
+	// Endpoint is the collector URL; http:// means no TLS. Empty means the
+	// OTEL_EXPORTER_OTLP_ENDPOINT environment variable, then the
+	// exporter's localhost default.
+	Endpoint string `koanf:"endpoint"`
+	// Interval is the time between two pushes.
+	Interval time.Duration `koanf:"interval" validate:"gt=0"`
 }
 
 // TracingConfig is observability.tracing:
@@ -47,9 +75,13 @@ type TracingConfig struct {
 	SamplingRatio float64 `koanf:"sampling_ratio" validate:"gte=0,lte=1"`
 }
 
-// DefaultConfig returns tracing off, OTLP over gRPC, every trace sampled.
+// DefaultConfig returns tracing and the metrics push off, OTLP over gRPC,
+// every trace sampled, a push every 30s.
 func DefaultConfig() Config {
-	return Config{Tracing: TracingConfig{Protocol: "grpc", SamplingRatio: 1}}
+	return Config{
+		Tracing: TracingConfig{Protocol: "grpc", SamplingRatio: 1},
+		Metrics: MetricsConfig{Protocol: "grpc", Interval: 30 * time.Second},
+	}
 }
 
 // WithConfig sets the config and skips the config section.
@@ -85,7 +117,7 @@ func newTracerProvider(ctx context.Context, cfg TracingConfig, res *resource.Res
 	case "http":
 		var opts []otlptracehttp.Option
 		if cfg.Endpoint != "" {
-			opts = append(opts, otlptracehttp.WithEndpointURL(cfg.Endpoint))
+			opts = append(opts, otlptracehttp.WithEndpointURL(signalURL(cfg.Endpoint, "traces")))
 		}
 		exporter, err = otlptracehttp.New(ctx, opts...)
 	default:
@@ -112,4 +144,38 @@ func setGlobalTracing(tp *sdktrace.TracerProvider) {
 	if tp != nil {
 		otel.SetTracerProvider(tp)
 	}
+}
+
+// newMetricReader returns the reader pushing the metrics over OTLP every
+// cfg.Interval. Like the trace exporter, it connects lazily.
+func newMetricReader(ctx context.Context, cfg MetricsConfig) (sdkmetric.Reader, error) {
+	var (
+		exporter sdkmetric.Exporter
+		err      error
+	)
+	switch cfg.Protocol {
+	case "http":
+		var opts []otlpmetrichttp.Option
+		if cfg.Endpoint != "" {
+			opts = append(opts, otlpmetrichttp.WithEndpointURL(signalURL(cfg.Endpoint, "metrics")))
+		}
+		exporter, err = otlpmetrichttp.New(ctx, opts...)
+	default:
+		var opts []otlpmetricgrpc.Option
+		if cfg.Endpoint != "" {
+			opts = append(opts, otlpmetricgrpc.WithEndpointURL(cfg.Endpoint))
+		}
+		exporter, err = otlpmetricgrpc.New(ctx, opts...)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("observability: otlp metric exporter: %w", err)
+	}
+	return sdkmetric.NewPeriodicReader(exporter, sdkmetric.WithInterval(cfg.Interval)), nil
+}
+
+// signalURL is the URL the OTLP HTTP exporters post a signal to: the
+// collector base URL followed by /v1/<signal>, as with
+// OTEL_EXPORTER_OTLP_ENDPOINT. The exporters themselves take a full URL.
+func signalURL(base, signal string) string {
+	return strings.TrimSuffix(base, "/") + "/v1/" + signal
 }

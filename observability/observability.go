@@ -1,5 +1,6 @@
 // Package observability installs the OpenTelemetry SDK for a service: metrics
-// exported in the Prometheus format, and traces exported over OTLP when
+// served in the Prometheus format and pushed over OTLP when
+// observability.metrics.enabled is set, and traces exported over OTLP when
 // observability.tracing.enabled is set. It is an app module: register it
 // first, so every other module reports to it.
 //
@@ -126,7 +127,15 @@ func (p *Provider) Init(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p.mp = sdkmetric.NewMeterProvider(sdkmetric.WithReader(exporter), sdkmetric.WithResource(res))
+	opts := []sdkmetric.Option{sdkmetric.WithReader(exporter), sdkmetric.WithResource(res)}
+	if cfg.Metrics.Enabled {
+		reader, err := newMetricReader(ctx, cfg.Metrics)
+		if err != nil {
+			return err
+		}
+		opts = append(opts, sdkmetric.WithReader(reader))
+	}
+	p.mp = sdkmetric.NewMeterProvider(opts...)
 	if cfg.Tracing.Enabled {
 		if p.tp, err = newTracerProvider(ctx, cfg.Tracing, res); err != nil {
 			return err
@@ -145,7 +154,7 @@ func (p *Provider) Init(ctx context.Context) error {
 // nil without calling ready makes it a passive module, ready at once.
 func (p *Provider) Start(context.Context, func()) error { return nil }
 
-// Stop flushes the pending spans and shuts the SDK down, within the
+// Stop flushes the pending spans and metrics and shuts the SDK down, within the
 // deadline of ctx. The global providers keep pointing at it and record
 // nothing more.
 func (p *Provider) Stop(ctx context.Context) error {
