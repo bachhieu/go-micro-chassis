@@ -24,6 +24,7 @@ type options struct {
 	environ      func() []string
 	overrides    map[string]any
 	allowUnknown bool
+	secrets      map[string]SecretProvider
 }
 
 // WithDefaults sets the lowest-precedence source: files, the environment and

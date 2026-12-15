@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `config`: secret references in string values: `${env:NAME}`,
+  `${file:/path}` or a scheme added with `WithSecretProvider` (Vault, AWS,
+  ...), whole or embedded (`postgres://app:${env:DB_PASSWORD}@db/orders`);
+  `$${` escapes. `New` resolves them after merging every source and fails on
+  any it cannot resolve (`ErrSecret`), naming the key and reference, never
+  the value. `config.Secret` decodes like a string but prints, logs and
+  encodes as `[REDACTED]`; `Reveal` returns the value.
 - `scheduler`: cron jobs as an app module, on `github.com/robfig/cron/v3`
   schedules (five fields or `@daily`, `@every 30s`, ...). Jobs are added in
   code and overridden by name in `schedulers.<name>.jobs` (`schedule`,

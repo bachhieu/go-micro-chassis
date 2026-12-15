@@ -1,10 +1,12 @@
-// Command examples loads service.yaml with the config package and logs it.
+// Command examples loads service.yaml with the config package and logs it;
+// the database password comes from a secret reference.
 //
 //	go run ./config/examples
 package main
 
 import (
 	"log"
+	"os"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -18,8 +20,12 @@ type HTTPConfig struct {
 
 // SQLClient is one entry of the "sql.clients" section.
 type SQLClient struct {
-	DSN      string `koanf:"dsn" validate:"required"`
-	MaxConns int    `koanf:"max_conns" validate:"gte=1"`
+	// DSN holds the password once resolved: a plain string is not
+	// redacted, so it must not be logged.
+	DSN string `koanf:"dsn" validate:"required"`
+	// Password prints as [REDACTED]; Reveal returns it.
+	Password config.Secret `koanf:"password" validate:"required"`
+	MaxConns int           `koanf:"max_conns" validate:"gte=1"`
 }
 
 // SQLConfig is the "sql" section.
@@ -28,6 +34,11 @@ type SQLConfig struct {
 }
 
 func main() {
+	// The platform sets it (Kubernetes Secret, CI); set here so the
+	// example runs.
+	if os.Getenv("ORDERS_DB_PASSWORD") == "" {
+		_ = os.Setenv("ORDERS_DB_PASSWORD", "example-only")
+	}
 	config.MustInit(
 		config.WithFile("config/examples/service.yaml"),
 		config.WithEnv("APP"), // e.g. APP_HTTP__ADDR=:9090
@@ -43,7 +54,9 @@ func main() {
 	if err := config.UnmarshalKey("sql", &sqlCfg); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("sql: %+v", sqlCfg)
+	master := sqlCfg.Clients["master"]
+	log.Printf("sql master: password=%v max_conns=%d", master.Password, master.MaxConns)
+	log.Printf("sql master: password length %d", len(master.Password.Reveal()))
 
 	log.Printf("log.level: %s", config.GetString("log.level"))
 }

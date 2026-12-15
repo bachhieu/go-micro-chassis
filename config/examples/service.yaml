@@ -4,7 +4,10 @@ http:
 sql:
   clients:
     master:
-      dsn: postgres://db-master/app
+      # Secrets are references, never plaintext: ${env:NAME}, ${file:/path}
+      # or a provider added with config.WithSecretProvider.
+      dsn: postgres://app:${env:ORDERS_DB_PASSWORD}@db-master/app
+      password: ${env:ORDERS_DB_PASSWORD}
       max_conns: 10
 
 log:

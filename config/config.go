@@ -25,11 +25,16 @@
 // Struct fields are mapped with the `koanf` tag and validated with the
 // `validate` tag (go-playground/validator), then with the struct's own
 // Validate method if it has one.
+//
+// A string value can refer to a secret, ${env:DB_PASSWORD} or
+// ${file:/run/secrets/db}, resolved once by New; see WithSecretProvider and
+// Secret.
 package config
 
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"time"
@@ -93,6 +98,12 @@ func New(opts ...Option) (*Config, error) {
 		if err := k.Load(confmap.Provider(o.overrides, delim), nil); err != nil {
 			return nil, fmt.Errorf("config: load overrides: %w", err)
 		}
+	}
+
+	providers := builtinSecrets(o.environ)
+	maps.Copy(providers, o.secrets)
+	if err := resolveSecrets(k, providers); err != nil {
+		return nil, err
 	}
 
 	return &Config{k: k, allowUnknown: o.allowUnknown}, nil
