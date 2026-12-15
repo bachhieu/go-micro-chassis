@@ -17,9 +17,12 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/bachhieu/go-micro-chassis/app/health"
+	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
+
+func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
 
 var discard = logger.Nop()
 
@@ -211,7 +214,7 @@ func TestShutdownForcesStopAfterDeadline(t *testing.T) {
 
 // TestConfigSection replaces the package config instance: not parallel.
 func TestConfigSection(t *testing.T) {
-	c, err := config.New(config.WithOverrides(map[string]any{"grpc.addr": "127.0.0.1:0", "grpc.reflection": true}))
+	c, err := config.New(config.WithOverrides(map[string]any{"servers.grpc.addr": "127.0.0.1:0", "servers.grpc.reflection": true}))
 	if err != nil {
 		t.Fatal(err)
 	}

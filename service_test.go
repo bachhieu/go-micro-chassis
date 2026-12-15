@@ -6,12 +6,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
+
+func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
 
 // callLog collects lifecycle calls in order.
 type callLog struct {
@@ -81,18 +83,9 @@ func serveAsync(ctx context.Context, t *testing.T, a *app.App, tr Transport) <-c
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- New(a, tr).serve(ctx) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for a.State() != app.StateRunning {
-		select {
-		case err := <-done:
-			done <- err
-			return done
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("app not running, state %v", a.State())
-		}
-		time.Sleep(time.Millisecond)
+	select {
+	case <-a.Running():
+	case <-a.Done(): // startup failed: the caller reads the error from done
 	}
 	return done
 }
@@ -234,9 +227,7 @@ func TestServeManyTransports(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- New(a, main, admin).serve(ctx) }()
-	for a.State() != app.StateRunning {
-		time.Sleep(time.Millisecond)
-	}
+	<-a.Running()
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)

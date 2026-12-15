@@ -53,7 +53,7 @@ func main() {
 		adminOpts = append(adminOpts, httpserver.WithAddr("127.0.0.1:0"))
 	}
 
-	// Sections "http-main" and "http-admin" of the config set the addresses.
+	// Sections servers.http-main and servers.http-admin of the config set the addresses.
 	main := httpserver.New(api(orders), append(apiOpts, httpserver.WithName("http-main"))...)
 	admin := httpserver.New(nil, append(adminOpts, httpserver.WithName("http-admin"), httpserver.WithHealth(a))...)
 

@@ -10,9 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
+
+func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
 
 func newLogger(t *testing.T, cfg logger.Config) (*slog.Logger, *bytes.Buffer) {
 	t.Helper()

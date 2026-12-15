@@ -15,9 +15,12 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
+	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
+
+func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
 
 var discard = logger.Nop()
 
@@ -118,7 +121,11 @@ func TestShutdownDrainsInFlight(t *testing.T) {
 
 	shut := make(chan error, 1)
 	go func() { shut <- s.Shutdown(context.Background()) }()
-	time.Sleep(50 * time.Millisecond) // Shutdown waits for the request
+	select {
+	case err := <-shut:
+		t.Fatalf("Shutdown returned %v before the in-flight request finished", err)
+	default:
+	}
 	close(release)
 	if body := <-got; body != "done" {
 		t.Errorf("in-flight request got %q, want done", body)
@@ -236,8 +243,8 @@ func TestAddr(t *testing.T) {
 // TestConfigSection replaces the package config instance: not parallel.
 func TestConfigSection(t *testing.T) {
 	c, err := config.New(config.WithOverrides(map[string]any{
-		"http-admin.addr":         "127.0.0.1:9090",
-		"http-admin.read_timeout": "7s",
+		"servers.http-admin.addr":         "127.0.0.1:9090",
+		"servers.http-admin.read_timeout": "7s",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +259,7 @@ func TestConfigSection(t *testing.T) {
 		t.Errorf("config = %+v", s.cfg)
 	}
 
-	bad, err := config.New(config.WithOverrides(map[string]any{"http.unknown": 1}))
+	bad, err := config.New(config.WithOverrides(map[string]any{"servers.http.unknown": 1}))
 	if err != nil {
 		t.Fatal(err)
 	}

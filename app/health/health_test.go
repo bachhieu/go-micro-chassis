@@ -7,10 +7,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"go.uber.org/goleak"
 
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
+
+func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 func newTestChecker(timeout, ttl time.Duration) *Checker {
 	return NewChecker(timeout, ttl, logger.Nop())
@@ -60,7 +65,10 @@ func TestReportJSONHidesErrors(t *testing.T) {
 
 func TestCheckerRun(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testCheckerRun)
+}
 
+func testCheckerRun(t *testing.T) {
 	c := newTestChecker(50*time.Millisecond, 0)
 	c.Add("ok", false, func(context.Context) error { return nil })
 	c.Add("fails", true, func(context.Context) error { return errors.New("down") })
@@ -113,7 +121,10 @@ func TestCheckerCache(t *testing.T) {
 
 func TestCheckerSharesConcurrentRun(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testCheckerSharesConcurrentRun)
+}
 
+func testCheckerSharesConcurrentRun(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})
 	c := newTestChecker(DefaultTimeout, time.Minute)
@@ -127,7 +138,7 @@ func TestCheckerSharesConcurrentRun(t *testing.T) {
 	for range 5 {
 		wg.Go(func() { c.Run(context.Background()) })
 	}
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait() // every caller is waiting on the one run
 	close(release)
 	wg.Wait()
 	if calls.Load() != 1 {
@@ -137,14 +148,17 @@ func TestCheckerSharesConcurrentRun(t *testing.T) {
 
 func TestCheckerCallerGivesUp(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testCheckerCallerGivesUp)
+}
 
+func testCheckerCallerGivesUp(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	c := newTestChecker(DefaultTimeout, DefaultCacheTTL)
 	c.Add("db", false, func(context.Context) error { <-release; return nil })
 	go c.Run(context.Background()) // the shared run
 
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait() // the shared run is in progress
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	results := c.Run(ctx)

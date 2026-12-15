@@ -5,9 +5,9 @@
 //	}, grpcserver.WithHealth(a))
 //	err := chassis.New(a, srv).Serve()
 //
-// It reads its settings from the config section named after the server
-// ("grpc" by default) in Init, binds in Serve and calls ready once it
-// listens. Shutdown stops gracefully and, when its ctx is done (open
+// It reads its settings from the config section servers.<name>
+// ("servers.grpc" by default) in Init, binds in Serve and calls ready once
+// it listens. Shutdown stops gracefully and, when its ctx is done (open
 // streams), stops hard. Every call goes through the request ID, access log
 // and recovery interceptors. With WithHealth it serves grpc.health.v1:
 // the overall service ("") reports readiness from the app health,
@@ -25,6 +25,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 
+	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
@@ -61,8 +62,8 @@ type Server struct {
 // Option configures a Server.
 type Option func(*Server)
 
-// WithName sets the server name, also the key of its config section. The
-// default is "grpc".
+// WithName sets the server name, also the key of its config section under
+// servers (app.ServersSection). The default is "grpc".
 func WithName(name string) Option {
 	return func(s *Server) {
 		if name != "" {
@@ -120,7 +121,7 @@ func (s *Server) Name() string { return s.name }
 // grpc.Server with its services.
 func (s *Server) Init(context.Context) error {
 	cfg := s.cfg
-	if err := config.UnmarshalKey(s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+	if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
 		return fmt.Errorf("grpcserver %s: %w", s.name, err)
 	}
 	if s.addrSet {

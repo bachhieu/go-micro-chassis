@@ -3,9 +3,9 @@
 //	srv := httpserver.New(router, httpserver.WithHealth(a))
 //	err := chassis.New(a, srv).Serve()
 //
-// It reads its settings from the config section named after the server
-// ("http" by default) in Init, binds in Serve and calls ready once it
-// listens, and drains in-flight requests in Shutdown. Every request goes
+// It reads its settings from the config section servers.<name>
+// ("servers.http" by default) in Init, binds in Serve and calls ready once
+// it listens, and drains in-flight requests in Shutdown. Every request goes
 // through the request ID, access log and recovery middleware. With
 // WithHealth it answers the probes: /healthz (liveness), /startupz
 // (startup) and /readyz (readiness, with the health report as JSON).
@@ -75,8 +75,9 @@ type Server struct {
 // Option configures a Server.
 type Option func(*Server)
 
-// WithName sets the server name, also the key of its config section. The
-// default is "http"; use http-main, http-admin, ... for several servers.
+// WithName sets the server name, also the key of its config section under
+// servers (app.ServersSection). The default is "http"; use http-main,
+// http-admin, ... for several servers.
 func WithName(name string) Option {
 	return func(s *Server) {
 		if name != "" {
@@ -130,7 +131,7 @@ func (s *Server) Name() string { return s.name }
 // app.addr from ctx, then DefaultAddr.
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
-	if err := config.UnmarshalKey(s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+	if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
 		return fmt.Errorf("httpserver %s: %w", s.name, err)
 	}
 	if s.addrSet {

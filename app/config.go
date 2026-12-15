@@ -21,6 +21,11 @@ import (
 // ConfigSection is the config section the app reads Config from.
 const ConfigSection = "app"
 
+// ServersSection is the config section that holds one section per server
+// (transport), keyed by the server name: servers.http, servers.grpc,
+// servers.http-admin, ...
+const ServersSection = "servers"
+
 // Config identifies a running service instance.
 type Config struct {
 	// Name is the service name, e.g. "notification-service".

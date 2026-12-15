@@ -8,7 +8,9 @@
 - `t.Cleanup` over `defer` for teardown.
 - Test failure paths: rollback, timeout, panic, cancellation, concurrent
   shutdown.
-- No goroutine leaks: tests use `goleak` once `chassistest` exists.
+- No goroutine leaks: packages with goroutines call
+  `chassistest.VerifyTestMain(m)` from `TestMain` (`goleak.VerifyTestMain`
+  where importing `chassistest` would make a cycle: `app`, `app/health`).
 - No `time.Sleep` as synchronization. Time-dependent code takes a clock;
   tests use a fake clock, channels, or `testing/synctest`.
 - Network, files outside `t.TempDir()`, and wall-clock time in unit tests are

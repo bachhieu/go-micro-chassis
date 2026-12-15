@@ -11,7 +11,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"go.uber.org/goleak"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/health"
@@ -19,16 +22,40 @@ import (
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
+func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
+
 // recorder collects lifecycle calls in order.
 type recorder struct {
-	mu     sync.Mutex
-	events []string
+	mu      sync.Mutex
+	events  []string
+	changed chan struct{} // closed and replaced on every add
 }
 
 func (r *recorder) add(format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, fmt.Sprintf(format, args...))
+	if r.changed != nil {
+		close(r.changed)
+		r.changed = nil
+	}
+}
+
+// wait blocks until event is recorded.
+func (r *recorder) wait(event string) {
+	for {
+		r.mu.Lock()
+		if slices.Contains(r.events, event) {
+			r.mu.Unlock()
+			return
+		}
+		if r.changed == nil {
+			r.changed = make(chan struct{})
+		}
+		ch := r.changed
+		r.mu.Unlock()
+		<-ch
+	}
 }
 
 func (r *recorder) list() []string {
@@ -159,31 +186,20 @@ func runApp(ctx context.Context, a *App) <-chan error {
 	return out
 }
 
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
+// waitRunning blocks until every module of a is ready.
 func waitRunning(t *testing.T, a *App) {
 	t.Helper()
-	waitFor(t, "state running", func() bool { return a.State() == StateRunning })
+	select {
+	case <-a.Running():
+	case <-a.Done():
+		t.Fatalf("app did not start: %v", a.Err())
+	}
 }
 
+// result returns the result of Run; go test -timeout bounds the wait.
 func result(t *testing.T, ch <-chan error) error {
 	t.Helper()
-	select {
-	case err := <-ch:
-		return err
-	case <-time.After(10 * time.Second):
-		t.Fatal("Run did not return")
-		return nil
-	}
+	return <-ch
 }
 
 // aggregate asserts err is an *AggregateError with n errors.
@@ -477,7 +493,10 @@ func TestRuntimeFailure(t *testing.T) {
 
 func TestOptionalRuntimeFailureKeepsRunning(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testOptionalRuntimeFailureKeepsRunning)
+}
 
+func testOptionalRuntimeFailureKeepsRunning(t *testing.T) {
 	rec := &recorder{}
 	opt := newFake(t, rec, "opt")
 	app := newTestApp()
@@ -487,7 +506,10 @@ func TestOptionalRuntimeFailureKeepsRunning(t *testing.T) {
 	done := runApp(context.Background(), app)
 	waitRunning(t, app)
 	opt.crash <- errors.New("cache down")
-	waitFor(t, "degraded", func() bool { return len(app.Degraded()) == 1 })
+	synctest.Wait() // the app has handled the crash
+	if got := app.Degraded(); len(got) != 1 {
+		t.Fatalf("Degraded = %v, want [opt]", got)
+	}
 
 	if app.State() != StateRunning {
 		t.Fatalf("state = %v, want running", app.State())
@@ -502,7 +524,10 @@ func TestOptionalRuntimeFailureKeepsRunning(t *testing.T) {
 
 func TestPassiveModuleIsReady(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testPassiveModuleIsReady)
+}
 
+func testPassiveModuleIsReady(t *testing.T) {
 	rec := &recorder{}
 	p := newFake(t, rec, "client")
 	p.start = startPassive
@@ -511,7 +536,7 @@ func TestPassiveModuleIsReady(t *testing.T) {
 
 	done := runApp(context.Background(), app)
 	waitRunning(t, app)
-	time.Sleep(10 * time.Millisecond) // a passive exit must not stop the app
+	synctest.Wait() // a passive exit must not stop the app
 	if app.State() != StateRunning {
 		t.Fatalf("state = %v", app.State())
 	}
@@ -579,7 +604,7 @@ func TestShutdownDuringStartup(t *testing.T) {
 	_ = app.Register(newFake(t, rec, "a"), slow, newFake(t, rec, "never"))
 
 	done := runApp(context.Background(), app)
-	waitFor(t, "slow starting", func() bool { return rec.has("start:slow") })
+	rec.wait("start:slow")
 
 	if err := app.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
@@ -608,7 +633,7 @@ func TestCancelDuringInit(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := runApp(ctx, app)
-	waitFor(t, "slow init", func() bool { return rec.has("init:slow") })
+	rec.wait("init:slow")
 	cancel()
 
 	if err := result(t, done); err != nil {
@@ -851,7 +876,7 @@ func TestReadyLive(t *testing.T) {
 	}
 
 	done := runApp(context.Background(), a)
-	waitFor(t, "running", func() bool { return a.State() == StateRunning })
+	waitRunning(t, a)
 	if !a.Ready() || !a.Live() {
 		t.Fatalf("running: Ready = %v, Live = %v; want true, true", a.Ready(), a.Live())
 	}
@@ -859,7 +884,7 @@ func TestReadyLive(t *testing.T) {
 	// Hold Stop to look at the probes during shutdown.
 	db.stopHang = true
 	go func() { _ = a.Shutdown(context.Background()) }()
-	waitFor(t, "stopping", func() bool { return a.State() == StateStopping })
+	rec.wait("stop:db") // Stop runs once the app is stopping
 	if a.Ready() || !a.Live() {
 		t.Fatalf("stopping: Ready = %v, Live = %v; want false, true", a.Ready(), a.Live())
 	}
@@ -907,7 +932,7 @@ func TestHealth(t *testing.T) {
 	}
 
 	done := runApp(context.Background(), a)
-	waitFor(t, "running", func() bool { return a.State() == StateRunning })
+	waitRunning(t, a)
 	if !a.Started() {
 		t.Error("Started = false while running")
 	}
@@ -930,7 +955,7 @@ func TestHealth(t *testing.T) {
 
 	db.stopHang = true
 	go func() { _ = a.Shutdown(context.Background()) }()
-	waitFor(t, "stopping", func() bool { return a.State() == StateStopping })
+	rec.wait("stop:db") // Stop runs once the app is stopping
 	if r := a.Health(context.Background()); r.Status != health.StatusDraining || !a.Started() {
 		t.Errorf("stopping: %+v started=%v", r, a.Started())
 	}

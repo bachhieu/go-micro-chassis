@@ -7,8 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `chassistest`: `FakeModule` with configurable errors, delays, panics,
+  health and runtime crash; `Recorder` and `AssertInitOrder` /
+  `AssertStartOrder` / `AssertStopOrder`; `Start` runs an app for a test;
+  `AssertDegraded`; `VerifyNone` / `VerifyTestMain` leak checks (goleak)
+  that ignore lumberjack's file goroutine.
+- `App.Running()`: closed once every module is ready; `Running` and `Done`
+  are part of `app.Application`.
+
+### Fixed
+
+- `app.New` called concurrently raced on the flag parsing and the config
+  setup; the setup now runs once per process.
+
 ### Changed
 
+- Transports read their config from `servers.<name>` instead of the
+  top-level `<name>` section (breaking): move `http:`, `grpc:`, `fiber:`,
+  `http-main:`, … under `servers:`. The section name is
+  `app.ServersSection`.
 - `app` split into sub-packages (breaking): lifecycle errors, phases,
   codes and sentinels move to `app/apperr` (`apperr.Error`,
   `apperr.AggregateError`, `apperr.CodePanic`, `apperr.ErrDuplicateModule`,

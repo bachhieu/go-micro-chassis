@@ -7,6 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/bachhieu/go-micro-chassis v0.0.0
 	github.com/gofiber/fiber/v3 v3.8.0
+	go.uber.org/goleak v1.3.0
 )
 
 require (

@@ -98,6 +98,10 @@ type Application interface {
 	Started() bool
 	// Health returns the aggregated health of the modules.
 	Health(ctx context.Context) health.Report
+	// Running is closed once every module is ready.
+	Running() <-chan struct{}
+	// Done is closed when Run has returned.
+	Done() <-chan struct{}
 }
 
 var _ Application = (*App)(nil)
@@ -138,11 +142,38 @@ type App struct {
 	shutdownOnce sync.Once
 	shutdownCh   chan struct{}
 	done         chan struct{}
+	running      chan struct{} // closed once every module is ready
 	err          error
 }
 
 // configPath is the --config flag: the config file New loads.
 var configPath = flag.String("config", "config.yaml", "path of the config file")
+
+// bootstrapOnce guards the config and logger setup done by New.
+var bootstrapOnce sync.Once
+
+// bootstrap loads the config and configures the logger, once, unless the
+// config is already initialized. It returns the function that closes the log
+// file to the first caller only.
+func bootstrap() (closeLog func()) {
+	bootstrapOnce.Do(func() {
+		if config.Cfg() != nil {
+			return
+		}
+		flag.Parse()
+		file := configFile()
+		if file != "" {
+			config.MustInit(config.WithFile(file))
+		} else {
+			config.MustInit()
+		}
+		closeLog = logger.MustInit()
+		if file == "" {
+			logger.Default().Info(context.Background(), "no config file, running on defaults", "path", *configPath)
+		}
+	})
+	return closeLog
+}
 
 // configFile returns the config file New loads: the --config flag when set,
 // else config.yaml when it exists, else "" for the defaults.
@@ -162,22 +193,11 @@ func configFile() string {
 // Unless the config is already initialized, New loads the file given by
 // --config and configures the logger from it. Without the flag, it loads
 // config.yaml if the file exists and runs on the defaults otherwise. It
-// panics if the file cannot be loaded.
+// panics if the file cannot be loaded. This happens once per process,
+// even when New is called concurrently; the App that did it closes the log
+// file when its Run returns.
 func New(opts ...Option) *App {
-	var closeLog func()
-	if config.Cfg() == nil {
-		flag.Parse()
-		file := configFile()
-		if file != "" {
-			config.MustInit(config.WithFile(file))
-		} else {
-			config.MustInit()
-		}
-		closeLog = logger.MustInit()
-		if file == "" {
-			logger.Default().Info(context.Background(), "no config file, running on defaults", "path", *configPath)
-		}
-	}
+	closeLog := bootstrap()
 
 	a := &App{
 		closeLog:        closeLog,
@@ -189,6 +209,7 @@ func New(opts ...Option) *App {
 		shutdownTimeout: DefaultShutdownTimeout,
 		shutdownCh:      make(chan struct{}),
 		done:            make(chan struct{}),
+		running:         make(chan struct{}),
 	}
 	for _, opt := range opts {
 		opt(a)
@@ -243,6 +264,18 @@ func (a *App) Degraded() []string {
 func (a *App) Live() bool {
 	s := a.State()
 	return s != StateStopped && s != StateFailed
+}
+
+// Running is closed once every module is ready and the app is running. It
+// stays closed after shutdown. It is never closed if startup fails: wait on
+// Done as well.
+//
+//	select {
+//	case <-a.Running(): // serving
+//	case <-a.Done():    // startup failed, see Err
+//	}
+func (a *App) Running() <-chan struct{} {
+	return a.running
 }
 
 // Done is closed when Run has returned.
@@ -361,6 +394,7 @@ func (a *App) Run(ctx context.Context) (err error) {
 		a.mu.Lock()
 		a.checker, a.started, a.state = checker, true, StateRunning
 		a.mu.Unlock()
+		close(a.running)
 		a.log.Info(ctx, "app running", "started_in", time.Since(begin).Round(time.Millisecond))
 		a.printBanner(runs, time.Since(begin))
 		if runtimeErr := a.wait(ctx, exits); runtimeErr != nil {

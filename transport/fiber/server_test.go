@@ -14,11 +14,23 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"go.uber.org/goleak"
+
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
+	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
+
+func TestMain(m *testing.M) {
+	chassistest.VerifyTestMain(m,
+		// fasthttp keeps a process-wide date updater, and its worker pool
+		// cleaner exits only after its idle sleep once the server stops.
+		goleak.IgnoreAnyFunction("github.com/valyala/fasthttp.updateServerDate.func1"),
+		goleak.IgnoreAnyFunction("github.com/valyala/fasthttp.(*workerPool).Start.func2"),
+	)
+}
 
 var discard = logger.Nop()
 
@@ -141,7 +153,11 @@ func TestShutdownDrainsInFlight(t *testing.T) {
 
 	shut := make(chan error, 1)
 	go func() { shut <- s.Shutdown(context.Background()) }()
-	time.Sleep(50 * time.Millisecond) // Shutdown waits for the request
+	select {
+	case err := <-shut:
+		t.Fatalf("Shutdown returned %v before the in-flight request finished", err)
+	default:
+	}
 	close(release)
 	if body := <-got; body != "done" {
 		t.Errorf("in-flight request got %q, want done", body)
@@ -234,7 +250,7 @@ func TestAddr(t *testing.T) {
 
 // TestConfigSection replaces the package config instance: not parallel.
 func TestConfigSection(t *testing.T) {
-	c, err := config.New(config.WithOverrides(map[string]any{"web.addr": "127.0.0.1:9091", "web.read_timeout": "7s"}))
+	c, err := config.New(config.WithOverrides(map[string]any{"servers.web.addr": "127.0.0.1:9091", "servers.web.read_timeout": "7s"}))
 	if err != nil {
 		t.Fatal(err)
 	}
