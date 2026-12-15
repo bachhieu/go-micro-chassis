@@ -1,0 +1,18 @@
+app:
+  name: reports
+  environment: dev
+
+log:
+  level: info
+  format: console
+
+schedulers:
+  jobs: # scheduler.New("jobs")
+    location: Asia/Ho_Chi_Minh # time zone of the schedules; empty: UTC
+    jobs: # override jobs added in code, by name
+      refresh:
+        schedule: "@every 1s" # five cron fields or @hourly, @daily, @every 30s, ...
+        timeout: 500ms        # 0: keep the code value
+        overlap: skip         # allow | skip | replace
+      nightly:
+        enabled: false        # turned off here, still in the code

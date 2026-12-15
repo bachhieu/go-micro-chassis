@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scheduler`: cron jobs as an app module, on `github.com/robfig/cron/v3`
+  schedules (five fields or `@daily`, `@every 30s`, ...). Jobs are added in
+  code and overridden by name in `schedulers.<name>.jobs` (`schedule`,
+  `timeout`, `overlap`, `enabled`); `location` sets the time zone.
+  Overlapping runs follow `skip` (default), `allow` or `replace`; failures
+  and panics are logged with the stack and passed to `WithErrorHandler`,
+  never retried; `Stats` reports runs, failures, skips and the last success;
+  `Stop` stops firing and waits for running jobs within the deadline.
 - `worker`: a bounded pool of background workers as an app module. Config
   section `workers.<name>` (`size`, `queue_size`, `task_timeout`, `drain`);
   `Submit` waits for room within the caller's context, `TrySubmit` returns
