@@ -1,21 +1,110 @@
-# Run manifest of the orders example: go run ./examples/orders --config examples/orders/config.yaml
+# Full run manifest: every config key the chassis reads, with its default.
+# app.New loads this file when run from the repo root without --config
+# (go run ./examples/orders). Pass --config <file> to use another one.
+#
+# UnmarshalKey is strict: a section fails to load if it holds a key that
+# matches no struct field. Durations are strings such as "5s", "1m30s".
+
+# ---------------------------------------------------------------------------
+# app: who this instance is and where it runs (app.Config).
+# Precedence: app.WithName / app.WithVersion options > this section >
+# Kubernetes Downward API env (POD_NAME, POD_IP, NODE_NAME) > auto-detect.
+# An empty string means "resolve automatically".
+# ---------------------------------------------------------------------------
 app:
-  name: orders
-  environment: dev
-  datacenter: local
+  name: orders # service name; app.WithName wins over it
+  version: "" # empty: build info module version (go install module@vX)
+  environment: dev # dev | staging | production
+  datacenter: local # datacenter, region or zone
+  node: "" # empty: NODE_NAME, K8S_NODE_NAME, K8S_NODE_IP
+  hostname: "" # empty: os.Hostname()
+  pod_name: "" # empty: POD_NAME, K8S_POD_NAME
+  pod_ip: "" # empty: POD_IP, K8S_POD_IP
+  addr: "" # main listen address; servers without addr fall back to it
+  instance_id: "" # empty: pod name, else 16 random hex characters
 
+# ---------------------------------------------------------------------------
+# log: logger.Config (section name logger.DefaultSection).
+# ---------------------------------------------------------------------------
 log:
-  level: info
-  format: console # json in production
+  level: info # debug | info | warn | error
+  format: console # json (production) | text | console (local, colored on a terminal)
+  add_source: false # add source file:line to every record
+  redact_keys: [] # extra sensitive key words, e.g. [session_id, otp]; matched case-insensitively by substring
 
+  file: # optional extra output to a rotating file (stdout always stays on)
+    enabled: false
+    path: logs/app.log # required when enabled
+    level: info # debug | info | warn | error, independent of stdout
+    format: json # json | text only
+    max_size_mb: 100 # >= 1
+    max_backups: 5 # >= 0
+    max_age_days: 28 # >= 0
+    compress: false
+
+  sampling: # keep 1 in N records of these messages; warn and above always kept
+    messages: ["http request"]
+    every: 10 # 0 or 1 keeps every record
+
+  context: # context attributes (WithAttrs, WithTrace) shown on the console
+    enable: true # false: console shows only the keys in extend; the file always gets all
+    extend: [] # e.g. [request_id, trace_id]
+
+# ---------------------------------------------------------------------------
+# servers: one section per transport, keyed by the server name: "http",
+# "grpc" and "fiber" by default, or the name given with WithName (e.g.
+# "http-main"). Each server reads servers.<name>; a section no server reads
+# is ignored.
+# ---------------------------------------------------------------------------
+servers:
+  # Default name of transport/http (empty addr: app.addr, then ":5000") and
+  # of transport/fiber (empty addr: app.addr, then ":8080"). Keep only the
+  # keys both accept here; net/http alone also takes read_header_timeout (5s).
+  http:
+    addr: ":5000"
+    read_timeout: 30s
+    write_timeout: 30s
+    idle_timeout: 120s
+
+  # transport/grpc. Default addr ":9090".
+  grpc:
+    addr: ":9090"
+    reflection: false # enable only where clients may list the API (dev)
+
+  # transport/fiber named "fiber" (fiberserver.WithName("fiber")).
+  fiber:
+    addr: ":8080"
+    read_timeout: 30s
+    write_timeout: 30s
+    idle_timeout: 120s
+    body_limit: 4194304 # bytes (4 MiB)
+
+  # examples/orders: public API (transport/http named "http-main").
+  http-main:
+    addr: ":8090"
+    read_header_timeout: 5s
+    read_timeout: 30s
+    write_timeout: 10s
+    idle_timeout: 120s
+
+  # examples/orders: probes, local only (transport/http named "http-admin").
+  http-admin:
+    addr: "127.0.0.1:8091"
+    read_header_timeout: 5s
+    read_timeout: 30s
+    write_timeout: 30s
+    idle_timeout: 120s
+
+# ---------------------------------------------------------------------------
+# store: examples/orders in-memory store.
+# ---------------------------------------------------------------------------
 store:
-  seed: true
-  max_orders: 100
+  seed: true # preload sample orders
+  max_orders: 100 # >= 1
 
-http-main: # public API
-  addr: ":8090"
-  read_header_timeout: 5s
-  write_timeout: 10s
-
-http-admin: # probes, local only
-  addr: "127.0.0.1:8091"
+workers:
+  emails: # worker.New("emails")
+    size: 2 # workers
+    queue_size: 10 # tasks waiting for a free worker; Submit blocks when full
+    task_timeout: 1s # 0: no timeout
+    drain: true # run queued tasks on shutdown, within the deadline
