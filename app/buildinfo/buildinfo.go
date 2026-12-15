@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 )
@@ -92,7 +93,9 @@ var buildOnce = sync.OnceValue(func() Build {
 
 // chassisVersion returns the version of the chassis module in info: the
 // main module's when the binary is the chassis itself, else the dependency's,
-// "(devel)" when it is replaced by a local directory.
+// "(devel)" when it is replaced by a local directory. A test binary lists
+// no dependencies: for one of a chassis module (database/sqldb, ...) it
+// returns that module's version, else "".
 func chassisVersion(info *debug.BuildInfo) string {
 	if info.Main.Path == ChassisModule {
 		return info.Main.Version
@@ -108,6 +111,9 @@ func chassisVersion(info *debug.BuildInfo) string {
 			return "(devel)"
 		}
 		return d.Version
+	}
+	if strings.HasPrefix(info.Main.Path, ChassisModule+"/") {
+		return info.Main.Version
 	}
 	return ""
 }

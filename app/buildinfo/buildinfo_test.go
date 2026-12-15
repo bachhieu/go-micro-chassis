@@ -33,6 +33,7 @@ func TestChassisVersion(t *testing.T) {
 		{name: "dependency", info: debug.BuildInfo{Main: debug.Module{Path: "example.com/svc"}, Deps: []*debug.Module{{Path: ChassisModule, Version: "v0.2.1"}}}, want: "v0.2.1"},
 		{name: "local replace", info: debug.BuildInfo{Deps: []*debug.Module{{Path: ChassisModule, Version: "v0.0.0", Replace: &debug.Module{Path: "../.."}}}}, want: "(devel)"},
 		{name: "versioned replace", info: debug.BuildInfo{Deps: []*debug.Module{{Path: ChassisModule, Replace: &debug.Module{Path: "example.com/fork", Version: "v0.2.2"}}}}, want: "v0.2.2"},
+		{name: "chassis submodule test binary", info: debug.BuildInfo{Main: debug.Module{Path: ChassisModule + "/database/sqldb", Version: "(devel)"}}, want: "(devel)"},
 		{name: "absent", info: debug.BuildInfo{Main: debug.Module{Path: "example.com/svc"}}, want: ""},
 	}
 	for _, tt := range tests {

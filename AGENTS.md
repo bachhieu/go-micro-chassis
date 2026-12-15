@@ -1,7 +1,8 @@
 # AGENTS.md
 
 `go-micro-chassis`: lifecycle runtime for Go microservices
-(`chassis.New(app, transport).Serve()`). Not a web framework. Phase 0: API may break.
+(`chassis.New(app, transport).Serve()`). Not a web framework. Pre-1.0 (Phases
+0–5 of `docs/architecture-plan.html` done): the API may still break.
 
 ## Commands
 

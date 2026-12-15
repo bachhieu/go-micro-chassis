@@ -6,8 +6,11 @@ A modular application runtime and infrastructure toolkit for building
 production-ready Go microservices — with a first-class test harness and
 security baseline.
 
-> **Status: Phase 0 (foundation).** Nothing here is ready for production use.
-> The API is a draft and will change.
+> **Status: pre-1.0, Phases 0–5 of the
+> [architecture plan](docs/architecture-plan.html) done** (lifecycle,
+> runtime modules, transports, infrastructure adapters, observability and
+> resilience). Not tagged and not production-proven yet: the API can still
+> change. Next: developer tooling (Phase 6) and the release gate (Phase 7).
 >
 > Not related to the [go-micro](https://github.com/micro/go-micro) framework.
 
