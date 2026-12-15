@@ -25,7 +25,7 @@ or security behavior. Decisions still open are listed in its section 1.2
 ## Layout
 
 ```
-service.go            root package chassis: Service (app + transport), New, Serve
+service.go            root package chassis: Service (app + transports), New, Serve
 transport.go          Transport interface; MockTransport until real transports exist
 examples/             serve/ (app + db module + mock transport)
 app/                  Application interface, App lifecycle engine (New, Register, Run, Shutdown, banner);
@@ -37,6 +37,16 @@ app/                  Application interface, App lifecycle engine (New, Register
   examples/           modules/ (App with two modules), config/, errors/
 config/               package config instance (cfg): Init once, UnmarshalKey / Get* (ADR 0006)
   examples/           example: load config and log it
+transport/http/       package httpserver: net/http server as a Transport; config section
+                      named after the server, request ID / access log / recovery
+                      middleware, /healthz and /readyz from app.Ready/Live
+  examples/           API + admin server with health probes
+transport/grpc/       own go.mod; package grpcserver: gRPC server as a Transport, request ID /
+                      access log / recovery interceptors, grpc.health.v1 from app.Ready/Live,
+                      GracefulStop then Stop at the deadline
+transport/fiber/      own go.mod; package fiberserver: Fiber v3 (fasthttp) server as a Transport,
+                      same middleware and probes as transport/http
+go.work               workspace of the core and adapter modules; make targets run in each
 logger/               configures slog.Default from the "log" section: json/text/console,
                       stdout + optional rotating file, redaction, context attrs
   examples/           example: init logger and log a few records
@@ -50,10 +60,11 @@ docs/
 Implementation details that are not public API yet live under `internal/`.
 
 Planned packages (create only when implemented, no empty packages):
-`health/`, `security/`, `transport/http/`, `chassistest/`. Adapters with
+`health/`, `security/`, `chassistest/`. Adapters with
 external drivers (`database/*`, `messaging/*`, `transport/grpc`,
-`observability/*`, `storage/*`) each get their **own `go.mod`**; a `go.work`
-is added with the first adapter.
+`observability/*`, `storage/*`) each get their **own `go.mod`** and are listed
+in `go.work`. Until the core is tagged, an adapter's `go.mod` has
+`replace github.com/bachhieu/go-micro-chassis => ../..` (adjust the depth).
 
 ## Commands
 

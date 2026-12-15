@@ -1,0 +1,250 @@
+// Package httpserver is a net/http server that runs as a chassis Transport:
+//
+//	srv := httpserver.New(router, httpserver.WithHealth(a))
+//	err := chassis.New(a, srv).Serve()
+//
+// It reads its settings from the config section named after the server
+// ("http" by default) in Init, binds in Serve and calls ready once it
+// listens, and drains in-flight requests in Shutdown. Every request goes
+// through the request ID, access log and recovery middleware. With
+// WithHealth it answers /healthz (liveness) and /readyz (readiness).
+package httpserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/config"
+)
+
+// DefaultAddr is the listen address when neither the config section, an
+// option nor the app config (app.addr) sets one.
+const DefaultAddr = ":5000"
+
+// Config is the config section of a server. Durations are strings such as
+// "5s" in the file.
+type Config struct {
+	// Addr is the listen address, such as ":5000". Empty means app.addr,
+	// then DefaultAddr.
+	Addr string `koanf:"addr"`
+	// ReadHeaderTimeout bounds reading the request headers.
+	ReadHeaderTimeout time.Duration `koanf:"read_header_timeout"`
+	// ReadTimeout bounds reading the whole request, body included.
+	ReadTimeout time.Duration `koanf:"read_timeout"`
+	// WriteTimeout bounds writing the response.
+	WriteTimeout time.Duration `koanf:"write_timeout"`
+	// IdleTimeout bounds how long a keep-alive connection waits for the
+	// next request.
+	IdleTimeout time.Duration `koanf:"idle_timeout"`
+}
+
+// DefaultConfig returns the settings used when the config sets nothing.
+func DefaultConfig() Config {
+	return Config{
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+}
+
+// Prober reports liveness and readiness; *app.App is one.
+type Prober interface {
+	Live() bool
+	Ready() bool
+}
+
+// Server is an HTTP server that implements chassis.Transport.
+type Server struct {
+	name    string
+	handler http.Handler
+	cfg     Config
+	addrSet bool // WithAddr was given: it wins over the config
+	health  Prober
+	log     *slog.Logger
+
+	mu  sync.Mutex
+	srv *http.Server
+	ln  net.Listener
+}
+
+// Option configures a Server.
+type Option func(*Server)
+
+// WithName sets the server name, also the key of its config section. The
+// default is "http"; use http-main, http-admin, ... for several servers.
+func WithName(name string) Option {
+	return func(s *Server) {
+		if name != "" {
+			s.name = name
+		}
+	}
+}
+
+// WithAddr sets the listen address; it wins over the config.
+func WithAddr(addr string) Option {
+	return func(s *Server) {
+		s.cfg.Addr = addr
+		s.addrSet = true
+	}
+}
+
+// WithHealth serves GET /healthz from p.Live and GET /readyz from p.Ready:
+// 200 "ok" or 503. Pass the app.
+func WithHealth(p Prober) Option {
+	return func(s *Server) { s.health = p }
+}
+
+// WithLogger sets the logger for server events and access logs. The default
+// is slog.Default() at the time New is called.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Server) {
+		if l != nil {
+			s.log = l
+		}
+	}
+}
+
+// New returns a server for handler. It does not listen until Serve.
+func New(handler http.Handler, opts ...Option) *Server {
+	if handler == nil {
+		handler = http.NotFoundHandler()
+	}
+	s := &Server{name: "http", handler: handler, cfg: DefaultConfig(), log: slog.Default()}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// Name returns the server name.
+func (s *Server) Name() string { return s.name }
+
+// Init reads the config section named after the server. Without a config,
+// or without the section, it keeps the defaults. The address falls back to
+// app.addr from ctx, then DefaultAddr.
+func (s *Server) Init(ctx context.Context) error {
+	cfg := s.cfg
+	if err := config.UnmarshalKey(s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		return fmt.Errorf("httpserver %s: %w", s.name, err)
+	}
+	if s.addrSet {
+		cfg.Addr = s.cfg.Addr
+	}
+	if cfg.Addr == "" {
+		if ac, ok := app.ConfigFromContext(ctx); ok && ac.Addr != "" {
+			cfg.Addr = ac.Addr
+		} else {
+			cfg.Addr = DefaultAddr
+		}
+	}
+	s.mu.Lock()
+	s.cfg = cfg
+	s.mu.Unlock()
+	return nil
+}
+
+// Serve listens on the configured address, calls ready and serves until
+// Shutdown. It returns nil after Shutdown, or the error that stopped it
+// (address in use, ...).
+func (s *Server) Serve(ctx context.Context, ready func()) error {
+	s.mu.Lock()
+	cfg := s.cfg
+	if cfg.Addr == "" {
+		cfg.Addr = DefaultAddr
+	}
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           s.routes(),
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+		ReadTimeout:       cfg.ReadTimeout,
+		WriteTimeout:      cfg.WriteTimeout,
+		IdleTimeout:       cfg.IdleTimeout,
+		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
+		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
+	}
+	s.srv = srv
+	s.mu.Unlock()
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
+	if err != nil {
+		return fmt.Errorf("httpserver %s: %w", s.name, err)
+	}
+	s.mu.Lock()
+	s.ln = ln
+	s.mu.Unlock()
+
+	// ctx is cancelled only to abort hard (shutdown deadline passed).
+	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
+	defer stop()
+
+	s.log.InfoContext(ctx, "http server listening", "server", s.name, "addr", ln.Addr().String())
+	ready()
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("httpserver %s: %w", s.name, err)
+	}
+	return nil
+}
+
+// Shutdown stops accepting connections and waits for in-flight requests
+// until ctx is done, then closes the remaining connections.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	srv := s.srv
+	s.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	s.log.InfoContext(ctx, "http server draining", "server", s.name)
+	if err := srv.Shutdown(ctx); err != nil {
+		_ = srv.Close()
+		return fmt.Errorf("httpserver %s: %w", s.name, err)
+	}
+	return nil
+}
+
+// Addr returns the address the server listens on, or "" before Serve has
+// bound. With port 0 it is the port picked by the system.
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln == nil {
+		return ""
+	}
+	return s.ln.Addr().String()
+}
+
+// routes is the handler served: health probes outside the middleware, so
+// they are not access-logged, then the middleware around the handler.
+func (s *Server) routes() http.Handler {
+	h := RequestID(AccessLog(s.log, Recover(s.log, s.handler)))
+	if s.health == nil {
+		return h
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /healthz", probe(s.health.Live))
+	mux.Handle("GET /readyz", probe(s.health.Ready))
+	mux.Handle("/", h)
+	return mux
+}
+
+func probe(ok func() bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if !ok() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("unavailable\n"))
+			return
+		}
+		_, _ = w.Write([]byte("ok\n"))
+	})
+}

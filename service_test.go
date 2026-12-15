@@ -33,6 +33,7 @@ func (l *callLog) String() string {
 // fakeTransport serves until Shutdown; serveErr makes Serve fail at once.
 type fakeTransport struct {
 	log      *callLog
+	name     string
 	serveErr error
 	stop     chan struct{}
 	once     sync.Once
@@ -40,13 +41,13 @@ type fakeTransport struct {
 }
 
 func newFakeTransport(log *callLog) *fakeTransport {
-	return &fakeTransport{log: log, stop: make(chan struct{})}
+	return &fakeTransport{log: log, name: "http", stop: make(chan struct{})}
 }
 
-func (t *fakeTransport) Name() string { return "http" }
+func (t *fakeTransport) Name() string { return t.name }
 
 func (t *fakeTransport) Serve(ctx context.Context, ready func()) error {
-	t.log.add("http.serve")
+	t.log.add(t.name + ".serve")
 	t.cfg, _ = app.ConfigFromContext(ctx)
 	if t.serveErr != nil {
 		return t.serveErr
@@ -57,7 +58,7 @@ func (t *fakeTransport) Serve(ctx context.Context, ready func()) error {
 }
 
 func (t *fakeTransport) Shutdown(context.Context) error {
-	t.log.add("http.shutdown")
+	t.log.add(t.name + ".shutdown")
 	t.once.Do(func() { close(t.stop) })
 	return nil
 }
@@ -194,7 +195,7 @@ func TestServiceAccessors(t *testing.T) {
 	a := newApp()
 	tr := &MockTransport{}
 	s := New(a, tr)
-	if s.App() != a || s.Transport() != tr {
+	if s.App() != a || len(s.Transports()) != 1 || s.Transports()[0] != tr {
 		t.Error("accessors do not return the app and transport given to New")
 	}
 }
@@ -215,5 +216,36 @@ func TestServeWithMockTransport(t *testing.T) {
 	}
 	if !tr.ShutDown() {
 		t.Error("mock not shut down")
+	}
+}
+
+func TestServeManyTransports(t *testing.T) {
+	t.Parallel()
+
+	var log callLog
+	a := newApp()
+	if err := a.Register(dbModule{&log}); err != nil {
+		t.Fatal(err)
+	}
+	main := newFakeTransport(&log)
+	admin := newFakeTransport(&log)
+	admin.name = "admin"
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- New(a, main, admin).serve(ctx) }()
+	for a.State() != app.StateRunning {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	want := "db.init,db.start,admin.serve,http.serve,http.shutdown,admin.shutdown,db.stop"
+	if got := log.String(); got != want {
+		t.Errorf("calls = %s\nwant    %s", got, want)
+	}
+
+	if err := New(newApp(), main, nil).serve(context.Background()); !errors.Is(err, ErrNilTransport) {
+		t.Errorf("nil transport in list: %v", err)
 	}
 }

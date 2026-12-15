@@ -1,0 +1,251 @@
+// Package grpcserver is a gRPC server that runs as a chassis Transport:
+//
+//	srv := grpcserver.New(func(s *grpc.Server) {
+//		pb.RegisterOrdersServer(s, orders)
+//	}, grpcserver.WithHealth(a))
+//	err := chassis.New(a, srv).Serve()
+//
+// It reads its settings from the config section named after the server
+// ("grpc" by default) in Init, binds in Serve and calls ready once it
+// listens. Shutdown stops gracefully and, when its ctx is done (open
+// streams), stops hard. Every call goes through the request ID, access log
+// and recovery interceptors. With WithHealth it serves grpc.health.v1:
+// the overall service ("") reports readiness, "liveness" reports liveness.
+package grpcserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"sync"
+
+	"google.golang.org/grpc"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
+
+	"github.com/bachhieu/go-micro-chassis/config"
+)
+
+// DefaultAddr is the listen address when neither the config section nor an
+// option sets one.
+const DefaultAddr = ":9090"
+
+// Config is the config section of a server.
+type Config struct {
+	// Addr is the listen address, such as ":9090".
+	Addr string `koanf:"addr"`
+	// Reflection registers the reflection service (grpcurl, ...). Enable it
+	// only where clients may list the API, such as dev.
+	Reflection bool `koanf:"reflection"`
+}
+
+// Prober reports liveness and readiness; *app.App is one.
+type Prober interface {
+	Live() bool
+	Ready() bool
+}
+
+// Server is a gRPC server that implements chassis.Transport.
+type Server struct {
+	name     string
+	register func(*grpc.Server)
+	cfg      Config
+	addrSet  bool
+	health   Prober
+	log      *slog.Logger
+	srvOpts  []grpc.ServerOption
+
+	mu  sync.Mutex
+	srv *grpc.Server
+	ln  net.Listener
+}
+
+// Option configures a Server.
+type Option func(*Server)
+
+// WithName sets the server name, also the key of its config section. The
+// default is "grpc".
+func WithName(name string) Option {
+	return func(s *Server) {
+		if name != "" {
+			s.name = name
+		}
+	}
+}
+
+// WithAddr sets the listen address; it wins over the config.
+func WithAddr(addr string) Option {
+	return func(s *Server) {
+		s.cfg.Addr = addr
+		s.addrSet = true
+	}
+}
+
+// WithHealth serves grpc.health.v1 from p: service "" is SERVING when p is
+// ready, service "liveness" when p is live.
+func WithHealth(p Prober) Option {
+	return func(s *Server) { s.health = p }
+}
+
+// WithLogger sets the logger for server events and access logs. The default
+// is slog.Default() at the time New is called.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Server) {
+		if l != nil {
+			s.log = l
+		}
+	}
+}
+
+// WithServerOptions adds grpc.ServerOption values (credentials, keepalive,
+// message size, more interceptors, ...). Interceptors given here run after
+// the built-in ones.
+func WithServerOptions(opts ...grpc.ServerOption) Option {
+	return func(s *Server) { s.srvOpts = append(s.srvOpts, opts...) }
+}
+
+// New returns a server whose services are added by register, called once
+// the grpc.Server exists. It does not listen until Serve.
+func New(register func(*grpc.Server), opts ...Option) *Server {
+	s := &Server{name: "grpc", register: register, log: slog.Default()}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// Name returns the server name.
+func (s *Server) Name() string { return s.name }
+
+// Init reads the config section named after the server and builds the
+// grpc.Server with its services.
+func (s *Server) Init(context.Context) error {
+	cfg := s.cfg
+	if err := config.UnmarshalKey(s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		return fmt.Errorf("grpcserver %s: %w", s.name, err)
+	}
+	if s.addrSet {
+		cfg.Addr = s.cfg.Addr
+	}
+	if cfg.Addr == "" {
+		cfg.Addr = DefaultAddr
+	}
+
+	opts := append([]grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(unaryRequestID, unaryAccessLog(s.log), unaryRecover(s.log)),
+		grpc.ChainStreamInterceptor(streamRequestID, streamAccessLog(s.log), streamRecover(s.log)), //nolint:contextcheck // interceptors use the call context
+	}, s.srvOpts...)
+	srv := grpc.NewServer(opts...)
+	if s.register != nil {
+		s.register(srv)
+	}
+	if s.health != nil {
+		healthpb.RegisterHealthServer(srv, &healthServer{p: s.health})
+	}
+	if cfg.Reflection {
+		reflection.Register(srv)
+	}
+
+	s.mu.Lock()
+	s.cfg = cfg
+	s.srv = srv
+	s.mu.Unlock()
+	return nil
+}
+
+// Serve listens on the configured address, calls ready and serves until
+// Shutdown. It returns nil after Shutdown, or the error that stopped it.
+func (s *Server) Serve(ctx context.Context, ready func()) error {
+	s.mu.Lock()
+	srv, addr := s.srv, s.cfg.Addr
+	s.mu.Unlock()
+	if srv == nil {
+		return fmt.Errorf("grpcserver %s: Serve called before Init", s.name)
+	}
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("grpcserver %s: %w", s.name, err)
+	}
+	s.mu.Lock()
+	s.ln = ln
+	s.mu.Unlock()
+
+	// ctx is cancelled only to abort hard (shutdown deadline passed).
+	stop := context.AfterFunc(ctx, srv.Stop)
+	defer stop()
+
+	s.log.InfoContext(ctx, "grpc server listening", "server", s.name, "addr", ln.Addr().String())
+	ready()
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+		return fmt.Errorf("grpcserver %s: %w", s.name, err)
+	}
+	return nil
+}
+
+// Shutdown stops accepting calls and waits for running ones (GracefulStop).
+// When ctx is done first, for example because a stream stays open, it
+// stops hard and returns the ctx error.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	srv := s.srv
+	s.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	s.log.InfoContext(ctx, "grpc server draining", "server", s.name)
+	done := make(chan struct{})
+	go func() {
+		srv.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		srv.Stop()
+		<-done
+		return fmt.Errorf("grpcserver %s: graceful stop: %w", s.name, ctx.Err())
+	}
+}
+
+// Addr returns the address the server listens on, or "" before Serve has
+// bound.
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln == nil {
+		return ""
+	}
+	return s.ln.Addr().String()
+}
+
+// healthServer answers grpc.health.v1 from a Prober.
+type healthServer struct {
+	healthpb.UnimplementedHealthServer
+	p Prober
+}
+
+// LivenessService is the health service name that reports liveness; the
+// overall service ("") reports readiness.
+const LivenessService = "liveness"
+
+func (h *healthServer) Check(_ context.Context, req *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
+	var ok bool
+	switch req.GetService() {
+	case "":
+		ok = h.p.Ready()
+	case LivenessService:
+		ok = h.p.Live()
+	default:
+		return nil, statusNotFound(req.GetService())
+	}
+	st := healthpb.HealthCheckResponse_NOT_SERVING
+	if ok {
+		st = healthpb.HealthCheckResponse_SERVING
+	}
+	return &healthpb.HealthCheckResponse{Status: st}, nil
+}

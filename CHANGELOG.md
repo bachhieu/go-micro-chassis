@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `transport/grpc` (own module, package `grpcserver`): gRPC server as a
+  `chassis.Transport`; config section `grpc` (addr, reflection); request
+  ID, access log and recovery interceptors; `WithHealth` serves
+  `grpc.health.v1` (service "" = readiness, "liveness" = liveness);
+  `Shutdown` uses `GracefulStop` and falls back to `Stop` at the deadline.
+- `transport/fiber` (own module, package `fiberserver`): Fiber v3 server as a
+  `chassis.Transport` with the same config keys, middleware and
+  `/healthz` `/readyz` probes as `transport/http`.
+- `go.work` with the core and adapter modules; `make` targets and CI run in
+  every module.
+
+- `transport/http` (package `httpserver`): net/http server that implements
+  `chassis.Transport`. Reads the config section named after the server
+  (`http` by default: addr and read header / read / write / idle timeouts)
+  in `Init`, falls back to `app.addr`; binds in `Serve`, drains in
+  `Shutdown`. Request ID, access log and recovery middleware; `WithHealth`
+  serves `/healthz` and `/readyz` from `App.Live` / `App.Ready`.
+- `chassis.New(app, transports...)` takes several transports: the first is
+  the main one and starts last, stops first. A transport with an
+  `Init(ctx) error` method gets it called in the Init phase.
+
 - `app.WithTotalStartupTimeout`: limit on the whole startup; when it passes
   the module being started fails with `ErrStartupTimeout` (optional ones
   too) and the app rolls back.

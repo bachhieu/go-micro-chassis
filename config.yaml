@@ -1,16 +1,21 @@
+# Run manifest of the orders example: go run ./examples/orders --config examples/orders/config.yaml
 app:
-  name: demo
-  version: 1.1.0
-  environment: dev # name and version come from app.WithName / app.WithVersion
+  name: orders
+  environment: dev
   datacenter: local
-  addr: ":8080"
 
 log:
-  level: debug # stdout
-  format: console # stdout: json | text | console
-  redact_keys: [session_id]
-  file:
-    enabled: true
-    path: logs/app.log
-    level: info # mặc định info
-    format: json # mặc định json; chỉ json | text
+  level: info
+  format: console # json in production
+
+store:
+  seed: true
+  max_orders: 100
+
+http-main: # public API
+  addr: ":8090"
+  read_header_timeout: 5s
+  write_timeout: 10s
+
+http-admin: # probes, local only
+  addr: "127.0.0.1:8091"

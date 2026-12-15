@@ -1,0 +1,266 @@
+package httpserver
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/config"
+)
+
+var discard = slog.New(slog.DiscardHandler)
+
+type probes struct{ live, ready atomic.Bool }
+
+func (p *probes) Live() bool  { return p.live.Load() }
+func (p *probes) Ready() bool { return p.ready.Load() }
+
+// start runs s on a free port and returns its base URL; the server is shut
+// down when the test ends.
+func start(t *testing.T, s *Server) string {
+	t.Helper()
+	if err := s.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	readyCh := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(context.Background(), func() { close(readyCh) }) }()
+	select {
+	case <-readyCh:
+	case err := <-done:
+		t.Fatalf("Serve = %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("server not ready")
+	}
+	t.Cleanup(func() {
+		_ = s.Shutdown(context.Background())
+		if err := <-done; err != nil {
+			t.Errorf("Serve after Shutdown = %v", err)
+		}
+	})
+	return "http://" + s.Addr()
+}
+
+// get returns the status, headers and body of GET url.
+func get(t *testing.T, url string, header http.Header) (int, http.Header, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, string(body)
+}
+
+func TestServeAndShutdown(t *testing.T) {
+	t.Parallel()
+
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "hello "+RequestIDFrom(r.Context()))
+	})
+	url := start(t, New(h, WithAddr("127.0.0.1:0"), WithLogger(discard)))
+
+	status, header, body := get(t, url+"/", http.Header{RequestIDHeader: {"abc"}})
+	if status != http.StatusOK || body != "hello abc" || header.Get(RequestIDHeader) != "abc" {
+		t.Fatalf("got %d %q id=%q", status, body, header.Get(RequestIDHeader))
+	}
+	_, header, _ = get(t, url+"/", nil)
+	if id := header.Get(RequestIDHeader); len(id) != 32 {
+		t.Errorf("generated request ID = %q, want 32 hex chars", id)
+	}
+}
+
+func TestShutdownDrainsInFlight(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		_, _ = io.WriteString(w, "done")
+	})
+	s := New(h, WithAddr("127.0.0.1:0"), WithLogger(discard))
+	url := start(t, s)
+
+	got := make(chan string, 1)
+	go func() {
+		_, _, body := get(t, url+"/", nil)
+		got <- body
+	}()
+	<-entered
+
+	shut := make(chan error, 1)
+	go func() { shut <- s.Shutdown(context.Background()) }()
+	time.Sleep(50 * time.Millisecond) // Shutdown waits for the request
+	close(release)
+	if body := <-got; body != "done" {
+		t.Errorf("in-flight request got %q, want done", body)
+	}
+	if err := <-shut; err != nil {
+		t.Errorf("Shutdown = %v", err)
+	}
+}
+
+func TestShutdownDeadline(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	h := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done() // ends when the connection is closed
+	})
+	s := New(h, WithAddr("127.0.0.1:0"), WithLogger(discard))
+	url := start(t, s)
+	go func() {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	<-entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := s.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown = %v, want deadline exceeded", err)
+	}
+}
+
+func TestHealth(t *testing.T) {
+	t.Parallel()
+
+	p := &probes{}
+	p.live.Store(true)
+	url := start(t, New(http.NotFoundHandler(), WithAddr("127.0.0.1:0"), WithLogger(discard), WithHealth(p)))
+
+	check := func(path string, want int) {
+		t.Helper()
+		if status, _, _ := get(t, url+path, nil); status != want {
+			t.Errorf("GET %s = %d, want %d", path, status, want)
+		}
+	}
+	check("/healthz", http.StatusOK)
+	check("/readyz", http.StatusServiceUnavailable)
+	p.ready.Store(true)
+	check("/readyz", http.StatusOK)
+	p.live.Store(false)
+	check("/healthz", http.StatusServiceUnavailable)
+	check("/other", http.StatusNotFound)
+}
+
+func TestRecover(t *testing.T) {
+	t.Parallel()
+
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	h := RequestID(AccessLog(log, Recover(log, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("boom")
+	}))))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "boom") || strings.Contains(rec.Body.String(), "goroutine") {
+		t.Errorf("panic leaked to the client: %q", rec.Body.String())
+	}
+	out := logs.String()
+	for _, want := range []string{"http handler panic", "panic=boom", "status=500", "path=/x"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log misses %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestAddr(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		opts []Option
+		ctx  context.Context
+		want string
+	}{
+		"default":         {ctx: context.Background(), want: DefaultAddr},
+		"from app config": {ctx: app.ContextWithConfig(context.Background(), app.Config{Addr: ":9000"}), want: ":9000"},
+		"option wins":     {opts: []Option{WithAddr(":7000")}, ctx: app.ContextWithConfig(context.Background(), app.Config{Addr: ":9000"}), want: ":7000"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New(nil, tt.opts...)
+			if err := s.Init(tt.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if s.cfg.Addr != tt.want {
+				t.Errorf("addr = %q, want %q", s.cfg.Addr, tt.want)
+			}
+		})
+	}
+}
+
+// TestConfigSection replaces the package config instance: not parallel.
+func TestConfigSection(t *testing.T) {
+	c, err := config.New(config.WithOverrides(map[string]any{
+		"http-admin.addr":         "127.0.0.1:9090",
+		"http-admin.read_timeout": "7s",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(config.ReplaceCfg(c))
+
+	s := New(nil, WithName("http-admin"))
+	if err := s.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.cfg.Addr != "127.0.0.1:9090" || s.cfg.ReadTimeout != 7*time.Second || s.cfg.WriteTimeout != DefaultConfig().WriteTimeout {
+		t.Errorf("config = %+v", s.cfg)
+	}
+
+	bad, err := config.New(config.WithOverrides(map[string]any{"http.unknown": 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.ReplaceCfg(bad)
+	if err := New(nil).Init(context.Background()); err == nil {
+		t.Error("unknown key accepted")
+	}
+}
+
+func TestServeAddressInUse(t *testing.T) {
+	t.Parallel()
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	s := New(nil, WithAddr(ln.Addr().String()), WithLogger(discard))
+	if err := s.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Serve(context.Background(), func() { t.Error("ready called") }); err == nil {
+		t.Fatal("Serve on a used port returned nil")
+	}
+}

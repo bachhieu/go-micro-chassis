@@ -2,6 +2,8 @@ module github.com/bachhieu/go-micro-chassis
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/go-viper/mapstructure/v2 v2.5.0

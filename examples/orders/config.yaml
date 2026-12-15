@@ -1,0 +1,21 @@
+# Run manifest of the orders example: go run ./examples/orders --config examples/orders/config.yaml
+app:
+  name: orders
+  environment: dev
+  datacenter: local
+
+log:
+  level: info
+  format: console # json in production
+
+store:
+  seed: true
+  max_orders: 100
+
+http-main: # public API
+  addr: ":8090"
+  read_header_timeout: 5s
+  write_timeout: 10s
+
+http-admin: # probes, local only
+  addr: "127.0.0.1:8091"

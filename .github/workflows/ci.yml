@@ -26,14 +26,15 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ matrix.go }}
-      - name: Verify go.mod is tidy
-        run: go mod tidy -diff
+      # make targets run in every module of go.work (core + adapters).
+      - name: Verify go.mod files are tidy
+        run: make tidy-diff
       - name: Build
-        run: go build ./...
+        run: make build
       - name: Vet
-        run: go vet ./...
+        run: make vet
       - name: Test (race)
-        run: go test -race -count=1 -coverprofile=coverage.out ./...
+        run: make test-race
       - name: Examples
         run: make examples
 
@@ -44,9 +45,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-      - uses: golangci/golangci-lint-action@v8
-        with:
-          version: v2.16.0 # keep in sync with Makefile
+      - name: golangci-lint (every module)
+        run: make lint # version pinned in Makefile
 
   vuln:
     runs-on: ubuntu-latest
@@ -55,5 +55,5 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-      - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... # keep in sync with Makefile
+      - name: govulncheck (every module)
+        run: make vuln # version pinned in Makefile

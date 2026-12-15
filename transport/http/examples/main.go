@@ -1,0 +1,50 @@
+// Command examples serves an API and an admin server with health probes,
+// calls them once, then stops as Ctrl+C would.
+//
+//	go run ./transport/http/examples
+package main
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	chassis "github.com/bachhieu/go-micro-chassis"
+	"github.com/bachhieu/go-micro-chassis/app"
+	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
+)
+
+func main() {
+	a := app.New(app.WithName("orders"), app.WithBanner(true))
+
+	api := http.NewServeMux()
+	api.HandleFunc("GET /orders", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `[{"id":1}]`)
+	})
+	main := httpserver.New(api, httpserver.WithName("http-main"), httpserver.WithAddr("127.0.0.1:0"))
+	admin := httpserver.New(nil, httpserver.WithName("http-admin"), httpserver.WithAddr("127.0.0.1:0"),
+		httpserver.WithHealth(a))
+
+	// Stand-in for real clients and Ctrl+C so the example ends by itself.
+	time.AfterFunc(300*time.Millisecond, func() {
+		call("http://" + main.Addr() + "/orders")
+		call("http://" + admin.Addr() + "/readyz")
+		_ = a.Shutdown(context.Background())
+	})
+
+	slog.Info("serve returned", "err", chassis.New(a, main, admin).Serve())
+}
+
+func call(url string) {
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		slog.Error("call", "url", url, "err", err)
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	slog.Info("call", "url", url, "status", resp.StatusCode, "body", string(body))
+}

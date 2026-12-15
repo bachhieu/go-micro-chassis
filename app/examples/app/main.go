@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/logger"
@@ -13,8 +14,8 @@ import (
 func main() {
 
 	// In a service: ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	// ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
-	// defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 1250*time.Millisecond)
+	defer cancel()
 
 	svc := app.New()
 	if err := svc.Register(); err != nil {
@@ -22,5 +23,5 @@ func main() {
 		return
 	}
 	logger.Info("metadata", "info", svc.Config())
-	logger.Info("run returned", "err", svc.Run(context.Background()))
+	logger.Info("run returned", "err", svc.Run(ctx))
 }

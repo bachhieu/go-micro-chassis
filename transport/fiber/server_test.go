@@ -1,0 +1,256 @@
+package fiberserver
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/config"
+)
+
+var discard = slog.New(slog.DiscardHandler)
+
+type probes struct{ live, ready atomic.Bool }
+
+func (p *probes) Live() bool  { return p.live.Load() }
+func (p *probes) Ready() bool { return p.ready.Load() }
+
+// lockedWriter serializes writes from server goroutines and the test.
+type lockedWriter struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedWriter) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// start runs s on a free port and returns its base URL; the server is shut
+// down when the test ends.
+func start(t *testing.T, s *Server) string {
+	t.Helper()
+	if err := s.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	readyCh := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(context.Background(), func() { close(readyCh) }) }()
+	select {
+	case <-readyCh:
+	case err := <-done:
+		t.Fatalf("Serve = %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("server not ready")
+	}
+	t.Cleanup(func() {
+		_ = s.Shutdown(context.Background())
+		if err := <-done; err != nil {
+			t.Errorf("Serve after Shutdown = %v", err)
+		}
+	})
+	return "http://" + s.Addr()
+}
+
+// get returns the status, headers and body of GET url.
+func get(t *testing.T, url string, header http.Header) (int, http.Header, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, string(body)
+}
+
+func newTestServer(routes func(*fiber.App), opts ...Option) *Server {
+	return New(routes, append([]Option{WithAddr("127.0.0.1:0"), WithLogger(discard)}, opts...)...)
+}
+
+func TestServeAndRequestID(t *testing.T) {
+	t.Parallel()
+
+	url := start(t, newTestServer(func(r *fiber.App) {
+		r.Get("/", func(c fiber.Ctx) error { return c.SendString("hello " + RequestIDFrom(c.Context())) })
+	}))
+
+	status, header, body := get(t, url+"/", http.Header{RequestIDHeader: {"abc"}})
+	if status != http.StatusOK || body != "hello abc" || header.Get(RequestIDHeader) != "abc" {
+		t.Fatalf("got %d %q id=%q", status, body, header.Get(RequestIDHeader))
+	}
+	_, header, _ = get(t, url+"/", nil)
+	if id := header.Get(RequestIDHeader); len(id) != 32 {
+		t.Errorf("generated request ID = %q, want 32 hex chars", id)
+	}
+}
+
+func TestShutdownDrainsInFlight(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	s := newTestServer(func(r *fiber.App) {
+		r.Get("/", func(c fiber.Ctx) error {
+			close(entered)
+			<-release
+			return c.SendString("done")
+		})
+	})
+	url := start(t, s)
+
+	got := make(chan string, 1)
+	go func() {
+		_, _, body := get(t, url+"/", nil)
+		got <- body
+	}()
+	<-entered
+
+	shut := make(chan error, 1)
+	go func() { shut <- s.Shutdown(context.Background()) }()
+	time.Sleep(50 * time.Millisecond) // Shutdown waits for the request
+	close(release)
+	if body := <-got; body != "done" {
+		t.Errorf("in-flight request got %q, want done", body)
+	}
+	if err := <-shut; err != nil {
+		t.Errorf("Shutdown = %v", err)
+	}
+}
+
+func TestHealth(t *testing.T) {
+	t.Parallel()
+
+	p := &probes{}
+	p.live.Store(true)
+	url := start(t, newTestServer(nil, WithHealth(p)))
+
+	check := func(path string, want int) {
+		t.Helper()
+		if status, _, _ := get(t, url+path, nil); status != want {
+			t.Errorf("GET %s = %d, want %d", path, status, want)
+		}
+	}
+	check("/healthz", http.StatusOK)
+	check("/readyz", http.StatusServiceUnavailable)
+	p.ready.Store(true)
+	check("/readyz", http.StatusOK)
+	p.live.Store(false)
+	check("/healthz", http.StatusServiceUnavailable)
+	check("/other", http.StatusNotFound)
+}
+
+func TestRecoverAndAccessLog(t *testing.T) {
+	t.Parallel()
+
+	logs := &lockedWriter{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
+	url := start(t, newTestServer(func(r *fiber.App) {
+		r.Get("/panic", func(fiber.Ctx) error { panic("boom") })
+		r.Get("/teapot", func(fiber.Ctx) error { return fiber.NewError(fiber.StatusTeapot, "short") })
+	}, WithLogger(log)))
+
+	status, _, body := get(t, url+"/panic", nil)
+	if status != http.StatusInternalServerError || strings.Contains(body, "boom") {
+		t.Fatalf("panic: %d %q, want 500 without the panic value", status, body)
+	}
+	if status, _, _ = get(t, url+"/teapot", nil); status != http.StatusTeapot {
+		t.Errorf("error handler status = %d, want 418", status)
+	}
+	out := logs.String()
+	for _, want := range []string{"http handler panic", "panic=boom", "status=500", "path=/panic", "status=418"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log misses %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestAddr(t *testing.T) {
+	t.Parallel()
+
+	withApp := app.ContextWithConfig(context.Background(), app.Config{Addr: ":9000"})
+	tests := map[string]struct {
+		opts []Option
+		ctx  context.Context
+		want string
+	}{
+		"default":         {ctx: context.Background(), want: DefaultAddr},
+		"from app config": {ctx: withApp, want: ":9000"},
+		"option wins":     {opts: []Option{WithAddr(":7000")}, ctx: withApp, want: ":7000"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New(nil, tt.opts...)
+			if err := s.Init(tt.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if s.cfg.Addr != tt.want {
+				t.Errorf("addr = %q, want %q", s.cfg.Addr, tt.want)
+			}
+		})
+	}
+}
+
+// TestConfigSection replaces the package config instance: not parallel.
+func TestConfigSection(t *testing.T) {
+	c, err := config.New(config.WithOverrides(map[string]any{"web.addr": "127.0.0.1:9091", "web.read_timeout": "7s"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(config.ReplaceCfg(c))
+
+	s := New(nil, WithName("web"))
+	if err := s.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.cfg.Addr != "127.0.0.1:9091" || s.App().Config().ReadTimeout != 7*time.Second {
+		t.Errorf("config = %+v", s.cfg)
+	}
+}
+
+func TestServeErrors(t *testing.T) {
+	t.Parallel()
+
+	if err := New(nil).Serve(context.Background(), func() {}); err == nil {
+		t.Error("Serve before Init returned nil")
+	}
+	if err := New(nil).Shutdown(context.Background()); err != nil {
+		t.Errorf("Shutdown before Serve = %v", err)
+	}
+
+	first := newTestServer(nil)
+	start(t, first)
+	used := newTestServer(nil, WithAddr(first.Addr()))
+	if err := used.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	err := used.Serve(context.Background(), func() { t.Error("ready called") })
+	if err == nil || errors.Is(err, context.Canceled) {
+		t.Fatalf("Serve on a used port = %v", err)
+	}
+}

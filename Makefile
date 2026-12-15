@@ -5,6 +5,11 @@ GOVULNCHECK_VERSION   ?= v1.11.0
 GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 GOVULNCHECK   = go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
+# Every module of the workspace (go.work): the core and each adapter.
+MODULES := $(subst \,/,$(shell go list -m -f '{{.Dir}}'))
+# each runs a command in every module directory and stops at the first failure.
+each = for m in $(MODULES); do (cd "$$m" && $(1)) || exit 1; done
+
 .DEFAULT_GOAL := check
 
 .PHONY: help
@@ -12,16 +17,16 @@ help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
 .PHONY: build
-build: ## Compile all packages
-	go build ./...
+build: ## Compile all packages of every module
+	@$(call each,go build ./...)
 
 .PHONY: test
-test: ## Run unit tests
-	go test ./...
+test: ## Run unit tests of every module
+	@$(call each,go test ./...)
 
 .PHONY: test-race
 test-race: ## Run unit tests with the race detector (needs CGO)
-	go test -race ./...
+	@$(call each,go test -race ./...)
 
 .PHONY: cover
 cover: ## Run tests with coverage report
@@ -37,22 +42,30 @@ fmt: ## Format code
 	$(GOLANGCI_LINT) fmt
 
 .PHONY: lint
-lint: ## Run golangci-lint
-	$(GOLANGCI_LINT) run
+lint: ## Run golangci-lint in every module
+	@$(call each,$(GOLANGCI_LINT) run)
 
 .PHONY: vuln
-vuln: ## Scan for known vulnerabilities
-	$(GOVULNCHECK) ./...
+vuln: ## Scan every module for known vulnerabilities
+	@$(call each,$(GOVULNCHECK) ./...)
+
+.PHONY: vet
+vet: ## Run go vet in every module
+	@$(call each,go vet ./...)
+
+.PHONY: tidy-diff
+tidy-diff: ## Fail if a go.mod or go.sum is not tidy
+	@$(call each,go mod tidy -diff)
 
 .PHONY: tidy
-tidy: ## Tidy go.mod and go.sum
-	go mod tidy
+tidy: ## Tidy go.mod and go.sum of every module
+	@$(call each,go mod tidy)
 
 .PHONY: examples
-examples: ## Run every <package>/examples program from the repo root
-	@for pkg in $$(go list ./... | grep -E '/examples(/|$$)'); do \
+examples: ## Run every examples program from the repo root (CHASSIS_EXAMPLE_SMOKE=1)
+	@for pkg in $$(go list $(addsuffix /...,$(MODULES)) | grep -E '/examples(/|$$)'); do \
 		echo "### go run $$pkg"; \
-		go run $$pkg || exit 1; \
+		CHASSIS_EXAMPLE_SMOKE=1 go run $$pkg || exit 1; \
 	done
 
 .PHONY: check

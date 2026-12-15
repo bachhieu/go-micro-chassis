@@ -21,32 +21,36 @@ import (
 var (
 	// ErrNilApp means the Service has no app.
 	ErrNilApp = errors.New("chassis: nil app")
-	// ErrNilTransport means the Service has no transport.
+	// ErrNilTransport means the Service has no transport, or a nil one.
 	ErrNilTransport = errors.New("chassis: nil transport")
 )
 
-// Service is an app with the transport that exposes it.
+// Service is an app with the transports that expose it.
 type Service struct {
-	app       app.Application
-	transport Transport
+	app        app.Application
+	transports []Transport
 }
 
-// New returns a Service made of a and t. Register the infrastructure
-// modules on a before calling Serve.
-func New(a app.Application, t Transport) *Service {
-	return &Service{app: a, transport: t}
+// New returns a Service made of a and its transports. Register the
+// infrastructure modules on a before calling Serve.
+//
+// The first transport is the main one (the public API): it starts last and
+// stops first, so it drains traffic while the other transports (admin,
+// metrics, health) still answer.
+func New(a app.Application, transports ...Transport) *Service {
+	return &Service{app: a, transports: transports}
 }
 
 // App returns the app of the service.
 func (s *Service) App() app.Application { return s.app }
 
-// Transport returns the transport of the service.
-func (s *Service) Transport() Transport { return s.transport }
+// Transports returns the transports of the service, main first.
+func (s *Service) Transports() []Transport { return s.transports }
 
-// Serve registers the transport as the last module of the app, so it starts
-// after the infrastructure modules and stops before them, then runs the app
-// (app.Run) until SIGINT or SIGTERM. It returns nil after a clean stop and
-// otherwise the error of Run.
+// Serve registers the transports as the last modules of the app, so they
+// start after the infrastructure modules and stop before them, then runs
+// the app (app.Run) until SIGINT or SIGTERM. It returns nil after a clean
+// stop and otherwise the error of Run.
 func (s *Service) Serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -58,10 +62,19 @@ func (s *Service) serve(ctx context.Context) error {
 	switch {
 	case s.app == nil:
 		return ErrNilApp
-	case s.transport == nil:
+	case len(s.transports) == 0:
 		return ErrNilTransport
 	}
-	if err := s.app.Register(transportModule{s.transport}); err != nil {
+	mods := make([]app.Module, len(s.transports))
+	for i, t := range s.transports {
+		if t == nil {
+			return ErrNilTransport
+		}
+		// Reverse order: the main transport is registered last, so it
+		// starts last and stops first.
+		mods[len(mods)-1-i] = transportModule{t}
+	}
+	if err := s.app.Register(mods...); err != nil {
 		return err //nolint:wrapcheck // registry error, matched with errors.Is
 	}
 	return s.app.Run(ctx) //nolint:wrapcheck // *app.AggregateError as documented
@@ -72,7 +85,14 @@ type transportModule struct{ t Transport }
 
 func (m transportModule) Name() string { return m.t.Name() }
 
-func (transportModule) Init(context.Context) error { return nil }
+// Init calls the transport's Init(ctx) error method, if it has one, to read
+// its config before any module starts.
+func (m transportModule) Init(ctx context.Context) error {
+	if i, ok := m.t.(interface{ Init(context.Context) error }); ok {
+		return i.Init(ctx) //nolint:wrapcheck // lifecycle wraps it in *app.Error
+	}
+	return nil
+}
 
 func (m transportModule) Start(ctx context.Context, ready func()) error {
 	return m.t.Serve(ctx, ready) //nolint:wrapcheck // lifecycle wraps it in *app.Error
