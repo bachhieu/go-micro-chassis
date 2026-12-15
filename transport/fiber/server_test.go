@@ -16,6 +16,11 @@ import (
 
 	"go.uber.org/goleak"
 
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	oteltrace "go.opentelemetry.io/otel/trace"
+
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
@@ -284,5 +289,34 @@ func TestServeErrors(t *testing.T) {
 	err := used.Serve(context.Background(), func() { t.Error("ready called") })
 	if err == nil || errors.Is(err, context.Canceled) {
 		t.Fatalf("Serve on a used port = %v", err)
+	}
+}
+
+func TestTracing(t *testing.T) {
+	t.Parallel()
+
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	seen := make(chan string, 1)
+	url := start(t, newTestServer(func(r *fiber.App) {
+		r.Get("/orders", func(c fiber.Ctx) error {
+			seen <- oteltrace.SpanContextFromContext(c.Context()).TraceID().String()
+			return c.SendString("ok")
+		})
+	}, WithTracerProvider(tp), WithPropagator(propagation.TraceContext{})))
+
+	const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+	status, _, _ := get(t, url+"/orders", http.Header{"Traceparent": {"00-" + traceID + "-00f067aa0ba902b7-01"}})
+	if status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if got := <-seen; got != traceID {
+		t.Errorf("handler saw trace %s, want the incoming one", got)
+	}
+	ended := spans.Ended()
+	if len(ended) != 1 || ended[0].SpanContext().TraceID().String() != traceID {
+		t.Errorf("spans = %d, want 1 in trace %s", len(ended), traceID)
 	}
 }

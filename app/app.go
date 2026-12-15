@@ -387,11 +387,6 @@ func (a *App) Run(ctx context.Context) (err error) {
 	base := context.WithoutCancel(ctx)
 	runs := a.newRuns(base)
 	exits := make(chan *moduleRun, len(runs))
-	if unregister, err := a.registerMetrics(runs); err != nil {
-		a.log.Warn(ctx, "app metrics disabled", "err", err)
-	} else {
-		defer unregister()
-	}
 
 	a.log.Info(ctx, "app starting", "app", a.cfg, "build", buildinfo.Read(), "modules", moduleNames(runs))
 
@@ -399,6 +394,13 @@ func (a *App) Run(ctx context.Context) (err error) {
 
 	var errs []*apperr.Error
 	if failure == nil && startupCtx.Err() == nil {
+		// After Init, so a metrics SDK installed by a module (observability)
+		// is the provider used.
+		if unregister, err := a.registerMetrics(runs); err != nil {
+			a.log.Warn(ctx, "app metrics disabled", "err", err)
+		} else {
+			defer unregister()
+		}
 		checker := a.buildChecker(runs)
 		a.mu.Lock()
 		a.checker, a.started, a.state = checker, true, StateRunning

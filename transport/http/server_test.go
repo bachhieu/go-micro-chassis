@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -12,6 +13,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
@@ -301,5 +307,49 @@ func TestTwoServersOnOnePortFailStartup(t *testing.T) {
 	).Serve()
 	if !errors.Is(err, apperr.ErrAddrConflict) {
 		t.Fatalf("Serve = %v, want an address conflict", err)
+	}
+}
+
+func TestTracing(t *testing.T) {
+	t.Parallel()
+
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	var logs bytes.Buffer
+	cfg := logger.DefaultConfig()
+	cfg.Format = "json"
+	cfg.Context.Enable = true
+	log, closeLog, err := logger.New(cfg, logger.WithStdout(&logs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeLog() })
+
+	s := New(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }),
+		WithName("http-main"), WithLogger(log), WithTracerProvider(tp), WithPropagator(propagation.TraceContext{}))
+	const parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orders", nil)
+	req.Header.Set("traceparent", parent)
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, req)
+
+	ended := spans.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("got %d spans, want 1", len(ended))
+	}
+	span := ended[0]
+	if got := span.SpanContext().TraceID().String(); got != "4bf92f3577b34da6a3ce929d0e0e4736" {
+		t.Errorf("trace ID = %s, want the incoming one", got)
+	}
+	if got := span.Parent().SpanID().String(); got != "00f067aa0ba902b7" {
+		t.Errorf("parent span = %s, want the incoming one", got)
+	}
+	if span.Status().Code != codes.Error {
+		t.Errorf("span status = %v, want Error for a 500", span.Status())
+	}
+	if !strings.Contains(logs.String(), `"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"`) {
+		t.Errorf("access log misses the trace ID:\n%s", logs.String())
 	}
 }

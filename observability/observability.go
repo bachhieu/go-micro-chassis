@@ -1,6 +1,7 @@
-// Package observability installs the OpenTelemetry metrics SDK for a
-// service and exports the metrics in the Prometheus format. It is an app
-// module: register it first, so every other module reports to it.
+// Package observability installs the OpenTelemetry SDK for a service: metrics
+// exported in the Prometheus format, and traces exported over OTLP when
+// observability.tracing.enabled is set. It is an app module: register it
+// first, so every other module reports to it.
 //
 //	obs := observability.New()
 //	a := app.New()
@@ -10,13 +11,17 @@
 // The core packages (app, worker, scheduler, ...) only use the OTel API and
 // report to the global meter provider; Init sets it, so their metrics, and
 // those of any instrumented library, appear on Handler. Go runtime and
-// process metrics are included. The resource (service.name,
+// process metrics are included. The transports (http, fiber, grpc) read the
+// W3C traceparent of incoming requests through the global propagator Init
+// sets, and the logger adds the trace_id of the current span to every
+// record. The resource (service.name,
 // service.version, service.instance.id, deployment.environment.name) comes
 // from the app config.
 package observability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -29,18 +34,24 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 )
 
-// Provider is the metrics SDK of the service. It implements app.Module.
+// Provider is the OpenTelemetry SDK of the service. It implements app.Module.
 type Provider struct {
 	name     string
 	registry *prometheus.Registry
 	handler  http.Handler
 	global   bool
 
+	cfg    Config
+	cfgSet bool
+
 	mp *sdkmetric.MeterProvider // built by Init
+	tp *sdktrace.TracerProvider // built by Init when tracing is enabled
 }
 
 var _ app.Module = (*Provider)(nil)
@@ -48,8 +59,9 @@ var _ app.Module = (*Provider)(nil)
 // Option configures a Provider.
 type Option func(*Provider)
 
-// WithoutGlobal keeps the global meter provider unchanged; pass
-// MeterProvider to the code to measure instead. Meant for tests.
+// WithoutGlobal keeps the global providers and propagator unchanged; pass
+// MeterProvider and TracerProvider to the code to measure instead. Meant
+// for tests.
 func WithoutGlobal() Option { return func(p *Provider) { p.global = false } }
 
 // New returns a Provider. Its Handler serves an empty registry until Init.
@@ -60,6 +72,7 @@ func New(opts ...Option) *Provider {
 		registry: reg,
 		handler:  promhttp.HandlerFor(reg, promhttp.HandlerOpts{Registry: reg}),
 		global:   true,
+		cfg:      DefaultConfig(),
 	}
 	for _, opt := range opts {
 		opt(p)
@@ -81,9 +94,24 @@ func (p *Provider) MeterProvider() metric.MeterProvider {
 	return p.mp
 }
 
-// Init builds the SDK with the Prometheus exporter and, unless
-// WithoutGlobal, makes it the global meter provider.
+// TracerProvider returns the SDK tracer provider, nil before Init or when
+// tracing is off.
+func (p *Provider) TracerProvider() trace.TracerProvider {
+	if p.tp == nil {
+		return nil
+	}
+	return p.tp
+}
+
+// Init reads the config section, builds the SDK with the Prometheus
+// exporter and the OTLP trace exporter and, unless WithoutGlobal, makes
+// them the global providers, with the W3C propagator.
 func (p *Provider) Init(ctx context.Context) error {
+	cfg, err := p.readConfig()
+	if err != nil {
+		return err
+	}
+	p.cfg = cfg
 	if err := p.registry.Register(collectors.NewGoCollector()); err != nil {
 		return fmt.Errorf("observability: go collector: %w", err)
 	}
@@ -99,10 +127,16 @@ func (p *Provider) Init(ctx context.Context) error {
 		return err
 	}
 	p.mp = sdkmetric.NewMeterProvider(sdkmetric.WithReader(exporter), sdkmetric.WithResource(res))
+	if cfg.Tracing.Enabled {
+		if p.tp, err = newTracerProvider(ctx, cfg.Tracing, res); err != nil {
+			return err
+		}
+	}
 	if p.global {
-		// The global provider forwards to the first SDK set; instruments
-		// created before Init (by app.New, ...) follow it as well.
+		// The global providers forward to the first SDK set; instruments
+		// and tracers created before Init (by app.New, ...) follow it.
 		otel.SetMeterProvider(p.mp)
+		setGlobalTracing(p.tp)
 	}
 	return nil
 }
@@ -111,16 +145,22 @@ func (p *Provider) Init(ctx context.Context) error {
 // nil without calling ready makes it a passive module, ready at once.
 func (p *Provider) Start(context.Context, func()) error { return nil }
 
-// Stop shuts the SDK down. The global provider keeps pointing at it and
-// records nothing more.
+// Stop flushes the pending spans and shuts the SDK down, within the
+// deadline of ctx. The global providers keep pointing at it and record
+// nothing more.
 func (p *Provider) Stop(ctx context.Context) error {
-	if p.mp == nil {
-		return nil
+	var errs []error
+	if p.tp != nil {
+		if err := p.tp.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("observability: tracing shutdown: %w", err))
+		}
 	}
-	if err := p.mp.Shutdown(ctx); err != nil {
-		return fmt.Errorf("observability: shutdown: %w", err)
+	if p.mp != nil {
+		if err := p.mp.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("observability: metrics shutdown: %w", err))
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // serviceResource describes the service from the app config in ctx.

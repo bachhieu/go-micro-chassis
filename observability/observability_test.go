@@ -29,23 +29,25 @@ func scrape(t *testing.T, h http.Handler) string {
 // TestExportsChassisMetrics sets the global meter provider: it is the only
 // test of the package that does.
 func TestExportsChassisMetrics(t *testing.T) {
-	t.Skip("TODO: not run yet, see docs/TODO.md")
 	obs := observability.New()
 	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 1, QueueSize: 1, Drain: true}), worker.WithLogger(logger.Nop()))
 	a := app.New(app.WithName("orders"), app.WithLogger(logger.Nop()), app.WithBanner(false))
 	_ = a.Register(obs, chassistest.NewFakeModule("db"), pool)
 	stop := chassistest.Start(t, a)
 
-	done := make(chan struct{})
-	_ = pool.Submit(context.Background(), func(context.Context) error { close(done); return nil })
-	<-done
-	if err := stop(); err != nil { // drains the pool: its counter is final
+	// One worker: the second task starts only once the first is recorded,
+	// and it holds the worker until the scrape is done.
+	_ = pool.Submit(context.Background(), func(context.Context) error { return nil })
+	started, release := make(chan struct{}), make(chan struct{})
+	_ = pool.Submit(context.Background(), func(context.Context) error { close(started); <-release; return nil })
+	<-started
+	body := scrape(t, obs.Handler()) // while running: Stop shuts the exporter
+	close(release)
+	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
-	// The app is stopped, so chassis_module_up is gone; scrape a running
-	// one below.
-	body := scrape(t, obs.Handler())
 	for _, want := range []string{
+		`chassis_module_up{`,
 		`chassis_worker_tasks_total{`,
 		`pool="emails",result="ok"} 1`,
 		`chassis_worker_task_duration_seconds_count{`,
@@ -60,7 +62,6 @@ func TestExportsChassisMetrics(t *testing.T) {
 }
 
 func TestModuleUpWhileRunning(t *testing.T) {
-	t.Skip("TODO: not run yet, see docs/TODO.md")
 	t.Parallel()
 
 	obs := observability.New(observability.WithoutGlobal())
@@ -82,5 +83,34 @@ func TestModuleUpWhileRunning(t *testing.T) {
 	}
 	if !strings.Contains(body, "chassis_degraded_modules{") {
 		t.Errorf("metrics miss chassis_degraded_modules")
+	}
+}
+
+func TestTracingConfig(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		tracing observability.TracingConfig
+		wantTP  bool
+	}{
+		{name: "off by default", tracing: observability.DefaultConfig().Tracing},
+		{name: "grpc", tracing: observability.TracingConfig{Enabled: true, Protocol: "grpc", Endpoint: "http://127.0.0.1:4317", SamplingRatio: 0.5}, wantTP: true},
+		{name: "http", tracing: observability.TracingConfig{Enabled: true, Protocol: "http", Endpoint: "http://127.0.0.1:4318", SamplingRatio: 1}, wantTP: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			obs := observability.New(observability.WithoutGlobal(), observability.WithConfig(observability.Config{Tracing: tt.tracing}))
+			if err := obs.Init(context.Background()); err != nil {
+				t.Fatalf("Init: %v", err) // the exporter connects lazily: no collector needed
+			}
+			if got := obs.TracerProvider() != nil; got != tt.wantTP {
+				t.Errorf("TracerProvider set = %v, want %v", got, tt.wantTP)
+			}
+			if err := obs.Stop(context.Background()); err != nil {
+				t.Errorf("Stop: %v", err)
+			}
+		})
 	}
 }

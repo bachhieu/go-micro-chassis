@@ -96,7 +96,7 @@ func TestContextConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx := logger.WithTrace(context.Background(), "t1", "s1")
+			ctx := withSpan(t, "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7")
 			ctx = logger.WithAttrs(ctx, "request_id", "r1", "user", "u1")
 			l.Info(ctx, "hello")
 			if err := closeFn(); err != nil {

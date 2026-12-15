@@ -16,6 +16,10 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -237,5 +241,33 @@ func TestServeBeforeInit(t *testing.T) {
 
 	if err := New(nil).Serve(context.Background(), func() {}); err == nil {
 		t.Fatal("Serve before Init returned nil")
+	}
+}
+
+func TestTracing(t *testing.T) {
+	t.Parallel()
+
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	conn := start(t, newTestServer(&testService{}, WithHealth(&probes{}),
+		WithTracerProvider(tp), WithPropagator(propagation.TraceContext{})))
+	ctx := metadata.AppendToOutgoingContext(context.Background(),
+		"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+	if err := invoke(ctx, conn, "Echo"); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = healthpb.NewHealthClient(conn).Check(context.Background(), &healthpb.HealthCheckRequest{})
+
+	ended := spans.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("got %d spans, want 1 (health checks are not traced)", len(ended))
+	}
+	if got := ended[0].SpanContext().TraceID().String(); got != "4bf92f3577b34da6a3ce929d0e0e4736" {
+		t.Errorf("trace ID = %s, want the incoming one", got)
+	}
+	if ended[0].Name() != "test.Svc/Echo" {
+		t.Errorf("span name = %q, want test.Svc/Echo", ended[0].Name())
 	}
 }

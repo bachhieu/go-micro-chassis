@@ -23,6 +23,11 @@ import (
 	"sync"
 	"time"
 
+	fiberotel "github.com/gofiber/contrib/v3/otel"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bachhieu/go-micro-chassis/app"
@@ -72,10 +77,11 @@ type Server struct {
 	log     logger.Logger
 	fcfg    func(*fiber.Config)
 
-	mu  sync.Mutex
-	app *fiber.App
-	ln  net.Listener
-	run bool // Serve has started serving
+	mu   sync.Mutex
+	app  *fiber.App
+	ln   net.Listener
+	run  bool // Serve has started serving
+	otel []fiberotel.Option
 }
 
 // Option configures a Server.
@@ -114,6 +120,24 @@ func WithLogger(l logger.Logger) Option {
 			s.log = l
 		}
 	}
+}
+
+// WithTracerProvider sets where the server spans go. The default is the
+// global provider (otel.GetTracerProvider).
+func WithTracerProvider(tp trace.TracerProvider) Option {
+	return func(s *Server) { s.otel = append(s.otel, fiberotel.WithTracerProvider(tp)) }
+}
+
+// WithMeterProvider sets where the http.server.* metrics go. The default
+// is the global provider (otel.GetMeterProvider).
+func WithMeterProvider(mp metric.MeterProvider) Option {
+	return func(s *Server) { s.otel = append(s.otel, fiberotel.WithMeterProvider(mp)) }
+}
+
+// WithPropagator sets how the incoming trace context is read. The default
+// is the global propagator, which reads nothing until an SDK sets one.
+func WithPropagator(p propagation.TextMapPropagator) Option {
+	return func(s *Server) { s.otel = append(s.otel, fiberotel.WithPropagators(p)) }
 }
 
 // WithFiberConfig changes the fiber.Config after the config section is
@@ -172,7 +196,9 @@ func (s *Server) Init(ctx context.Context) error {
 		fa.Get("/startupz", probe(s.health.Started))
 		fa.Get("/readyz", readiness(s.health)) //nolint:contextcheck // the handler uses the request context
 	}
-	fa.Use(RequestID, AccessLog(s.log), Recover(s.log)) //nolint:contextcheck // middleware uses the request context
+	// Request ID, then the span (traceparent in, server span out), then the
+	// access log (which logs the trace ID), then panic recovery.
+	fa.Use(RequestID, fiberotel.New(s.otel...), AccessLog(s.log), Recover(s.log)) //nolint:contextcheck // middleware uses the request context
 	if s.routes != nil {
 		s.routes(fa)
 	}

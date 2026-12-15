@@ -67,7 +67,7 @@ func New(cfg Config, opts ...Option) (Logger, func() error, error) {
 // flushes and closes the log file, if any; call it on shutdown. It is safe
 // to call more than once.
 //
-// Context attributes (WithAttrs, WithTrace) always go to the file; the
+// Context attributes (WithAttrs, the OpenTelemetry span) always go to the file; the
 // console gets them as cfg.Context says.
 func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	o := options{stdout: os.Stdout}

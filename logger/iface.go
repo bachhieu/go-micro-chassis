@@ -15,7 +15,7 @@ import (
 // slog.Handler of that backend with FromSlog(slog.New(handler)).
 //
 // Every method takes the context of the work being logged, so attributes
-// stored in it (WithAttrs, WithTrace) reach the record.
+// stored in it (WithAttrs, the OpenTelemetry span) reach the record.
 type Logger interface {
 	Debug(ctx context.Context, msg string, args ...any)
 	Info(ctx context.Context, msg string, args ...any)

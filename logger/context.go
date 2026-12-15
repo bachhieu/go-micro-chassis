@@ -4,29 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 type ctxKey struct{}
-
-type traceKey struct{}
-
-type trace struct{ traceID, spanID string }
-
-// WithTrace returns a copy of ctx carrying a trace and span ID. Every record
-// logged with that context gets trace_id and span_id. Tracing middleware
-// (OpenTelemetry, ...) calls it once per request; empty IDs are left out.
-func WithTrace(ctx context.Context, traceID, spanID string) context.Context {
-	return context.WithValue(ctx, traceKey{}, trace{traceID, spanID})
-}
-
-// TraceFrom returns the trace and span ID stored by WithTrace.
-func TraceFrom(ctx context.Context) (traceID, spanID string) {
-	if ctx == nil {
-		return "", ""
-	}
-	t, _ := ctx.Value(traceKey{}).(trace)
-	return t.traceID, t.spanID
-}
 
 // WithAttrs returns a copy of ctx carrying extra log attributes. Every record
 // logged with that context (log.Info(ctx, …)) gets them. args are
@@ -52,8 +34,8 @@ func attrsFrom(ctx context.Context) []slog.Attr {
 	return attrs
 }
 
-// contextHandler adds the trace stored by WithTrace and the attributes
-// stored by WithAttrs to each record: all of them, or only those whose key
+// contextHandler adds the trace and span ID of the OpenTelemetry span in the
+// context, and the attributes stored by WithAttrs, to each record: all of them, or only those whose key
 // is in keep when all is false.
 type contextHandler struct {
 	next slog.Handler
@@ -70,17 +52,22 @@ func (h *contextHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *contextHandler) Handle(ctx context.Context, r slog.Record) error {
-	traceID, spanID := TraceFrom(ctx)
+	var sc oteltrace.SpanContext
+	if ctx != nil {
+		sc = oteltrace.SpanContextFromContext(ctx)
+	}
 	attrs := attrsFrom(ctx)
-	if traceID == "" && spanID == "" && len(attrs) == 0 {
+	if !sc.IsValid() && len(attrs) == 0 {
 		return h.next.Handle(ctx, r) //nolint:wrapcheck // handler chain passes errors through unchanged
 	}
 	r = r.Clone()
-	if traceID != "" && h.wants("trace_id") {
-		r.AddAttrs(slog.String("trace_id", traceID))
-	}
-	if spanID != "" && h.wants("span_id") {
-		r.AddAttrs(slog.String("span_id", spanID))
+	if sc.IsValid() {
+		if h.wants("trace_id") {
+			r.AddAttrs(slog.String("trace_id", sc.TraceID().String()))
+		}
+		if h.wants("span_id") {
+			r.AddAttrs(slog.String("span_id", sc.SpanID().String()))
+		}
 	}
 	for _, a := range attrs {
 		if h.wants(a.Key) {

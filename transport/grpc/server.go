@@ -21,6 +21,12 @@ import (
 	"net"
 	"sync"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/filters"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
@@ -53,6 +59,7 @@ type Server struct {
 	health   health.Prober
 	log      logger.Logger
 	srvOpts  []grpc.ServerOption
+	otel     []otelgrpc.Option
 
 	mu  sync.Mutex
 	srv *grpc.Server
@@ -104,6 +111,25 @@ func WithServerOptions(opts ...grpc.ServerOption) Option {
 	return func(s *Server) { s.srvOpts = append(s.srvOpts, opts...) }
 }
 
+// WithTracerProvider sets where the server spans go. The default is the
+// global provider (otel.GetTracerProvider).
+func WithTracerProvider(tp trace.TracerProvider) Option {
+	return func(s *Server) { s.otel = append(s.otel, otelgrpc.WithTracerProvider(tp)) }
+}
+
+// WithMeterProvider sets where the rpc.server.* metrics go. The default is
+// the global provider (otel.GetMeterProvider).
+func WithMeterProvider(mp metric.MeterProvider) Option {
+	return func(s *Server) { s.otel = append(s.otel, otelgrpc.WithMeterProvider(mp)) }
+}
+
+// WithPropagator sets how the incoming trace context is read from the
+// metadata. The default is the global propagator, which reads nothing until
+// an SDK sets one.
+func WithPropagator(p propagation.TextMapPropagator) Option {
+	return func(s *Server) { s.otel = append(s.otel, otelgrpc.WithPropagators(p)) }
+}
+
 // New returns a server whose services are added by register, called once
 // the grpc.Server exists. It does not listen until Serve.
 func New(register func(*grpc.Server), opts ...Option) *Server {
@@ -131,7 +157,12 @@ func (s *Server) Init(context.Context) error {
 		cfg.Addr = DefaultAddr
 	}
 
+	// The stats handler wraps every call, so the span (and its trace ID in
+	// the logs) exists before the interceptors run. Health checks are not
+	// traced.
+	otelOpts := append([]otelgrpc.Option{otelgrpc.WithFilter(filters.Not(filters.HealthCheck()))}, s.otel...)
 	opts := append([]grpc.ServerOption{
+		grpc.StatsHandler(otelgrpc.NewServerHandler(otelOpts...)),
 		grpc.ChainUnaryInterceptor(unaryRequestID, unaryAccessLog(s.log), unaryRecover(s.log)),
 		grpc.ChainStreamInterceptor(streamRequestID, streamAccessLog(s.log), streamRecover(s.log)), //nolint:contextcheck // interceptors use the call context
 	}, s.srvOpts...)

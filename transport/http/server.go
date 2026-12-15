@@ -21,6 +21,11 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -66,6 +71,7 @@ type Server struct {
 	addrSet bool // WithAddr was given: it wins over the config
 	cfgSet  bool // WithConfig was given: the config section is not read
 	noLog   bool // WithoutAccessLog was given
+	otel    []otelhttp.Option
 	health  health.Prober
 	log     logger.Logger
 
@@ -110,6 +116,25 @@ func WithConfig(c Config) Option {
 // scraped every few seconds.
 func WithoutAccessLog() Option {
 	return func(s *Server) { s.noLog = true }
+}
+
+// WithTracerProvider sets where the server spans go. The default is the
+// global provider (otel.GetTracerProvider).
+func WithTracerProvider(tp trace.TracerProvider) Option {
+	return func(s *Server) { s.otel = append(s.otel, otelhttp.WithTracerProvider(tp)) }
+}
+
+// WithMeterProvider sets where the http.server.* metrics go. The default
+// is the global provider (otel.GetMeterProvider).
+func WithMeterProvider(mp metric.MeterProvider) Option {
+	return func(s *Server) { s.otel = append(s.otel, otelhttp.WithMeterProvider(mp)) }
+}
+
+// WithPropagator sets how the incoming trace context (traceparent, ...) is
+// read. The default is the global propagator (otel.GetTextMapPropagator),
+// which reads nothing until an SDK sets one.
+func WithPropagator(p propagation.TextMapPropagator) Option {
+	return func(s *Server) { s.otel = append(s.otel, otelhttp.WithPropagators(p)) }
 }
 
 // WithHealth serves the probes from p (pass the app): GET /healthz from
@@ -250,12 +275,18 @@ func (s *Server) ListenAddr() string {
 }
 
 // routes is the handler served: health probes outside the middleware, so
-// they are not access-logged, then the middleware around the handler.
+// they are neither traced nor access-logged, then the middleware around the
+// handler. Spans and the http.server.* metrics go to the global OTel
+// providers: a no-op until an SDK (the observability module) is installed.
 func (s *Server) routes() http.Handler {
+	// Request ID, then the span (traceparent in, server span out), then the
+	// access log (which logs the trace ID), then panic recovery, so a panic
+	// is a 500 in the log and in the span.
 	h := Recover(s.log, s.handler)
 	if !s.noLog {
 		h = AccessLog(s.log, h)
 	}
+	h = otelhttp.NewHandler(h, s.name, s.otel...)
 	h = RequestID(h)
 	if s.health == nil {
 		return h

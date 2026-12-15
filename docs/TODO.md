@@ -21,8 +21,8 @@ commit tương ứng.
 
 ## Observability
 
-- [ ] Chạy và sửa test của module `observability`
-      (`observability/observability_test.go`, đang `t.Skip`): kiểm tra
+- [x] Chạy và sửa test của module `observability`
+      (`observability/observability_test.go`, đã bỏ `t.Skip`): kiểm tra
       `/metrics` có `chassis_module_up`, `chassis_worker_tasks_total`,
       `target_info{service_name=...}`, metrics Go runtime/process. Lần chạy
       đầu chậm vì phải biên dịch OTel SDK + Prometheus với `-race`.

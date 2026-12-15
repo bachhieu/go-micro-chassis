@@ -18,7 +18,7 @@ type Config struct {
 	File FileConfig `koanf:"file"`
 	// Sampling keeps one in N records of high-volume messages.
 	Sampling SamplingConfig `koanf:"sampling"`
-	// Context chooses which context attributes (WithAttrs, WithTrace) the
+	// Context chooses which context attributes (WithAttrs, the OpenTelemetry span) the
 	// console shows. The log file always gets all of them.
 	Context ContextConfig `koanf:"context"`
 }

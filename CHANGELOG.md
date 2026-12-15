@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Tracing: the http, fiber and grpc servers start a server span per request
+  (`otelhttp`, gofiber `contrib/v3/otel`, `otelgrpc`; health probes are not
+  traced) after the request ID and before the access log, reading the W3C
+  `traceparent`; `WithTracerProvider`, `WithMeterProvider` and
+  `WithPropagator` options. `observability` reads `observability.tracing`
+  (`enabled`, `protocol` grpc|http, `endpoint`, `sampling_ratio`,
+  parent-based), exports over OTLP, sets the W3C propagator and flushes
+  spans on Stop.
 - Port conflict detection: modules that implement `app.Listener`
   (`ListenAddr`) are compared after Init; two on one port fail startup with
   `apperr.CodeAddrConflict` before anything binds (an optional one is
@@ -89,6 +97,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the logger reads `trace_id` and `span_id` from the
+  OpenTelemetry span in the context; `logger.WithTrace` and
+  `logger.TraceFrom` are removed.
+- App metrics are registered once startup succeeds, so a metrics SDK
+  installed by a module during Init (observability) receives them.
 - `examples/orders` is its own Go module and the M3 sample service: orders
   in PostgreSQL through `sqldb` (required, `WithMinSchemaVersion`), a
   read-through Redis cache through `redb` (optional: the service runs

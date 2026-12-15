@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	oteltrace "go.opentelemetry.io/otel/trace"
+
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -47,20 +49,34 @@ func TestSamplingOff(t *testing.T) {
 func TestTrace(t *testing.T) {
 	t.Parallel()
 
+	const traceID, spanID = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 	l, buf := newLogger(t, logger.DefaultConfig())
-	ctx := logger.WithTrace(context.Background(), "4bf92f3577b34da6", "00f067aa0ba902b7")
+	ctx := withSpan(t, traceID, spanID)
 	ctx = logger.WithAttrs(ctx, "request_id", "abc")
 	l.InfoContext(ctx, "with trace")
-	l.InfoContext(logger.WithTrace(context.Background(), "t1", ""), "no span")
+	l.InfoContext(context.Background(), "no span")
 
 	recs := decode(t, buf)
-	if recs[0]["trace_id"] != "4bf92f3577b34da6" || recs[0]["span_id"] != "00f067aa0ba902b7" || recs[0]["request_id"] != "abc" {
+	if recs[0]["trace_id"] != traceID || recs[0]["span_id"] != spanID || recs[0]["request_id"] != "abc" {
 		t.Errorf("record = %v", recs[0])
 	}
-	if _, ok := recs[1]["span_id"]; ok || recs[1]["trace_id"] != "t1" {
-		t.Errorf("empty span ID logged: %v", recs[1])
+	if _, ok := recs[1]["trace_id"]; ok {
+		t.Errorf("trace logged without a span: %v", recs[1])
 	}
-	if tr, sp := logger.TraceFrom(ctx); tr != "4bf92f3577b34da6" || sp != "00f067aa0ba902b7" {
-		t.Errorf("TraceFrom = %q, %q", tr, sp)
+}
+
+// withSpan returns a context carrying a sampled remote OpenTelemetry span.
+func withSpan(t *testing.T, traceID, spanID string) context.Context {
+	t.Helper()
+	tid, err := oteltrace.TraceIDFromHex(traceID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	sid, err := oteltrace.SpanIDFromHex(spanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return oteltrace.ContextWithSpanContext(context.Background(), oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
+		TraceID: tid, SpanID: sid, TraceFlags: oteltrace.FlagsSampled, Remote: true,
+	}))
 }
