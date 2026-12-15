@@ -1,128 +1,178 @@
 package main
 
 import (
-	"cmp"
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
-	"slices"
-	"sync"
+	"fmt"
+	"strconv"
 	"time"
 
-	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/bachhieu/go-micro-chassis/database/redb"
+	"github.com/bachhieu/go-micro-chassis/database/sqldb"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // Order is one order of the API.
 type Order struct {
-	ID        int       `json:"id"`
+	ID        int64     `json:"id"`
 	Item      string    `json:"item"`
 	Quantity  int       `json:"quantity"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// storeConfig is the "store" config section.
+// storeConfig is the "orders" config section.
 type storeConfig struct {
-	// Seed adds a few orders at start.
-	Seed bool `koanf:"seed"`
-	// MaxOrders caps the number of orders kept.
-	MaxOrders int `koanf:"max_orders" validate:"gte=1"`
+	// CacheTTL is how long a cached order is served; 0 disables the cache.
+	CacheTTL time.Duration `koanf:"cache_ttl" validate:"gte=0"`
 }
 
-var (
-	errNotFound = errors.New("order not found")
-	errFull     = errors.New("store is full")
+var errNotFound = errors.New("order not found")
+
+// Client names in the sql and redis config sections.
+const (
+	dbClient    = "orders"
+	cacheClient = "cache"
 )
 
-// store is an in-memory order store. It is an infrastructure module: a real
-// service would open a database in Init and close it in Stop.
+// store keeps orders in PostgreSQL and caches single orders in Redis. It is
+// not a module: it gets its clients by name from the client managers, which
+// the app initializes before the transports start.
 type store struct {
 	cfg storeConfig
-
-	mu     sync.Mutex
-	nextID int
-	orders map[int]Order
+	log logger.Logger
 }
 
-func (*store) Name() string { return "store" }
-
-// Init reads the "store" section and prepares the data.
-func (s *store) Init(ctx context.Context) error {
-	s.cfg = storeConfig{Seed: true, MaxOrders: 100}
-	if err := config.UnmarshalKey("store", &s.cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
-		return err
+func (s *store) db() (*sql.DB, error) {
+	db, err := sqldb.GetClient(dbClient)
+	if err != nil {
+		return nil, fmt.Errorf("orders store: %w", err)
 	}
-	s.orders = map[int]Order{}
-	if s.cfg.Seed {
-		for _, item := range []string{"coffee", "tea"} {
-			_, _ = s.create(item, 1)
+	return db, nil
+}
+
+// cache returns the cache, or nil when it is off or Redis is unavailable:
+// the cache is optional and the store then reads the database.
+func (s *store) cache() redis.UniversalClient {
+	if s.cfg.CacheTTL == 0 {
+		return nil
+	}
+	c, err := redb.GetClient(cacheClient)
+	if err != nil {
+		return nil
+	}
+	return c
+}
+
+func cacheKey(id int64) string { return "orders:order:" + strconv.FormatInt(id, 10) }
+
+func (s *store) list(ctx context.Context) ([]Order, error) {
+	db, err := s.db()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id, item, quantity, created_at FROM orders ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("list orders: %w", err)
+	}
+	defer rows.Close()
+	orders := []Order{}
+	for rows.Next() {
+		var o Order
+		if err := rows.Scan(&o.ID, &o.Item, &o.Quantity, &o.CreatedAt); err != nil {
+			return nil, fmt.Errorf("list orders: %w", err)
+		}
+		orders = append(orders, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list orders: %w", err)
+	}
+	return orders, nil
+}
+
+// get reads through the cache: a hit skips the database, a miss fills it.
+func (s *store) get(ctx context.Context, id int64) (Order, error) {
+	cache := s.cache()
+	if cache != nil {
+		if o, ok := s.cached(ctx, cache, id); ok {
+			return o, nil
 		}
 	}
-	logger.Default().Info(ctx, "store ready", "orders", len(s.orders), "max_orders", s.cfg.MaxOrders)
-	return nil
-}
 
-// Check is the health check of the store, run for the readiness probe. A
-// real store would ping its database.
-func (s *store) Check(context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.orders) >= s.cfg.MaxOrders {
-		return errFull
+	db, err := s.db()
+	if err != nil {
+		return Order{}, err
 	}
-	return nil
-}
-
-// Start has no background work: it returns at once and the store counts
-// as ready.
-func (*store) Start(context.Context, func()) error { return nil }
-
-// Stop would flush and close the database.
-func (s *store) Stop(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	logger.Default().Info(ctx, "store closed", "orders", len(s.orders))
-	return nil
-}
-
-func (s *store) list() []Order {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]Order, 0, len(s.orders))
-	for _, o := range s.orders {
-		out = append(out, o)
-	}
-	slices.SortFunc(out, func(a, b Order) int { return cmp.Compare(a.ID, b.ID) })
-	return out
-}
-
-func (s *store) get(id int) (Order, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	o, ok := s.orders[id]
-	if !ok {
+	var o Order
+	err = db.QueryRowContext(ctx, "SELECT id, item, quantity, created_at FROM orders WHERE id = $1", id).
+		Scan(&o.ID, &o.Item, &o.Quantity, &o.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		return Order{}, errNotFound
 	}
-	return o, nil
-}
-
-func (s *store) create(item string, quantity int) (Order, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.orders) >= s.cfg.MaxOrders {
-		return Order{}, errFull
+	if err != nil {
+		return Order{}, fmt.Errorf("get order %d: %w", id, err)
 	}
-	s.nextID++
-	o := Order{ID: s.nextID, Item: item, Quantity: quantity, CreatedAt: time.Now().UTC()}
-	s.orders[o.ID] = o
+
+	if cache != nil {
+		if b, err := json.Marshal(o); err == nil {
+			if err := cache.Set(ctx, cacheKey(id), b, s.cfg.CacheTTL).Err(); err != nil {
+				s.log.Warn(ctx, "cache set failed", "id", id, "err", err)
+			}
+		}
+	}
 	return o, nil
 }
 
-func (s *store) delete(id int) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.orders[id]; !ok {
+func (s *store) cached(ctx context.Context, cache redis.UniversalClient, id int64) (Order, bool) {
+	b, err := cache.Get(ctx, cacheKey(id)).Bytes()
+	if err != nil {
+		if !errors.Is(err, redis.Nil) {
+			s.log.Warn(ctx, "cache get failed, reading the database", "id", id, "err", err)
+		}
+		return Order{}, false
+	}
+	var o Order
+	if err := json.Unmarshal(b, &o); err != nil {
+		return Order{}, false
+	}
+	return o, true
+}
+
+func (s *store) create(ctx context.Context, item string, quantity int) (Order, error) {
+	db, err := s.db()
+	if err != nil {
+		return Order{}, err
+	}
+	o := Order{Item: item, Quantity: quantity}
+	err = db.QueryRowContext(ctx, "INSERT INTO orders (item, quantity) VALUES ($1, $2) RETURNING id, created_at", item, quantity).
+		Scan(&o.ID, &o.CreatedAt)
+	if err != nil {
+		return Order{}, fmt.Errorf("create order: %w", err)
+	}
+	return o, nil
+}
+
+// delete removes the order and its cache entry, so the cache never serves a
+// deleted order.
+func (s *store) delete(ctx context.Context, id int64) error {
+	db, err := s.db()
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, "DELETE FROM orders WHERE id = $1", id)
+	if err != nil {
+		return fmt.Errorf("delete order %d: %w", id, err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
 		return errNotFound
 	}
-	delete(s.orders, id)
+	if cache := s.cache(); cache != nil {
+		if err := cache.Del(ctx, cacheKey(id)).Err(); err != nil {
+			s.log.Warn(ctx, "cache delete failed", "id", id, "err", err)
+		}
+	}
 	return nil
 }

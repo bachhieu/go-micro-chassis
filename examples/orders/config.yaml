@@ -1,4 +1,7 @@
-# Run manifest of the orders example: go run ./examples/orders --config examples/orders/config.yaml
+# Run manifest of the orders example (the default --config of
+# go run ./examples/orders). Secrets are references: main sets
+# ORDERS_DB_DSN and ORDERS_REDIS_PASSWORD to the make dev-up containers
+# when they are not set.
 app:
   name: orders
   environment: dev
@@ -14,9 +17,25 @@ log:
     enable: true # false: console shows only the keys in extend
     extend: []
 
-store:
-  seed: true
-  max_orders: 100
+sql: # database/sqldb: required, the service cannot run without it
+  clients:
+    orders:
+      driver: postgres
+      dsn: ${env:ORDERS_DB_DSN}
+      max_open_conns: 10
+      max_idle_conns: 5
+      connect_timeout: 5s
+
+redis: # database/redb: optional cache, the service runs degraded without it
+  clients:
+    cache:
+      addrs: ["127.0.0.1:16379"]
+      password: ${env:ORDERS_REDIS_PASSWORD}
+      dial_timeout: 1s
+      connect_timeout: 2s
+
+orders:
+  cache_ttl: 1m # how long GET /orders/{id} answers from the cache
 
 servers: # one section per transport, keyed by its name (WithName)
   http-main: # public API

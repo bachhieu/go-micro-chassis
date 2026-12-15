@@ -49,6 +49,8 @@ jobs:
         run: make dev-up
       - name: Integration tests (every module)
         run: make test-integration
+      - name: Examples against the databases (examples/orders runs fully)
+        run: make examples
       - name: Stop containers
         if: always()
         run: make dev-down

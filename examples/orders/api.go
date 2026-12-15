@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/bachhieu/go-micro-chassis/database/sqldb"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
@@ -14,19 +15,24 @@ import (
 func api(s *store) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /orders", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, s.list())
+	mux.HandleFunc("GET /orders", func(w http.ResponseWriter, r *http.Request) {
+		orders, err := s.list(r.Context())
+		if err != nil {
+			writeStoreError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, orders)
 	})
 
 	mux.HandleFunc("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.Atoi(r.PathValue("id"))
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "id must be a number")
 			return
 		}
-		o, err := s.get(id)
+		o, err := s.get(r.Context(), id)
 		if err != nil {
-			writeError(w, http.StatusNotFound, err.Error())
+			writeStoreError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, o)
@@ -42,9 +48,9 @@ func api(s *store) http.Handler {
 			writeError(w, http.StatusBadRequest, `body must be {"item": "...", "quantity": >= 1}`)
 			return
 		}
-		o, err := s.create(in.Item, in.Quantity)
-		if errors.Is(err, errFull) {
-			writeError(w, http.StatusConflict, err.Error())
+		o, err := s.create(r.Context(), in.Item, in.Quantity)
+		if err != nil {
+			writeStoreError(w, r, err)
 			return
 		}
 		logger.Default().Info(r.Context(), "order created", "id", o.ID, "request_id", httpserver.RequestIDFrom(r.Context()))
@@ -52,13 +58,13 @@ func api(s *store) http.Handler {
 	})
 
 	mux.HandleFunc("DELETE /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.Atoi(r.PathValue("id"))
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "id must be a number")
 			return
 		}
-		if err := s.delete(id); err != nil {
-			writeError(w, http.StatusNotFound, err.Error())
+		if err := s.delete(r.Context(), id); err != nil {
+			writeStoreError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -77,6 +83,21 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeStoreError answers a store failure: 404 for a missing order, 503
+// while the database is not ready, else 500. The client never sees the
+// cause; the log does.
+func writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, errNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, sqldb.ErrClientNotReady):
+		writeError(w, http.StatusServiceUnavailable, "service unavailable")
+	default:
+		logger.Default().Error(r.Context(), "store failed", "err", err, "request_id", httpserver.RequestIDFrom(r.Context()))
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {

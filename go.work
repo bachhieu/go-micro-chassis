@@ -6,6 +6,7 @@ use (
 	.
 	./database/redb
 	./database/sqldb
+	./examples/orders
 	./observability
 	./transport/fiber
 	./transport/grpc

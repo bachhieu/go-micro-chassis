@@ -89,6 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `examples/orders` is its own Go module and the M3 sample service: orders
+  in PostgreSQL through `sqldb` (required, `WithMinSchemaVersion`), a
+  read-through Redis cache through `redb` (optional: the service runs
+  degraded without it), embedded migrations and a `migrate up|status`
+  subcommand. It reads `examples/orders/config.yaml` by default; run
+  `make dev-up` first. `compose.yaml` creates its `orders` database.
 - Transports read their config from `servers.<name>` instead of the
   top-level `<name>` section (breaking): move `http:`, `grpc:`, `fiber:`,
   `http-main:`, … under `servers:`. The section name is

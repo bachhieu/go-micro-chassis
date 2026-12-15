@@ -1,6 +1,8 @@
 # Full run manifest: every config key the chassis reads, with its default.
 # app.New loads this file when run from the repo root without --config
-# (go run ./examples/orders). Pass --config <file> to use another one.
+# (go run ./transport/grpc/examples, ...). Pass --config <file> to use
+# another one. examples/orders has its own manifest,
+# examples/orders/config.yaml.
 #
 # UnmarshalKey is strict: a section fails to load if it holds a key that
 # matches no struct field. Durations are strings such as "5s", "1m30s".
@@ -94,13 +96,6 @@ servers:
     read_timeout: 30s
     write_timeout: 30s
     idle_timeout: 120s
-
-# ---------------------------------------------------------------------------
-# store: examples/orders in-memory store.
-# ---------------------------------------------------------------------------
-store:
-  seed: true # preload sample orders
-  max_orders: 100 # >= 1
 
 workers:
   emails: # worker.New("emails")
