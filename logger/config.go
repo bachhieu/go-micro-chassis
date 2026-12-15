@@ -16,6 +16,20 @@ type Config struct {
 	RedactKeys []string `koanf:"redact_keys"`
 	// File optionally also writes logs to a rotating file.
 	File FileConfig `koanf:"file"`
+	// Sampling keeps one in N records of high-volume messages.
+	Sampling SamplingConfig `koanf:"sampling"`
+	// Context chooses which context attributes (WithAttrs, WithTrace) the
+	// console shows. The log file always gets all of them.
+	Context ContextConfig `koanf:"context"`
+}
+
+// ContextConfig is the "context" part of the log section.
+type ContextConfig struct {
+	// Enable adds every context attribute to console records.
+	Enable bool `koanf:"enable"`
+	// Extend lists context attribute keys the console shows even when
+	// Enable is false, e.g. [request_id, trace_id].
+	Extend []string `koanf:"extend"`
 }
 
 // FileConfig configures the rotating log file. Logs always go to stdout;
@@ -38,8 +52,9 @@ type FileConfig struct {
 // stdout, no file (when enabled: info level, JSON).
 func DefaultConfig() Config {
 	return Config{
-		Level:  "info",
-		Format: "json",
+		Level:   "info",
+		Format:  "json",
+		Context: ContextConfig{Enable: true},
 		File: FileConfig{
 			Level:      "info",
 			Format:     "json",

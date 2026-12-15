@@ -1,4 +1,8 @@
-package app
+// Package apperr holds the lifecycle errors of an app: Error (module,
+// phase, code, cause), AggregateError, the phases, the codes and the
+// sentinel errors. Match a kind of failure with
+// errors.Is(err, &apperr.Error{Code: apperr.CodePanic}).
+package apperr
 
 import (
 	"errors"
@@ -137,7 +141,7 @@ func (e *Error) Is(target error) bool {
 }
 
 // LogValue logs the error as a group of module, phase, code and cause, so
-// slog.Error("startup failed", "err", err) keeps the fields queryable. The
+// log.Error(ctx, "startup failed", "err", err) keeps the fields queryable. The
 // stack is not included; log it explicitly where needed.
 func (e *Error) LogValue() slog.Value {
 	attrs := make([]slog.Attr, 0, 5)
@@ -157,10 +161,10 @@ func (e *Error) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
-// newPanicError converts a recovered panic value into an *Error with
+// NewPanicError converts a recovered panic value into an *Error with
 // CodePanic. The cause wraps ErrPanic, and the recovered value if it is an
 // error; the stack goes to Stack only.
-func newPanicError(module string, phase Phase, recovered any, stack []byte) *Error {
+func NewPanicError(module string, phase Phase, recovered any, stack []byte) *Error {
 	var cause error
 	if err, ok := recovered.(error); ok {
 		cause = fmt.Errorf("%w: %w", ErrPanic, err)

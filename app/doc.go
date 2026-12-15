@@ -12,9 +12,17 @@
 //     in reverse (ADR 0003);
 //   - Config: the "app" config section (name, version, environment, where
 //     the instance runs), passed to modules with ConfigFromContext;
-//   - Error, AggregateError, codes and sentinels: lifecycle failures. Match a
-//     kind of failure with errors.Is(err, &app.Error{Code: app.CodePanic});
+//   - Health, Ready, Started, Live: the probes, from the HealthChecker
+//     modules (see package app/health);
 //   - Recover and Safe: turn panics in module goroutines into errors.
+//
+// Sub-packages:
+//
+//   - app/apperr: Error, AggregateError, phases, codes and sentinels. Match a
+//     kind of failure with errors.Is(err, &apperr.Error{Code: apperr.CodePanic});
+//   - app/health: health Status, Result, Report, Prober and the Checker;
+//   - app/buildinfo: commit, build time and Go version of the binary;
+//   - app/internal: banner and module registry.
 //
 // The project is in Phase 0 (foundation). The public API is a draft and will
 // change before v1.0. See docs/architecture-plan.html for the full design.

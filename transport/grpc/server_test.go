@@ -16,15 +16,24 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-var discard = slog.New(slog.DiscardHandler)
+var discard = logger.Nop()
 
-type probes struct{ live, ready atomic.Bool }
+type probes struct{ live, started, ready atomic.Bool }
 
-func (p *probes) Live() bool  { return p.live.Load() }
-func (p *probes) Ready() bool { return p.ready.Load() }
+func (p *probes) Live() bool    { return p.live.Load() }
+func (p *probes) Started() bool { return p.started.Load() }
+func (p *probes) Health(context.Context) health.Report {
+	st := health.StatusUnhealthy
+	if p.ready.Load() {
+		st = health.StatusHealthy
+	}
+	return health.Aggregate([]health.Result{{Name: "db", Status: st}})
+}
 
 // testService is a hand-written service: Echo returns the request ID it
 // saw, Panic panics, Block waits until the client gives up.
@@ -134,7 +143,7 @@ func TestRecover(t *testing.T) {
 	t.Parallel()
 
 	var logs strings.Builder
-	log := slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil))
+	log := logger.FromSlog(slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
 	conn := start(t, newTestServer(&testService{}, WithLogger(log)))
 
 	err := invoke(context.Background(), conn, "Panic")
@@ -172,8 +181,11 @@ func TestHealth(t *testing.T) {
 	}
 	check("", healthpb.HealthCheckResponse_NOT_SERVING)
 	check(LivenessService, healthpb.HealthCheckResponse_SERVING)
+	check(StartupService, healthpb.HealthCheckResponse_NOT_SERVING)
 	p.ready.Store(true)
+	p.started.Store(true)
 	check("", healthpb.HealthCheckResponse_SERVING)
+	check(StartupService, healthpb.HealthCheckResponse_SERVING)
 
 	_, err := client.Check(context.Background(), &healthpb.HealthCheckRequest{Service: "other"})
 	if status.Code(err) != codes.NotFound {

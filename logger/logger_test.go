@@ -17,7 +17,7 @@ import (
 func newLogger(t *testing.T, cfg logger.Config) (*slog.Logger, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
-	l, closeFn, err := logger.New(cfg, logger.WithStdout(&buf))
+	l, closeFn, err := logger.NewSlog(cfg, logger.WithStdout(&buf))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestFileOutput(t *testing.T) {
 	cfg.File.Path = path
 
 	var stdout bytes.Buffer
-	l, closeFn, err := logger.New(cfg, logger.WithStdout(&stdout))
+	l, closeFn, err := logger.NewSlog(cfg, logger.WithStdout(&stdout))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestFileLevelAndFormatAreIndependent(t *testing.T) {
 				MaxSizeMB: 1,
 			}
 			var stdout bytes.Buffer
-			l, closeFn, err := logger.New(cfg, logger.WithStdout(&stdout))
+			l, closeFn, err := logger.NewSlog(cfg, logger.WithStdout(&stdout))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +267,7 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 			t.Parallel()
 			cfg := logger.DefaultConfig()
 			mutate(&cfg)
-			if _, _, err := logger.New(cfg); err == nil {
+			if _, _, err := logger.NewSlog(cfg); err == nil {
 				t.Fatal("New succeeded, want error")
 			}
 		})

@@ -10,7 +10,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestResolveConfig(t *testing.T) {
@@ -145,14 +147,14 @@ func TestModulesGetConfigInContext(t *testing.T) {
 func TestRunFailsOnMetadataError(t *testing.T) {
 	t.Parallel()
 
-	a := New(WithLogger(slog.New(slog.DiscardHandler)))
+	a := New(WithLogger(logger.Nop()))
 	boom := errors.New("unknown key")
 	a.cfgErr = boom
 	m := &infoModule{got: map[string]Config{}}
 	_ = a.Register(m)
 
 	err := a.Run(context.Background())
-	if !errors.Is(err, boom) || !errors.Is(err, &Error{Phase: PhaseValidate, Code: CodeValidateFailed}) {
+	if !errors.Is(err, boom) || !errors.Is(err, &apperr.Error{Phase: apperr.PhaseValidate, Code: apperr.CodeValidateFailed}) {
 		t.Fatalf("Run = %v", err)
 	}
 	if len(m.got) != 0 {

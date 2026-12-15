@@ -19,9 +19,9 @@ func main() {
 
 	svc := app.New()
 	if err := svc.Register(); err != nil {
-		logger.Error("register", "err", err)
+		logger.Default().Error(context.Background(), "register", "err", err)
 		return
 	}
-	logger.Info("metadata", "info", svc.Config())
-	logger.Info("run returned", "err", svc.Run(ctx))
+	logger.Default().Info(context.Background(), "metadata", "info", svc.Config())
+	logger.Default().Info(context.Background(), "run returned", "err", svc.Run(ctx))
 }

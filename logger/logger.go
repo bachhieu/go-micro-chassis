@@ -1,14 +1,18 @@
-// Package logger configures the standard log/slog logger for a service.
+// Package logger configures the service logger and defines Logger, the one
+// API code logs with.
 //
-// It does not wrap slog: after Init, code logs with the slog package directly
-// (slog.InfoContext, slog.Default().With, …).
+// Init builds the logger from config and installs it as slog.Default().
+// Code logs through a Logger: the one injected into it (app.WithLogger,
+// transport options) or, where none is, logger.Default(), which writes with
+// slog.Default().
 //
 //	config.MustInit(config.WithFile("configs/service.yaml"))
 //	close := logger.MustInit("log") // reads the "log" section, sets slog.Default
 //	defer close()
 //
+//	log := logger.Default()
 //	ctx = logger.WithAttrs(ctx, "request_id", rid)
-//	slog.InfoContext(ctx, "order created", "order_id", id) // has request_id
+//	log.Info(ctx, "order created", "order_id", id) // has request_id
 //
 // Logs always go to stdout as json, text or console (colored levels when
 // stdout is a terminal); a rotating file can be added.
@@ -50,10 +54,22 @@ func WithColor(on bool) Option {
 	return func(o *options) { o.color = &on }
 }
 
-// New builds a logger from cfg. The returned close function flushes and
-// closes the log file, if any; call it on shutdown. It is safe to call more
-// than once.
-func New(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
+// New builds a Logger from cfg; see NewSlog.
+func New(cfg Config, opts ...Option) (Logger, func() error, error) {
+	l, closeFn, err := NewSlog(cfg, opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return FromSlog(l), closeFn, nil
+}
+
+// NewSlog builds a *slog.Logger from cfg. The returned close function
+// flushes and closes the log file, if any; call it on shutdown. It is safe
+// to call more than once.
+//
+// Context attributes (WithAttrs, WithTrace) always go to the file; the
+// console gets them as cfg.Context says.
+func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	o := options{stdout: os.Stdout}
 	for _, opt := range opts {
 		opt(&o)
@@ -91,6 +107,8 @@ func New(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 		return nil, nil, fmt.Errorf("logger: format %q: want json, text or console", cfg.Format)
 	}
 
+	h = &contextHandler{next: h, all: cfg.Context.Enable, keep: cfg.Context.Extend}
+
 	closeFn := func() error { return nil }
 	if cfg.File.Enabled {
 		fileLevel, err := parseLevel(cfg.File.Level)
@@ -120,10 +138,10 @@ func New(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 			return nil, nil, fmt.Errorf("logger: file: format %q: want json or text", cfg.File.Format)
 		}
 		closeFn = file.Close
-		h = multiHandler{h, fileHandler}
+		h = multiHandler{h, &contextHandler{next: fileHandler, all: true}}
 	}
 
-	return slog.New(&contextHandler{next: h}), closeFn, nil
+	return slog.New(newSamplingHandler(h, cfg.Sampling)), closeFn, nil
 }
 
 // Init reads a config section from the package config instance, builds the
@@ -145,7 +163,7 @@ func Init(section ...string) (closeFn func() error, err error) {
 		return nil, fmt.Errorf("logger: %w", err)
 	}
 
-	l, closeFn, err := New(cfg)
+	l, closeFn, err := NewSlog(cfg)
 	if err != nil {
 		return nil, err
 	}

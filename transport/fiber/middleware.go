@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // RequestIDHeader is the header that carries the request ID.
@@ -41,7 +43,7 @@ func RequestID(c fiber.Ctx) error {
 // duration and request ID. It does not log headers, query or body. An
 // error from the handler goes through the app's error handler first, so
 // the logged status is the one sent.
-func AccessLog(log *slog.Logger) fiber.Handler {
+func AccessLog(log logger.Logger) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		begin := time.Now()
 		err := c.Next()
@@ -56,7 +58,7 @@ func AccessLog(log *slog.Logger) fiber.Handler {
 			level = slog.LevelError
 		}
 		ctx := c.Context()
-		log.LogAttrs(ctx, level, "http request",
+		logAt(ctx, log, level, "http request",
 			slog.String("method", c.Method()),
 			slog.String("path", c.Path()),
 			slog.Int("status", status),
@@ -70,7 +72,7 @@ func AccessLog(log *slog.Logger) fiber.Handler {
 
 // Recover turns a panic in the next handlers into a 500 and logs it with
 // its stack. The stack is never sent to the client.
-func Recover(log *slog.Logger) fiber.Handler {
+func Recover(log logger.Logger) fiber.Handler {
 	return func(c fiber.Ctx) (err error) {
 		defer func() {
 			rec := recover()
@@ -78,7 +80,7 @@ func Recover(log *slog.Logger) fiber.Handler {
 				return
 			}
 			ctx := c.Context()
-			log.ErrorContext(ctx, "http handler panic",
+			log.Error(ctx, "http handler panic",
 				"panic", rec,
 				"stack", string(debug.Stack()),
 				"request_id", RequestIDFrom(ctx),
@@ -87,4 +89,13 @@ func Recover(log *slog.Logger) fiber.Handler {
 		}()
 		return c.Next()
 	}
+}
+
+// logAt logs at info, or error when level is error or above.
+func logAt(ctx context.Context, log logger.Logger, level slog.Level, msg string, attrs ...any) {
+	if level >= slog.LevelError {
+		log.Error(ctx, msg, attrs...)
+		return
+	}
+	log.Info(ctx, msg, attrs...)
 }

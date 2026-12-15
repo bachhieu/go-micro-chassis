@@ -77,7 +77,7 @@ func (s *Service) serve(ctx context.Context) error {
 	if err := s.app.Register(mods...); err != nil {
 		return err //nolint:wrapcheck // registry error, matched with errors.Is
 	}
-	return s.app.Run(ctx) //nolint:wrapcheck // *app.AggregateError as documented
+	return s.app.Run(ctx) //nolint:wrapcheck // *apperr.AggregateError as documented
 }
 
 // transportModule runs a Transport as an app.Module.
@@ -89,15 +89,15 @@ func (m transportModule) Name() string { return m.t.Name() }
 // its config before any module starts.
 func (m transportModule) Init(ctx context.Context) error {
 	if i, ok := m.t.(interface{ Init(context.Context) error }); ok {
-		return i.Init(ctx) //nolint:wrapcheck // lifecycle wraps it in *app.Error
+		return i.Init(ctx) //nolint:wrapcheck // lifecycle wraps it in *apperr.Error
 	}
 	return nil
 }
 
 func (m transportModule) Start(ctx context.Context, ready func()) error {
-	return m.t.Serve(ctx, ready) //nolint:wrapcheck // lifecycle wraps it in *app.Error
+	return m.t.Serve(ctx, ready) //nolint:wrapcheck // lifecycle wraps it in *apperr.Error
 }
 
 func (m transportModule) Stop(ctx context.Context) error {
-	return m.t.Shutdown(ctx) //nolint:wrapcheck // lifecycle wraps it in *app.Error
+	return m.t.Shutdown(ctx) //nolint:wrapcheck // lifecycle wraps it in *apperr.Error
 }

@@ -3,8 +3,9 @@ package chassis
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"sync"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // Transport is a server that exposes the service, such as an HTTP API or a
@@ -56,7 +57,7 @@ func (m *MockTransport) Serve(ctx context.Context, ready func()) error {
 	if m.ServeErr != nil {
 		return m.ServeErr
 	}
-	slog.InfoContext(ctx, "mock transport serving", "transport", m.Name())
+	logger.Default().Info(ctx, "mock transport serving", "transport", m.Name())
 	ready()
 	select {
 	case <-stop:
@@ -74,7 +75,7 @@ func (m *MockTransport) Shutdown(ctx context.Context) error {
 	if !m.shutdown {
 		m.shutdown = true
 		close(stop)
-		slog.InfoContext(ctx, "mock transport stopped", "transport", m.Name())
+		logger.Default().Info(ctx, "mock transport stopped", "transport", m.Name())
 	}
 	return nil
 }

@@ -1,8 +1,9 @@
 package app
 
 import (
-	"log/slog"
 	"time"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // Default timeouts.
@@ -35,8 +36,9 @@ func WithVersion(version string) Option {
 }
 
 // WithLogger sets the logger for lifecycle events. The default is
-// slog.Default() at the time New is called.
-func WithLogger(l *slog.Logger) Option {
+// logger.Default(), which writes with slog.Default(). Wrap a *slog.Logger
+// with logger.FromSlog.
+func WithLogger(l logger.Logger) Option {
 	return func(a *App) {
 		if l != nil {
 			a.log = l
@@ -79,5 +81,5 @@ func WithShutdownTimeout(d time.Duration) Option {
 // WithBanner turns the start-up banner on or off. By default it is printed
 // to stdout once every module is ready, only when stdout is a terminal.
 func WithBanner(on bool) Option {
-	return func(a *App) { a.banner.enabled = &on }
+	return func(a *App) { a.banner.Enabled = &on }
 }

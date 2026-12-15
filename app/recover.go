@@ -1,6 +1,10 @@
 package app
 
-import "runtime/debug"
+import (
+	"runtime/debug"
+
+	"github.com/bachhieu/go-micro-chassis/app/apperr"
+)
 
 // Recover turns a panic in the current goroutine into an error. Defer it at
 // the top of every goroutine a module starts, with a named error result:
@@ -19,7 +23,7 @@ import "runtime/debug"
 // such goroutines must use Recover (or Safe).
 func Recover(err *error) {
 	if r := recover(); r != nil && err != nil {
-		*err = newPanicError("", "", r, debug.Stack())
+		*err = apperr.NewPanicError("", "", r, debug.Stack())
 	}
 }
 

@@ -3,10 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strconv"
 
+	"github.com/bachhieu/go-micro-chassis/logger"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
 
@@ -47,7 +47,7 @@ func api(s *store) http.Handler {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
-		slog.InfoContext(r.Context(), "order created", "id", o.ID, "request_id", httpserver.RequestIDFrom(r.Context()))
+		logger.Default().Info(r.Context(), "order created", "id", o.ID, "request_id", httpserver.RequestIDFrom(r.Context()))
 		writeJSON(w, http.StatusCreated, o)
 	})
 

@@ -10,14 +10,14 @@
 // listens. Shutdown stops gracefully and, when its ctx is done (open
 // streams), stops hard. Every call goes through the request ID, access log
 // and recovery interceptors. With WithHealth it serves grpc.health.v1:
-// the overall service ("") reports readiness, "liveness" reports liveness.
+// the overall service ("") reports readiness from the app health,
+// "liveness" reports liveness and "startup" reports the end of startup.
 package grpcserver
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"sync"
 
@@ -25,7 +25,9 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 
+	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // DefaultAddr is the listen address when neither the config section nor an
@@ -41,20 +43,14 @@ type Config struct {
 	Reflection bool `koanf:"reflection"`
 }
 
-// Prober reports liveness and readiness; *app.App is one.
-type Prober interface {
-	Live() bool
-	Ready() bool
-}
-
 // Server is a gRPC server that implements chassis.Transport.
 type Server struct {
 	name     string
 	register func(*grpc.Server)
 	cfg      Config
 	addrSet  bool
-	health   Prober
-	log      *slog.Logger
+	health   health.Prober
+	log      logger.Logger
 	srvOpts  []grpc.ServerOption
 
 	mu  sync.Mutex
@@ -83,15 +79,16 @@ func WithAddr(addr string) Option {
 	}
 }
 
-// WithHealth serves grpc.health.v1 from p: service "" is SERVING when p is
-// ready, service "liveness" when p is live.
-func WithHealth(p Prober) Option {
+// WithHealth serves grpc.health.v1 from p (pass the app): service "" is
+// SERVING when p.Health is healthy or degraded, service "liveness" when p
+// is live, service "startup" when p has started.
+func WithHealth(p health.Prober) Option {
 	return func(s *Server) { s.health = p }
 }
 
 // WithLogger sets the logger for server events and access logs. The default
-// is slog.Default() at the time New is called.
-func WithLogger(l *slog.Logger) Option {
+// is logger.Default(); wrap a *slog.Logger with logger.FromSlog.
+func WithLogger(l logger.Logger) Option {
 	return func(s *Server) {
 		if l != nil {
 			s.log = l
@@ -109,7 +106,7 @@ func WithServerOptions(opts ...grpc.ServerOption) Option {
 // New returns a server whose services are added by register, called once
 // the grpc.Server exists. It does not listen until Serve.
 func New(register func(*grpc.Server), opts ...Option) *Server {
-	s := &Server{name: "grpc", register: register, log: slog.Default()}
+	s := &Server{name: "grpc", register: register, log: logger.Default()}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -178,7 +175,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	stop := context.AfterFunc(ctx, srv.Stop)
 	defer stop()
 
-	s.log.InfoContext(ctx, "grpc server listening", "server", s.name, "addr", ln.Addr().String())
+	s.log.Info(ctx, "grpc server listening", "server", s.name, "addr", ln.Addr().String())
 	ready()
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 		return fmt.Errorf("grpcserver %s: %w", s.name, err)
@@ -196,7 +193,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if srv == nil {
 		return nil
 	}
-	s.log.InfoContext(ctx, "grpc server draining", "server", s.name)
+	s.log.Info(ctx, "grpc server draining", "server", s.name)
 	done := make(chan struct{})
 	go func() {
 		srv.GracefulStop()
@@ -226,20 +223,27 @@ func (s *Server) Addr() string {
 // healthServer answers grpc.health.v1 from a Prober.
 type healthServer struct {
 	healthpb.UnimplementedHealthServer
-	p Prober
+	p health.Prober
 }
 
-// LivenessService is the health service name that reports liveness; the
-// overall service ("") reports readiness.
-const LivenessService = "liveness"
+// Health service names besides the overall service (""), which reports
+// readiness.
+const (
+	// LivenessService reports liveness.
+	LivenessService = "liveness"
+	// StartupService reports the end of startup.
+	StartupService = "startup"
+)
 
-func (h *healthServer) Check(_ context.Context, req *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
+func (h *healthServer) Check(ctx context.Context, req *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
 	var ok bool
 	switch req.GetService() {
 	case "":
-		ok = h.p.Ready()
+		ok = h.p.Health(ctx).Ready()
 	case LivenessService:
 		ok = h.p.Live()
+	case StartupService:
+		ok = h.p.Started()
 	default:
 		return nil, statusNotFound(req.GetService())
 	}

@@ -10,7 +10,8 @@
 //	curl localhost:8090/orders/3
 //	curl -X DELETE localhost:8090/orders/3
 //	curl localhost:8090/panic
-//	curl localhost:8091/readyz
+//	curl localhost:8091/readyz     # JSON health report
+//	curl localhost:8091/startupz
 //
 // Stop it with Ctrl+C: the API drains first, then the admin server, then
 // the store closes.
@@ -22,7 +23,6 @@ package main
 import (
 	"context"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -30,6 +30,7 @@ import (
 
 	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/logger"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
 
@@ -41,7 +42,7 @@ func main() {
 
 	orders := &store{}
 	if err := a.Register(orders); err != nil {
-		slog.Error("register", "err", err)
+		logger.Default().Error(context.Background(), "register", "err", err)
 		os.Exit(1)
 	}
 
@@ -65,7 +66,7 @@ func main() {
 
 	// The first transport is the main one: it starts last and stops first.
 	if err := chassis.New(a, main, admin).Serve(); err != nil {
-		slog.Error("service failed", "err", err)
+		logger.Default().Error(context.Background(), "service failed", "err", err)
 		os.Exit(1)
 	}
 }
@@ -86,10 +87,10 @@ func call(method, url, body string) {
 	req, _ := http.NewRequestWithContext(context.Background(), method, url, strings.NewReader(body))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		slog.Error("call", "url", url, "err", err)
+		logger.Default().Error(context.Background(), "call", "url", url, "err", err)
 		return
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
-	slog.Info("demo call", "method", method, "url", url, "status", resp.StatusCode, "body", strings.TrimSpace(string(out)))
+	logger.Default().Info(context.Background(), "demo call", "method", method, "url", url, "status", resp.StatusCode, "body", strings.TrimSpace(string(out)))
 }

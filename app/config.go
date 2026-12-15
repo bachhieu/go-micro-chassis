@@ -14,6 +14,8 @@ import (
 	"log/slog"
 
 	"github.com/bachhieu/go-micro-chassis/config"
+
+	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 )
 
 // ConfigSection is the config section the app reads Config from.
@@ -174,6 +176,9 @@ func resolveConfig(
 	}
 
 	c := opt.Merge(fromCfg).Merge(configFromEnv(getenv))
+	if c.Version == "" {
+		c.Version = buildinfo.Read().ModuleVersion() // go install module@v1.2.3
+	}
 	if c.Hostname == "" {
 		c.Hostname, _ = hostname() // best effort: empty if unknown
 	}

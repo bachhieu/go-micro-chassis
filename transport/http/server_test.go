@@ -14,15 +14,24 @@ import (
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-var discard = slog.New(slog.DiscardHandler)
+var discard = logger.Nop()
 
-type probes struct{ live, ready atomic.Bool }
+type probes struct{ live, started, ready atomic.Bool }
 
-func (p *probes) Live() bool  { return p.live.Load() }
-func (p *probes) Ready() bool { return p.ready.Load() }
+func (p *probes) Live() bool    { return p.live.Load() }
+func (p *probes) Started() bool { return p.started.Load() }
+func (p *probes) Health(context.Context) health.Report {
+	st := health.StatusUnhealthy
+	if p.ready.Load() {
+		st = health.StatusHealthy
+	}
+	return health.Aggregate([]health.Result{{Name: "db", Status: st}})
+}
 
 // start runs s on a free port and returns its base URL; the server is shut
 // down when the test ends.
@@ -158,9 +167,16 @@ func TestHealth(t *testing.T) {
 		}
 	}
 	check("/healthz", http.StatusOK)
+	check("/startupz", http.StatusServiceUnavailable)
 	check("/readyz", http.StatusServiceUnavailable)
+	p.started.Store(true)
 	p.ready.Store(true)
+	check("/startupz", http.StatusOK)
 	check("/readyz", http.StatusOK)
+	if _, header, body := get(t, url+"/readyz", nil); !strings.HasPrefix(header.Get("Content-Type"), "application/json") ||
+		strings.TrimSpace(body) != `{"status":"healthy","checks":[{"name":"db","status":"healthy"}]}` {
+		t.Errorf("/readyz = %q (%s)", body, header.Get("Content-Type"))
+	}
 	p.live.Store(false)
 	check("/healthz", http.StatusServiceUnavailable)
 	check("/other", http.StatusNotFound)
@@ -170,7 +186,7 @@ func TestRecover(t *testing.T) {
 	t.Parallel()
 
 	var logs strings.Builder
-	log := slog.New(slog.NewTextHandler(&logs, nil))
+	log := logger.FromSlog(slog.New(slog.NewTextHandler(&logs, nil)))
 	h := RequestID(AccessLog(log, Recover(log, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom")
 	}))))

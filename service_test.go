@@ -3,13 +3,14 @@ package chassis
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // callLog collects lifecycle calls in order.
@@ -72,7 +73,7 @@ func (m dbModule) Start(context.Context, func()) error { m.log.add("db.start"); 
 func (m dbModule) Stop(context.Context) error          { m.log.add("db.stop"); return nil }
 
 func newApp() *app.App {
-	return app.New(app.WithName("orders"), app.WithLogger(slog.New(slog.DiscardHandler)))
+	return app.New(app.WithName("orders"), app.WithLogger(logger.Nop()))
 }
 
 // serveAsync runs serve in the background and waits until the app runs.
@@ -130,7 +131,7 @@ func TestServeTransportFails(t *testing.T) {
 	tr.serveErr = boom
 
 	err := New(a, tr).serve(context.Background())
-	if !errors.Is(err, boom) || !errors.Is(err, &app.Error{Module: "http", Phase: app.PhaseStart}) {
+	if !errors.Is(err, boom) || !errors.Is(err, &apperr.Error{Module: "http", Phase: apperr.PhaseStart}) {
 		t.Fatalf("serve = %v, want http start error wrapping boom", err)
 	}
 	if got := log.String(); got != "db.init,db.start,http.serve,http.shutdown,db.stop" {
@@ -160,7 +161,7 @@ func TestServeErrors(t *testing.T) {
 				_ = a.Register(namedModule("http"))
 				return a, newFakeTransport(&log)
 			},
-			wantErr: app.ErrDuplicateModule,
+			wantErr: apperr.ErrDuplicateModule,
 		},
 	}
 	for name, tt := range tests {

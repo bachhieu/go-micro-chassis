@@ -7,7 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `app` split into sub-packages (breaking): lifecycle errors, phases,
+  codes and sentinels move to `app/apperr` (`apperr.Error`,
+  `apperr.AggregateError`, `apperr.CodePanic`, `apperr.ErrDuplicateModule`,
+  …); health types to `app/health`; build info to `app/buildinfo`. The
+  banner and the module registry move to `app/internal`.
+- `logger` has one logging API, `logger.Logger` (breaking): the package-level
+  helpers `logger.L`, `logger.With`, `logger.Debug/Info/Warn/Error`, their
+  `…Context` variants and `logger.Log` are removed. Use the injected `Logger`
+  or `logger.Default()`.
+
 ### Added
+
+- `app/health`: `Checker` runs the checks of `HealthChecker` modules in
+  parallel with a timeout (2s) and caches results (3s); `Aggregate` gives
+  healthy / degraded / unhealthy; a `Report` encodes to JSON without error
+  messages; `Prober` is what transport probes ask.
+- Transports take a `health.Prober`: `/startupz` added, `/readyz` answers
+  the JSON report; gRPC adds the `startup` health service.
+- `app/buildinfo`: `buildinfo.Read()` gives commit, commit time, dirty flag and Go version from
+  `debug.ReadBuildInfo`; logged at start and shown in the banner. The
+  module version fills `Config.Version` when unset.
+- `logger.Logger` interface (`Debug/Info/Warn/Error(ctx, ...)`, `With`,
+  `Enabled`); `logger.New` returns it, `logger.NewSlog` the `*slog.Logger`.
+  `FromSlog`, `Default`, `Nop`, `NewStdLog`. The app, health checker and
+  transports log through it: their `WithLogger` options take a
+  `logger.Logger` (breaking).
+- `log.context` (`enable`, `extend`): context attributes always go to the
+  log file; the console gets all of them when `enable` is true (default),
+  else only the keys in `extend`.
+- Logger: `log.sampling` keeps one in N records of listed messages (warn
+  and above always kept); `logger.WithTrace` adds `trace_id` / `span_id`.
+  `app.New` closes the log file it opened when `Run` returns.
 
 - `transport/grpc` (own module, package `grpcserver`): gRPC server as a
   `chassis.Transport`; config section `grpc` (addr, reflection); request

@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // Order is one order of the API.
@@ -57,7 +57,18 @@ func (s *store) Init(ctx context.Context) error {
 			_, _ = s.create(item, 1)
 		}
 	}
-	slog.InfoContext(ctx, "store ready", "orders", len(s.orders), "max_orders", s.cfg.MaxOrders)
+	logger.Default().Info(ctx, "store ready", "orders", len(s.orders), "max_orders", s.cfg.MaxOrders)
+	return nil
+}
+
+// Check is the health check of the store, run for the readiness probe. A
+// real store would ping its database.
+func (s *store) Check(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.orders) >= s.cfg.MaxOrders {
+		return errFull
+	}
 	return nil
 }
 
@@ -69,7 +80,7 @@ func (*store) Start(context.Context, func()) error { return nil }
 func (s *store) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	slog.InfoContext(ctx, "store closed", "orders", len(s.orders))
+	logger.Default().Info(ctx, "store closed", "orders", len(s.orders))
 	return nil
 }
 

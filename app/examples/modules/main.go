@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
@@ -22,19 +23,19 @@ func (d *db) Name() string { return "db" }
 
 func (d *db) Init(ctx context.Context) error {
 	if info, ok := app.ConfigFromContext(ctx); ok {
-		logger.InfoContext(ctx, "db init", "instance", info.InstanceID)
+		logger.Default().Info(ctx, "db init", "instance", info.InstanceID)
 	}
 	if d.failInit {
 		return errors.New("dial tcp 10.0.0.5:5432: connection refused")
 	}
-	logger.InfoContext(ctx, "db connected")
+	logger.Default().Info(ctx, "db connected")
 	return nil
 }
 
 func (d *db) Start(context.Context, func()) error { return nil }
 
 func (d *db) Stop(ctx context.Context) error {
-	logger.InfoContext(ctx, "db closed")
+	logger.Default().Info(ctx, "db closed")
 	return nil
 }
 
@@ -51,7 +52,7 @@ func (w *worker) Start(ctx context.Context, ready func()) error {
 	for {
 		select {
 		case <-t.C:
-			logger.InfoContext(ctx, "worker tick")
+			logger.Default().Info(ctx, "worker tick")
 		case <-w.stop:
 			return nil
 		case <-ctx.Done():
@@ -78,11 +79,11 @@ func main() {
 
 	svc := app.New()
 	if err := svc.Register(&db{}, &worker{}); err != nil {
-		logger.Error("register", "err", err)
+		logger.Default().Error(context.Background(), "register", "err", err)
 		return
 	}
-	logger.Info("metadata", "info", svc.Config())
-	logger.Info("run returned", "err", svc.Run(ctx))
+	logger.Default().Info(context.Background(), "metadata", "info", svc.Config())
+	logger.Default().Info(context.Background(), "run returned", "err", svc.Run(ctx))
 
 	// A required module fails in Init: started modules are rolled back and
 	// Run returns the error with module and phase.
@@ -90,8 +91,8 @@ func main() {
 	_ = failing.Register(&worker{}, &db{failInit: true})
 	err := failing.Run(context.Background())
 
-	var ce *app.Error
+	var ce *apperr.Error
 	if errors.As(err, &ce) {
-		logger.Info("run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)
+		logger.Default().Info(context.Background(), "run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)
 	}
 }

@@ -7,6 +7,12 @@ app:
 log:
   level: info
   format: console # json in production
+  sampling: # keep 1 in 10 access logs; warnings and errors are always kept
+    messages: ["http request"]
+    every: 10
+  context:
+    enable: true # false: console shows only the keys in extend
+    extend: []
 
 store:
   seed: true

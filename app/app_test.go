@@ -1,15 +1,22 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/app/health"
+	"github.com/bachhieu/go-micro-chassis/app/internal/banner"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // recorder collects lifecycle calls in order.
@@ -142,7 +149,7 @@ func (f *fakeModule) Stop(context.Context) error {
 }
 
 func newTestApp(opts ...Option) *App {
-	return New(append([]Option{WithLogger(slog.New(slog.DiscardHandler))}, opts...)...)
+	return New(append([]Option{WithLogger(logger.Nop())}, opts...)...)
 }
 
 // runApp starts Run in a goroutine and returns a channel with its result.
@@ -180,9 +187,9 @@ func result(t *testing.T, ch <-chan error) error {
 }
 
 // aggregate asserts err is an *AggregateError with n errors.
-func aggregate(t *testing.T, err error, n int) *AggregateError {
+func aggregate(t *testing.T, err error, n int) *apperr.AggregateError {
 	t.Helper()
-	var agg *AggregateError
+	var agg *apperr.AggregateError
 	if !errors.As(err, &agg) {
 		t.Fatalf("err = %v (%T), want *AggregateError", err, err)
 	}
@@ -275,8 +282,8 @@ func TestRequiredStartupFailures(t *testing.T) {
 		name      string
 		setup     func(c *fakeModule)
 		timeout   time.Duration
-		wantPhase Phase
-		wantCode  Code
+		wantPhase apperr.Phase
+		wantCode  apperr.Code
 		wantCause error
 		// events after the failing step: what gets stopped
 		wantStops []string
@@ -284,44 +291,44 @@ func TestRequiredStartupFailures(t *testing.T) {
 		{
 			name:      "validate error stops nothing",
 			setup:     func(c *fakeModule) { c.validateErr = boom },
-			wantPhase: PhaseValidate, wantCode: CodeValidateFailed, wantCause: boom,
+			wantPhase: apperr.PhaseValidate, wantCode: apperr.CodeValidateFailed, wantCause: boom,
 		},
 		{
 			name:      "init error stops initialized modules only",
 			setup:     func(c *fakeModule) { c.initErr = boom },
-			wantPhase: PhaseInit, wantCode: CodeInitFailed, wantCause: boom,
+			wantPhase: apperr.PhaseInit, wantCode: apperr.CodeInitFailed, wantCause: boom,
 			wantStops: []string{"stop:b", "stop:a"},
 		},
 		{
 			name:      "init panic",
 			setup:     func(c *fakeModule) { c.initPanic = true },
-			wantPhase: PhaseInit, wantCode: CodePanic, wantCause: ErrPanic,
+			wantPhase: apperr.PhaseInit, wantCode: apperr.CodePanic, wantCause: apperr.ErrPanic,
 			wantStops: []string{"stop:b", "stop:a"},
 		},
 		{
 			name:      "init timeout",
 			setup:     func(c *fakeModule) { c.initHang = true },
 			timeout:   20 * time.Millisecond,
-			wantPhase: PhaseInit, wantCode: CodeTimeout, wantCause: ErrStartupTimeout,
+			wantPhase: apperr.PhaseInit, wantCode: apperr.CodeTimeout, wantCause: apperr.ErrStartupTimeout,
 			wantStops: []string{"stop:b", "stop:a"},
 		},
 		{
 			name:      "start error stops the failed module too",
 			setup:     func(c *fakeModule) { c.start, c.startErr = startFail, boom },
-			wantPhase: PhaseStart, wantCode: CodeStartFailed, wantCause: boom,
+			wantPhase: apperr.PhaseStart, wantCode: apperr.CodeStartFailed, wantCause: boom,
 			wantStops: []string{"stop:c", "stop:b", "stop:a"},
 		},
 		{
 			name:      "start panic",
 			setup:     func(c *fakeModule) { c.start = startPanic },
-			wantPhase: PhaseStart, wantCode: CodePanic, wantCause: ErrPanic,
+			wantPhase: apperr.PhaseStart, wantCode: apperr.CodePanic, wantCause: apperr.ErrPanic,
 			wantStops: []string{"stop:c", "stop:b", "stop:a"},
 		},
 		{
 			name:      "start never ready",
 			setup:     func(c *fakeModule) { c.start = startHang },
 			timeout:   20 * time.Millisecond,
-			wantPhase: PhaseStart, wantCode: CodeTimeout, wantCause: ErrStartupTimeout,
+			wantPhase: apperr.PhaseStart, wantCode: apperr.CodeTimeout, wantCause: apperr.ErrStartupTimeout,
 			wantStops: []string{"stop:c", "stop:b", "stop:a"},
 		},
 	}
@@ -347,7 +354,7 @@ func TestRequiredStartupFailures(t *testing.T) {
 			if !errors.Is(err, tt.wantCause) {
 				t.Errorf("errors.Is(err, %v) = false: %v", tt.wantCause, err)
 			}
-			if tt.wantCode == CodePanic && (len(e.Stack) == 0 || strings.Contains(err.Error(), "goroutine")) {
+			if tt.wantCode == apperr.CodePanic && (len(e.Stack) == 0 || strings.Contains(err.Error(), "goroutine")) {
 				t.Errorf("panic stack not kept apart: stack %d bytes, message %q", len(e.Stack), err.Error())
 			}
 
@@ -360,7 +367,7 @@ func TestRequiredStartupFailures(t *testing.T) {
 			if !slices.Equal(stops, tt.wantStops) {
 				t.Errorf("stops = %v, want %v", stops, tt.wantStops)
 			}
-			if rec.has("start:a") != (tt.wantPhase == PhaseStart) {
+			if rec.has("start:a") != (tt.wantPhase == apperr.PhaseStart) {
 				t.Errorf("start:a called = %v in phase %s", rec.has("start:a"), tt.wantPhase)
 			}
 		})
@@ -385,7 +392,7 @@ func TestRollbackErrorsAreKept(t *testing.T) {
 	if e.Module != "c" || len(e.Rollback) != 1 {
 		t.Fatalf("error = %+v", e)
 	}
-	if !errors.Is(err, initErr) || !errors.Is(err, stopErr) || !errors.Is(err, &Error{Module: "a", Phase: PhaseStop}) {
+	if !errors.Is(err, initErr) || !errors.Is(err, stopErr) || !errors.Is(err, &apperr.Error{Module: "a", Phase: apperr.PhaseStop}) {
 		t.Errorf("cause or rollback error lost: %v", err)
 	}
 }
@@ -458,7 +465,7 @@ func TestRuntimeFailure(t *testing.T) {
 
 			err := result(t, done)
 			e := aggregate(t, err, 1).Errors[0]
-			if e.Module != "b" || e.Code != CodeRuntimeFailed || !errors.Is(err, tt.wantCause) {
+			if e.Module != "b" || e.Code != apperr.CodeRuntimeFailed || !errors.Is(err, tt.wantCause) {
 				t.Errorf("error = %+v", e)
 			}
 			if !rec.has("stop:a") || !rec.has("stop:b") {
@@ -542,14 +549,14 @@ func TestStopFailures(t *testing.T) {
 	agg := aggregate(t, result(t, done), 3)
 	want := []struct {
 		module string
-		code   Code
-	}{{"c", CodeTimeout}, {"b", CodePanic}, {"a", CodeStopFailed}}
+		code   apperr.Code
+	}{{"c", apperr.CodeTimeout}, {"b", apperr.CodePanic}, {"a", apperr.CodeStopFailed}}
 	for i, w := range want {
-		if e := agg.Errors[i]; e.Module != w.module || e.Code != w.code || e.Phase != PhaseStop {
+		if e := agg.Errors[i]; e.Module != w.module || e.Code != w.code || e.Phase != apperr.PhaseStop {
 			t.Errorf("error %d = %+v, want %s %s", i, e, w.module, w.code)
 		}
 	}
-	if !errors.Is(agg, ErrShutdownTimeout) || !errors.Is(agg, stopErr) {
+	if !errors.Is(agg, apperr.ErrShutdownTimeout) || !errors.Is(agg, stopErr) {
 		t.Errorf("causes lost: %v", agg)
 	}
 	if agg.HasModule("opt") {
@@ -619,17 +626,17 @@ func TestRunAndShutdownMisuse(t *testing.T) {
 	app := newTestApp()
 	_ = app.Register(newFake(t, rec, "a"))
 
-	if err := app.Shutdown(context.Background()); !errors.Is(err, ErrNotRunning) {
+	if err := app.Shutdown(context.Background()); !errors.Is(err, apperr.ErrNotRunning) {
 		t.Errorf("Shutdown before Run = %v, want ErrNotRunning", err)
 	}
 
 	done := runApp(context.Background(), app)
 	waitRunning(t, app)
-	if err := app.Run(context.Background()); !errors.Is(err, ErrAlreadyRunning) {
+	if err := app.Run(context.Background()); !errors.Is(err, apperr.ErrAlreadyRunning) {
 		t.Errorf("second Run = %v, want ErrAlreadyRunning", err)
 	}
 	err := app.Register(newFake(t, rec, "late"))
-	if !errors.Is(err, ErrRegistrationClosed) || !errors.Is(err, &Error{Phase: PhaseRegister}) {
+	if !errors.Is(err, apperr.ErrRegistrationClosed) || !errors.Is(err, &apperr.Error{Phase: apperr.PhaseRegister}) {
 		t.Errorf("Register after Run = %v", err)
 	}
 
@@ -645,7 +652,7 @@ func TestRunAndShutdownMisuse(t *testing.T) {
 	if err := result(t, done); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if err := app.Run(context.Background()); !errors.Is(err, ErrAlreadyRunning) {
+	if err := app.Run(context.Background()); !errors.Is(err, apperr.ErrAlreadyRunning) {
 		t.Errorf("Run after stop = %v, want ErrAlreadyRunning", err)
 	}
 	if err := app.Shutdown(context.Background()); err != nil {
@@ -686,10 +693,10 @@ func TestRegisterErrors(t *testing.T) {
 	app := newTestApp()
 	_ = app.Register(newFake(t, rec, "a"))
 	err := app.RegisterOptional(newFake(t, rec, "a"))
-	if !errors.Is(err, ErrDuplicateModule) || !errors.Is(err, &Error{Code: CodeRegisterFailed}) {
+	if !errors.Is(err, apperr.ErrDuplicateModule) || !errors.Is(err, &apperr.Error{Code: apperr.CodeRegisterFailed}) {
 		t.Errorf("duplicate = %v", err)
 	}
-	if err := app.Register(nil); !errors.Is(err, ErrInvalidModule) {
+	if err := app.Register(nil); !errors.Is(err, apperr.ErrInvalidModule) {
 		t.Errorf("nil module = %v", err)
 	}
 }
@@ -714,5 +721,238 @@ func TestOptionsIgnoreInvalidValues(t *testing.T) {
 	a := New(WithStartupTimeout(0), WithShutdownTimeout(-1), WithLogger(nil), WithVersion("1.2.3"))
 	if a.startupTimeout != DefaultStartupTimeout || a.shutdownTimeout != DefaultShutdownTimeout || a.log == nil || a.cfg.Version != "1.2.3" {
 		t.Errorf("app = %+v", a)
+	}
+}
+
+// bannerModule is a module with no background work; failInit makes Init fail.
+type bannerModule struct {
+	name     string
+	failInit bool
+}
+
+func (m bannerModule) Name() string { return m.name }
+
+func (m bannerModule) Init(context.Context) error {
+	if m.failInit {
+		return errors.New("down")
+	}
+	return nil
+}
+
+func (bannerModule) Start(context.Context, func()) error { return nil }
+func (bannerModule) Stop(context.Context) error          { return nil }
+
+func TestBanner(t *testing.T) {
+	t.Parallel()
+
+	on, off := true, false
+	tests := map[string]struct {
+		banner    banner.Config
+		wantPrint bool
+		wantColor bool
+	}{
+		"auto, not a terminal": {banner.Config{}, false, false},
+		"forced on, no color":  {banner.Config{Enabled: &on, Color: &off}, true, false},
+		"forced on, color":     {banner.Config{Enabled: &on, Color: &on}, true, true},
+		"forced off":           {banner.Config{Enabled: &off}, false, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			tt.banner.Out = &out
+			a := newTestApp(WithName("orders"), WithVersion("2.0.0"))
+			a.banner = tt.banner
+			_ = a.Register(bannerModule{name: "db"})
+			_ = a.RegisterOptional(bannerModule{name: "cache", failInit: true})
+
+			ctx, cancel := context.WithCancel(context.Background())
+			done := runApp(ctx, a)
+			waitRunning(t, a)
+			cancel()
+			_ = result(t, done)
+
+			got := out.String()
+			if !tt.wantPrint {
+				if got != "" {
+					t.Errorf("banner printed: %q", got)
+				}
+				return
+			}
+			for _, want := range []string{"orders", "2.0.0", a.Config().InstanceID, "PID", "GOMAXPROCS", "db", "cache", "degraded", "Started in"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("banner missing %q:\n%s", want, got)
+				}
+			}
+			if strings.Contains(got, "\x1b[") != tt.wantColor {
+				t.Errorf("color = %v, want %v:\n%q", !tt.wantColor, tt.wantColor, got)
+			}
+		})
+	}
+}
+
+func TestTotalStartupTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		optional bool
+		hang     func(f *fakeModule)
+	}{
+		"required module hangs in Start": {hang: func(f *fakeModule) { f.start = startHang }},
+		"optional module hangs in Init":  {optional: true, hang: func(f *fakeModule) { f.initHang = true }},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rec := &recorder{}
+			db := newFake(t, rec, "db")
+			slow := newFake(t, rec, "slow")
+			tt.hang(slow)
+
+			// Per-module timeout is long: only the total limit can fire.
+			a := newTestApp(WithStartupTimeout(time.Minute), WithTotalStartupTimeout(50*time.Millisecond))
+			if err := a.Register(db); err != nil {
+				t.Fatal(err)
+			}
+			register := a.Register
+			if tt.optional {
+				register = a.RegisterOptional
+			}
+			if err := register(slow); err != nil {
+				t.Fatal(err)
+			}
+
+			err := a.Run(context.Background())
+			var appErr *apperr.Error
+			if !errors.As(err, &appErr) || appErr.Module != "slow" || appErr.Code != apperr.CodeTimeout || !errors.Is(err, apperr.ErrStartupTimeout) {
+				t.Fatalf("Run = %v, want TIMEOUT of slow", err)
+			}
+			if a.State() != StateFailed {
+				t.Errorf("state = %v, want failed", a.State())
+			}
+			if len(a.Degraded()) != 0 {
+				t.Errorf("degraded = %v, want none: the total limit is fatal", a.Degraded())
+			}
+		})
+	}
+}
+
+func TestReadyLive(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	db := newFake(t, rec, "db")
+	a := newTestApp()
+	if err := a.Register(db); err != nil {
+		t.Fatal(err)
+	}
+	if a.Ready() || !a.Live() {
+		t.Fatalf("created: Ready = %v, Live = %v; want false, true", a.Ready(), a.Live())
+	}
+
+	done := runApp(context.Background(), a)
+	waitFor(t, "running", func() bool { return a.State() == StateRunning })
+	if !a.Ready() || !a.Live() {
+		t.Fatalf("running: Ready = %v, Live = %v; want true, true", a.Ready(), a.Live())
+	}
+
+	// Hold Stop to look at the probes during shutdown.
+	db.stopHang = true
+	go func() { _ = a.Shutdown(context.Background()) }()
+	waitFor(t, "stopping", func() bool { return a.State() == StateStopping })
+	if a.Ready() || !a.Live() {
+		t.Fatalf("stopping: Ready = %v, Live = %v; want false, true", a.Ready(), a.Live())
+	}
+	db.unblock()
+
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if a.Ready() || a.Live() || a.State() != StateStopped {
+		t.Fatalf("stopped: Ready = %v, Live = %v, state = %v", a.Ready(), a.Live(), a.State())
+	}
+}
+
+// checkModule is a module whose health check result can be changed.
+type checkModule struct {
+	*fakeModule
+	err atomic.Pointer[error]
+}
+
+func (m *checkModule) Check(context.Context) error {
+	if p := m.err.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+func TestHealth(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	db := &checkModule{fakeModule: newFake(t, rec, "db")}
+	cache := &checkModule{fakeModule: newFake(t, rec, "cache")}
+	broken := newFake(t, rec, "broken")
+	broken.initErr = errors.New("no connection")
+
+	a := newTestApp(WithHealthCacheTTL(0))
+	if err := a.Register(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RegisterOptional(cache, broken); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Health(context.Background()).Status; got != health.StatusStarting || a.Started() {
+		t.Fatalf("before Run: status %s, started %v", got, a.Started())
+	}
+
+	done := runApp(context.Background(), a)
+	waitFor(t, "running", func() bool { return a.State() == StateRunning })
+	if !a.Started() {
+		t.Error("Started = false while running")
+	}
+
+	// broken failed Init: reported as a failing optional check.
+	r := a.Health(context.Background())
+	if r.Status != health.StatusDegraded || !a.Ready() || len(r.Checks) != 3 {
+		t.Fatalf("degraded app: %+v ready=%v", r, a.Ready())
+	}
+
+	boom := errors.New("db down")
+	db.err.Store(&boom)
+	if r := a.Health(context.Background()); r.Status != health.StatusUnhealthy || a.Ready() {
+		t.Fatalf("required check fails: %+v ready=%v", r, a.Ready())
+	}
+	if !a.Live() {
+		t.Error("Live = false while unhealthy: liveness must not follow checks")
+	}
+	db.err.Store(nil)
+
+	db.stopHang = true
+	go func() { _ = a.Shutdown(context.Background()) }()
+	waitFor(t, "stopping", func() bool { return a.State() == StateStopping })
+	if r := a.Health(context.Background()); r.Status != health.StatusDraining || !a.Started() {
+		t.Errorf("stopping: %+v started=%v", r, a.Started())
+	}
+	db.unblock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if r := a.Health(context.Background()); r.Status != health.StatusUnhealthy {
+		t.Errorf("stopped: %+v", r)
+	}
+}
+
+func TestConfigFileFallsBackToDefaults(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if got := configFile(); got != "" {
+		t.Fatalf("configFile() = %q without config.yaml, want defaults", got)
+	}
+	if err := os.WriteFile("config.yaml", []byte("app:\n  name: demo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := configFile(); got != "config.yaml" {
+		t.Fatalf("configFile() = %q with config.yaml, want it loaded", got)
 	}
 }

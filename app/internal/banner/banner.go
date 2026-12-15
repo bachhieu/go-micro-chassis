@@ -1,10 +1,10 @@
-package app
+// Package banner renders the start-up banner of an App.
+package banner
 
 import (
 	"io"
 	"os"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,28 +30,54 @@ const (
 	styleBoldWhite = "\x1b[1;97m"
 )
 
-// bannerConfig says whether and where the banner is printed.
-type bannerConfig struct {
-	enabled *bool // nil: only when out is a terminal
-	out     io.Writer
-	color   *bool // nil: when out is a terminal and NO_COLOR is unset
+// Config says whether and where the banner is printed.
+type Config struct {
+	Enabled *bool // nil: only when Out is a terminal
+	Out     io.Writer
+	Color   *bool // nil: when Out is a terminal and NO_COLOR is unset
 }
 
-func (b bannerConfig) shouldPrint() bool {
-	if b.enabled != nil {
-		return *b.enabled
+// ShouldPrint reports whether the banner is printed.
+func (c Config) ShouldPrint() bool {
+	if c.Enabled != nil {
+		return *c.Enabled
 	}
-	return isCharDevice(b.out)
+	return isCharDevice(c.Out)
 }
 
-func (b bannerConfig) useColor() bool {
-	if b.color != nil {
-		return *b.color
+// UseColor reports whether the banner uses ANSI colors.
+func (c Config) UseColor() bool {
+	if c.Color != nil {
+		return *c.Color
 	}
 	if _, ok := os.LookupEnv("NO_COLOR"); ok {
 		return false
 	}
-	return isCharDevice(b.out)
+	return isCharDevice(c.Out)
+}
+
+// Module is a registered module as the banner shows it.
+type Module struct {
+	Name     string
+	Optional bool
+	Degraded bool
+}
+
+// Info is what the banner shows. Empty values are left out.
+type Info struct {
+	Name, Version, Environment   string
+	InstanceID, Datacenter, Addr string
+	GoVersion, Commit            string
+	Modules                      []Module
+	StartedIn                    time.Duration
+}
+
+// Print writes the banner to c.Out when c.ShouldPrint.
+func Print(c Config, info Info) {
+	if !c.ShouldPrint() {
+		return
+	}
+	_, _ = io.WriteString(c.Out, Render(info, c.UseColor()))
 }
 
 // isCharDevice reports whether w is a character device such as a terminal.
@@ -110,15 +136,7 @@ type field struct {
 
 func plain(s string) line { return line{{s, styleCyan}} }
 
-// printBanner prints the start-up banner once every module is ready.
-func (a *App) printBanner(runs []*moduleRun, startedIn time.Duration) {
-	if !a.banner.shouldPrint() {
-		return
-	}
-	_, _ = io.WriteString(a.banner.out, a.renderBanner(runs, a.Degraded(), startedIn, a.banner.useColor()))
-}
-
-// renderBanner builds the banner text:
+// Render builds the banner text:
 //
 //	█▀▀ █▀█ ▄▄ █▀▄▀█ █ █▀▀ █▀█ █▀█ ▄▄ █▀▀ █ █ ▄▀█ █▀ █▀ █ █▀
 //	█▄█ █▄█    █ ▀ █ █ █▄▄ █▀▄ █▄█    █▄▄ █▀█ █▀█ ▄█ ▄█ █ ▄█
@@ -126,11 +144,12 @@ func (a *App) printBanner(runs []*moduleRun, startedIn time.Duration) {
 //	╭────────────── orders · 1.0.0 · dev ───────────────╮
 //	│  Instance  05c3eb5de7230f10  Datacenter  local      │
 //	│  PID       39728             GOMAXPROCS  20         │
-//	│  Go        go1.26.4          Started in  1ms        │
+//	│  Go        go1.26.12         Commit      2284c25e1f0a   │
+//	│  Started in  1ms                                    │
 //	│  Modules   db, worker, cache (optional)             │
 //	╰─────────────────────────────────────────────────────╯
 //	 ● Ready · Press Ctrl+C to stop
-func (a *App) renderBanner(runs []*moduleRun, degraded []string, startedIn time.Duration, color bool) string {
+func Render(info Info, color bool) string {
 	var b strings.Builder
 	write := func(l line, width int) { l.render(&b, color, width) }
 
@@ -148,13 +167,14 @@ func (a *App) renderBanner(runs []*moduleRun, degraded []string, startedIn time.
 			fields = append(fields, field{label, plain(value)})
 		}
 	}
-	add("Instance", a.cfg.InstanceID)
-	add("Datacenter", a.cfg.Datacenter)
-	add("Addr", a.cfg.Addr)
+	add("Instance", info.InstanceID)
+	add("Datacenter", info.Datacenter)
+	add("Addr", info.Addr)
 	add("PID", strconv.Itoa(os.Getpid()))
 	add("GOMAXPROCS", strconv.Itoa(runtime.GOMAXPROCS(0)))
-	add("Go", runtime.Version())
-	add("Started in", startedIn.Round(time.Millisecond).String())
+	add("Go", info.GoVersion)
+	add("Commit", info.Commit)
+	add("Started in", info.StartedIn.Round(time.Millisecond).String())
 
 	var left, right []field
 	for i, f := range fields {
@@ -178,7 +198,7 @@ func (a *App) renderBanner(runs []*moduleRun, degraded []string, startedIn time.
 		}
 		return n
 	}
-	modules := field{"Modules", moduleList(runs, degraded)}
+	modules := field{"Modules", moduleList(info.Modules)}
 	lw := max(labelW(left), utf8.RuneCountInString(modules.label))
 	lv, rw, rv := valueW(left), labelW(right), valueW(right)
 
@@ -199,7 +219,7 @@ func (a *App) renderBanner(runs []*moduleRun, degraded []string, startedIn time.
 	// Title on the top border.
 	title := line{{" ", ""}}
 	sep := false
-	for _, s := range []string{a.cfg.Name, a.cfg.Version, a.cfg.Environment} {
+	for _, s := range []string{info.Name, info.Version, info.Environment} {
 		if s == "" {
 			continue
 		}
@@ -245,20 +265,20 @@ func pad(s string, n int) string {
 
 // moduleList lists module names in registration order, marking optional and
 // degraded ones.
-func moduleList(runs []*moduleRun, degraded []string) line {
-	if len(runs) == 0 {
+func moduleList(modules []Module) line {
+	if len(modules) == 0 {
 		return plain("none")
 	}
 	var l line
-	for i, r := range runs {
+	for i, m := range modules {
 		if i > 0 {
 			l = append(l, text{", ", styleGray})
 		}
-		l = append(l, text{r.name, styleCyan})
+		l = append(l, text{m.Name, styleCyan})
 		switch {
-		case slices.Contains(degraded, r.name):
+		case m.Degraded:
 			l = append(l, text{" (degraded)", styleRed})
-		case r.optional:
+		case m.Optional:
 			l = append(l, text{" (optional)", styleYellow})
 		}
 	}

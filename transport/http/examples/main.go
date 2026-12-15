@@ -7,12 +7,12 @@ package main
 import (
 	"context"
 	"io"
-	"log/slog"
 	"net/http"
 	"time"
 
 	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/logger"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
 
@@ -34,17 +34,17 @@ func main() {
 		_ = a.Shutdown(context.Background())
 	})
 
-	slog.Info("serve returned", "err", chassis.New(a, main, admin).Serve())
+	logger.Default().Info(context.Background(), "serve returned", "err", chassis.New(a, main, admin).Serve())
 }
 
 func call(url string) {
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		slog.Error("call", "url", url, "err", err)
+		logger.Default().Error(context.Background(), "call", "url", url, "err", err)
 		return
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	slog.Info("call", "url", url, "status", resp.StatusCode, "body", string(body))
+	logger.Default().Info(context.Background(), "call", "url", url, "status", resp.StatusCode, "body", string(body))
 }

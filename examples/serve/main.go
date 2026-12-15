@@ -17,7 +17,7 @@ func main() {
 
 	a := app.New()
 	if err := a.Register(); err != nil {
-		logger.Error("register", "err", err)
+		logger.Default().Error(context.Background(), "register", "err", err)
 		return
 	}
 
@@ -25,5 +25,5 @@ func main() {
 	time.AfterFunc(3000*time.Millisecond, func() { _ = a.Shutdown(context.Background()) })
 
 	svc := chassis.New(a, &chassis.MockTransport{Label: "http"})
-	logger.Info("serve returned", "err", svc.Serve())
+	logger.Default().Info(context.Background(), "serve returned", "err", svc.Serve())
 }

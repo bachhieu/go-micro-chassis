@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+
+	"github.com/bachhieu/go-micro-chassis/app/apperr"
 )
 
 func TestRecover(t *testing.T) {
@@ -18,11 +20,11 @@ func TestRecover(t *testing.T) {
 	t.Run("panic with value", func(t *testing.T) {
 		t.Parallel()
 		err := run(func() error { panic("nil map write") })
-		var ce *Error
-		if !errors.As(err, &ce) || ce.Code != CodePanic || len(ce.Stack) == 0 {
+		var ce *apperr.Error
+		if !errors.As(err, &ce) || ce.Code != apperr.CodePanic || len(ce.Stack) == 0 {
 			t.Fatalf("err = %#v", err)
 		}
-		if !errors.Is(err, ErrPanic) || !strings.Contains(err.Error(), "nil map write") {
+		if !errors.Is(err, apperr.ErrPanic) || !strings.Contains(err.Error(), "nil map write") {
 			t.Errorf("err = %v", err)
 		}
 		if strings.Contains(err.Error(), "goroutine") {
@@ -33,7 +35,7 @@ func TestRecover(t *testing.T) {
 	t.Run("panic with error", func(t *testing.T) {
 		t.Parallel()
 		err := run(func() error { panic(fs.ErrClosed) })
-		if !errors.Is(err, fs.ErrClosed) || !errors.Is(err, &Error{Code: CodePanic}) {
+		if !errors.Is(err, fs.ErrClosed) || !errors.Is(err, &apperr.Error{Code: apperr.CodePanic}) {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -61,7 +63,7 @@ func TestRecover(t *testing.T) {
 func TestSafe(t *testing.T) {
 	t.Parallel()
 
-	if err := Safe(func() error { panic("boom") })(); !errors.Is(err, ErrPanic) {
+	if err := Safe(func() error { panic("boom") })(); !errors.Is(err, apperr.ErrPanic) {
 		t.Errorf("Safe panic = %v", err)
 	}
 	want := errors.New("x")

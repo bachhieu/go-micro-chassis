@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"google.golang.org/grpc"
@@ -15,6 +14,7 @@ import (
 
 	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/logger"
 	grpcserver "github.com/bachhieu/go-micro-chassis/transport/grpc"
 )
 
@@ -30,18 +30,18 @@ func main() {
 		_ = a.Shutdown(context.Background())
 	})
 
-	slog.Info("serve returned", "err", chassis.New(a, srv).Serve())
+	logger.Default().Info(context.Background(), "serve returned", "err", chassis.New(a, srv).Serve())
 }
 
 func check(addr string) {
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		slog.Error("dial", "err", err)
+		logger.Default().Error(context.Background(), "dial", "err", err)
 		return
 	}
 	defer conn.Close()
 	for _, service := range []string{"", grpcserver.LivenessService} {
 		resp, err := healthpb.NewHealthClient(conn).Check(context.Background(), &healthpb.HealthCheckRequest{Service: service})
-		slog.Info("health check", "service", service, "status", resp.GetStatus().String(), "err", err)
+		logger.Default().Info(context.Background(), "health check", "service", service, "status", resp.GetStatus().String(), "err", err)
 	}
 }

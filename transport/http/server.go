@@ -7,21 +7,24 @@
 // ("http" by default) in Init, binds in Serve and calls ready once it
 // listens, and drains in-flight requests in Shutdown. Every request goes
 // through the request ID, access log and recovery middleware. With
-// WithHealth it answers /healthz (liveness) and /readyz (readiness).
+// WithHealth it answers the probes: /healthz (liveness), /startupz
+// (startup) and /readyz (readiness, with the health report as JSON).
 package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // DefaultAddr is the listen address when neither the config section, an
@@ -55,20 +58,14 @@ func DefaultConfig() Config {
 	}
 }
 
-// Prober reports liveness and readiness; *app.App is one.
-type Prober interface {
-	Live() bool
-	Ready() bool
-}
-
 // Server is an HTTP server that implements chassis.Transport.
 type Server struct {
 	name    string
 	handler http.Handler
 	cfg     Config
 	addrSet bool // WithAddr was given: it wins over the config
-	health  Prober
-	log     *slog.Logger
+	health  health.Prober
+	log     logger.Logger
 
 	mu  sync.Mutex
 	srv *http.Server
@@ -96,15 +93,16 @@ func WithAddr(addr string) Option {
 	}
 }
 
-// WithHealth serves GET /healthz from p.Live and GET /readyz from p.Ready:
-// 200 "ok" or 503. Pass the app.
-func WithHealth(p Prober) Option {
+// WithHealth serves the probes from p (pass the app): GET /healthz from
+// p.Live and GET /startupz from p.Started answer 200 "ok" or 503; GET
+// /readyz answers p.Health as JSON, 200 when healthy or degraded, else 503.
+func WithHealth(p health.Prober) Option {
 	return func(s *Server) { s.health = p }
 }
 
 // WithLogger sets the logger for server events and access logs. The default
-// is slog.Default() at the time New is called.
-func WithLogger(l *slog.Logger) Option {
+// is logger.Default(); wrap a *slog.Logger with logger.FromSlog.
+func WithLogger(l logger.Logger) Option {
 	return func(s *Server) {
 		if l != nil {
 			s.log = l
@@ -117,7 +115,7 @@ func New(handler http.Handler, opts ...Option) *Server {
 	if handler == nil {
 		handler = http.NotFoundHandler()
 	}
-	s := &Server{name: "http", handler: handler, cfg: DefaultConfig(), log: slog.Default()}
+	s := &Server{name: "http", handler: handler, cfg: DefaultConfig(), log: logger.Default()}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -168,7 +166,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
-		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
+		ErrorLog:          logger.NewStdLog(s.log),
 	}
 	s.srv = srv
 	s.mu.Unlock()
@@ -186,7 +184,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stop()
 
-	s.log.InfoContext(ctx, "http server listening", "server", s.name, "addr", ln.Addr().String())
+	s.log.Info(ctx, "http server listening", "server", s.name, "addr", ln.Addr().String())
 	ready()
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("httpserver %s: %w", s.name, err)
@@ -203,7 +201,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if srv == nil {
 		return nil
 	}
-	s.log.InfoContext(ctx, "http server draining", "server", s.name)
+	s.log.Info(ctx, "http server draining", "server", s.name)
 	if err := srv.Shutdown(ctx); err != nil {
 		_ = srv.Close()
 		return fmt.Errorf("httpserver %s: %w", s.name, err)
@@ -231,9 +229,23 @@ func (s *Server) routes() http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", probe(s.health.Live))
-	mux.Handle("GET /readyz", probe(s.health.Ready))
+	mux.Handle("GET /startupz", probe(s.health.Started))
+	mux.Handle("GET /readyz", readiness(s.health))
 	mux.Handle("/", h)
 	return mux
+}
+
+// readiness answers the health report as JSON.
+func readiness(p health.Prober) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		report := p.Health(r.Context())
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if !report.Ready() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		_ = json.NewEncoder(w).Encode(report)
+	})
 }
 
 func probe(ok func() bool) http.Handler {

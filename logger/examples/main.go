@@ -18,17 +18,20 @@ func main() {
 	)
 	defer logger.MustInit()()
 
-	logger.Debug("service starting", "version", "dev")
+	log := logger.Default()
+	ctx := context.Background()
+
+	log.Debug(ctx, "service starting", "version", "dev")
 
 	// Sensitive keys are redacted.
-	logger.Info("user login", "user", "an", "password", "p@ss", "session_id", "s-123")
+	log.Info(ctx, "user login", "user", "an", "password", "p@ss", "session_id", "s-123")
 
 	// Attributes stored in the context appear on every record logged with it.
-	ctx := logger.WithAttrs(context.Background(), "request_id", "req-42")
-	logger.InfoContext(ctx, "order created", "order_id", 1001)
+	ctx = logger.WithAttrs(ctx, "request_id", "req-42")
+	log.Info(ctx, "order created", "order_id", 1001)
 
 	// A logger with fixed attributes, e.g. per module.
-	log := logger.With("module", "payment")
-	log.WarnContext(ctx, "payment slow", "elapsed_ms", 950)
-	logger.ErrorContext(ctx, "payment failed", "order_id", 1001)
+	payment := log.With("module", "payment")
+	payment.Warn(ctx, "payment slow", "elapsed_ms", 950)
+	payment.Error(ctx, "payment failed", "order_id", 1001)
 }

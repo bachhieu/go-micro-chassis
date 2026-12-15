@@ -2,6 +2,9 @@ log:
   level: debug # stdout
   format: console # stdout: json | text | console
   redact_keys: [session_id]
+  context: # context attributes (request_id, trace_id, ...) on stdout; the file always has them
+    enable: false
+    extend: [request_id] # shown even when enable is false
   file:
     enabled: true
     path: logs/app.log

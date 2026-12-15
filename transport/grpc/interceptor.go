@@ -13,6 +13,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // RequestIDKey is the metadata key that carries the request ID.
@@ -64,7 +66,7 @@ func (s *ctxStream) Context() context.Context { return s.ctx }
 // access-logged.
 const healthPrefix = "/grpc.health.v1.Health/"
 
-func logCall(ctx context.Context, log *slog.Logger, method string, begin time.Time, err error) {
+func logCall(ctx context.Context, log logger.Logger, method string, begin time.Time, err error) {
 	if strings.HasPrefix(method, healthPrefix) {
 		return
 	}
@@ -74,7 +76,7 @@ func logCall(ctx context.Context, log *slog.Logger, method string, begin time.Ti
 	case codes.Internal, codes.Unknown, codes.DataLoss, codes.Unavailable:
 		level = slog.LevelError
 	}
-	log.LogAttrs(ctx, level, "grpc call",
+	logAt(ctx, log, level, "grpc call",
 		slog.String("method", method),
 		slog.String("code", code.String()),
 		slog.Duration("duration", time.Since(begin)),
@@ -82,7 +84,7 @@ func logCall(ctx context.Context, log *slog.Logger, method string, begin time.Ti
 	)
 }
 
-func unaryAccessLog(log *slog.Logger) grpc.UnaryServerInterceptor {
+func unaryAccessLog(log logger.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		begin := time.Now()
 		resp, err := next(ctx, req)
@@ -91,7 +93,7 @@ func unaryAccessLog(log *slog.Logger) grpc.UnaryServerInterceptor {
 	}
 }
 
-func streamAccessLog(log *slog.Logger) grpc.StreamServerInterceptor {
+func streamAccessLog(log logger.Logger) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) error {
 		begin := time.Now()
 		err := next(srv, ss)
@@ -102,8 +104,8 @@ func streamAccessLog(log *slog.Logger) grpc.StreamServerInterceptor {
 
 // recovered turns a panic into an Internal error and logs it with its
 // stack. The stack is never sent to the client.
-func recovered(ctx context.Context, log *slog.Logger, method string, rec any) error {
-	log.ErrorContext(ctx, "grpc handler panic",
+func recovered(ctx context.Context, log logger.Logger, method string, rec any) error {
+	log.Error(ctx, "grpc handler panic",
 		"method", method,
 		"panic", rec,
 		"stack", string(debug.Stack()),
@@ -112,7 +114,7 @@ func recovered(ctx context.Context, log *slog.Logger, method string, rec any) er
 	return status.Error(codes.Internal, "internal error") //nolint:wrapcheck // gRPC status errors are sent as is
 }
 
-func unaryRecover(log *slog.Logger) grpc.UnaryServerInterceptor {
+func unaryRecover(log logger.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (resp any, err error) {
 		defer func() {
 			if rec := recover(); rec != nil {
@@ -123,7 +125,7 @@ func unaryRecover(log *slog.Logger) grpc.UnaryServerInterceptor {
 	}
 }
 
-func streamRecover(log *slog.Logger) grpc.StreamServerInterceptor {
+func streamRecover(log logger.Logger) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) (err error) {
 		defer func() {
 			if rec := recover(); rec != nil {
@@ -136,4 +138,13 @@ func streamRecover(log *slog.Logger) grpc.StreamServerInterceptor {
 
 func statusNotFound(service string) error {
 	return status.Errorf(codes.NotFound, "unknown service %q", service)
+}
+
+// logAt logs at info, or error when level is error or above.
+func logAt(ctx context.Context, log logger.Logger, level slog.Level, msg string, attrs ...any) {
+	if level >= slog.LevelError {
+		log.Error(ctx, msg, attrs...)
+		return
+	}
+	log.Info(ctx, msg, attrs...)
 }

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"runtime/debug"
 	"time"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // RequestIDHeader is the header that carries the request ID.
@@ -42,7 +44,7 @@ func newRequestID() string {
 
 // AccessLog logs one line per request: method, path, status, bytes,
 // duration and request ID. It does not log headers, query or body.
-func AccessLog(log *slog.Logger, next http.Handler) http.Handler {
+func AccessLog(log logger.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		rw := &statusWriter{ResponseWriter: w}
@@ -56,7 +58,7 @@ func AccessLog(log *slog.Logger, next http.Handler) http.Handler {
 			if status >= http.StatusInternalServerError {
 				level = slog.LevelError
 			}
-			log.LogAttrs(ctx, level, "http request",
+			logAt(ctx, log, level, "http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", status),
@@ -72,7 +74,7 @@ func AccessLog(log *slog.Logger, next http.Handler) http.Handler {
 // Recover turns a panic in next into a 500 response and logs it with its
 // stack. The stack is never sent to the client. http.ErrAbortHandler is
 // re-panicked, as net/http expects.
-func Recover(log *slog.Logger, next http.Handler) http.Handler {
+func Recover(log logger.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		defer func() {
@@ -83,7 +85,7 @@ func Recover(log *slog.Logger, next http.Handler) http.Handler {
 			if rec == http.ErrAbortHandler { //nolint:errorlint // sentinel compared as net/http does
 				panic(rec)
 			}
-			log.ErrorContext(ctx, "http handler panic",
+			log.Error(ctx, "http handler panic",
 				"panic", rec,
 				"stack", string(debug.Stack()),
 				"request_id", RequestIDFrom(ctx),
@@ -121,3 +123,12 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// logAt logs at info, or error when level is error or above.
+func logAt(ctx context.Context, log logger.Logger, level slog.Level, msg string, attrs ...any) {
+	if level >= slog.LevelError {
+		log.Error(ctx, msg, attrs...)
+		return
+	}
+	log.Info(ctx, msg, attrs...)
+}

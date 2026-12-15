@@ -10,15 +10,15 @@
 // ("http" by default) in Init and builds the fiber.App there, binds in
 // Serve and calls ready once it listens, and drains in-flight requests in
 // Shutdown. Every request goes through the request ID, access log and
-// recovery middleware. With WithHealth it answers /healthz (liveness) and
-// /readyz (readiness).
+// recovery middleware. With WithHealth it answers the probes: /healthz
+// (liveness), /startupz (startup) and /readyz (readiness, with the health
+// report as JSON).
 package fiberserver
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"sync"
 	"time"
@@ -26,7 +26,9 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // DefaultAddr is the listen address when neither the config section, an
@@ -60,20 +62,14 @@ func DefaultConfig() Config {
 	}
 }
 
-// Prober reports liveness and readiness; *app.App is one.
-type Prober interface {
-	Live() bool
-	Ready() bool
-}
-
 // Server is a Fiber server that implements chassis.Transport.
 type Server struct {
 	name    string
 	routes  func(*fiber.App)
 	cfg     Config
 	addrSet bool
-	health  Prober
-	log     *slog.Logger
+	health  health.Prober
+	log     logger.Logger
 	fcfg    func(*fiber.Config)
 
 	mu  sync.Mutex
@@ -103,15 +99,16 @@ func WithAddr(addr string) Option {
 	}
 }
 
-// WithHealth serves GET /healthz from p.Live and GET /readyz from p.Ready:
-// 200 "ok" or 503. Pass the app.
-func WithHealth(p Prober) Option {
+// WithHealth serves the probes from p (pass the app): GET /healthz from
+// p.Live and GET /startupz from p.Started answer 200 "ok" or 503; GET
+// /readyz answers p.Health as JSON, 200 when healthy or degraded, else 503.
+func WithHealth(p health.Prober) Option {
 	return func(s *Server) { s.health = p }
 }
 
 // WithLogger sets the logger for server events and access logs. The default
-// is slog.Default() at the time New is called.
-func WithLogger(l *slog.Logger) Option {
+// is logger.Default(); wrap a *slog.Logger with logger.FromSlog.
+func WithLogger(l logger.Logger) Option {
 	return func(s *Server) {
 		if l != nil {
 			s.log = l
@@ -130,7 +127,7 @@ func WithFiberConfig(fn func(*fiber.Config)) Option {
 // once the fiber.App exists, after the middleware. It does not listen
 // until Serve.
 func New(routes func(*fiber.App), opts ...Option) *Server {
-	s := &Server{name: "http", routes: routes, cfg: DefaultConfig(), log: slog.Default()}
+	s := &Server{name: "http", routes: routes, cfg: DefaultConfig(), log: logger.Default()}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -172,7 +169,8 @@ func (s *Server) Init(ctx context.Context) error {
 	// Probes come before the middleware, so they are not access-logged.
 	if s.health != nil {
 		fa.Get("/healthz", probe(s.health.Live))
-		fa.Get("/readyz", probe(s.health.Ready))
+		fa.Get("/startupz", probe(s.health.Started))
+		fa.Get("/readyz", readiness(s.health)) //nolint:contextcheck // the handler uses the request context
 	}
 	fa.Use(RequestID, AccessLog(s.log), Recover(s.log)) //nolint:contextcheck // middleware uses the request context
 	if s.routes != nil {
@@ -206,7 +204,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	s.run = true
 	s.mu.Unlock()
 
-	s.log.InfoContext(ctx, "fiber server listening", "server", s.name, "addr", ln.Addr().String())
+	s.log.Info(ctx, "fiber server listening", "server", s.name, "addr", ln.Addr().String())
 	ready()
 	// ctx is cancelled only to abort hard (shutdown deadline passed):
 	// GracefulContext then shuts the server down without waiting.
@@ -225,7 +223,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if fa == nil || !run {
 		return nil
 	}
-	s.log.InfoContext(ctx, "fiber server draining", "server", s.name)
+	s.log.Info(ctx, "fiber server draining", "server", s.name)
 	if err := fa.ShutdownWithContext(ctx); err != nil && !errors.Is(err, fiber.ErrNotRunning) {
 		return fmt.Errorf("fiberserver %s: %w", s.name, err)
 	}
@@ -248,6 +246,19 @@ func (s *Server) App() *fiber.App {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.app
+}
+
+// readiness answers the health report as JSON.
+func readiness(p health.Prober) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		report := p.Health(c.Context())
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		status := fiber.StatusOK
+		if !report.Ready() {
+			status = fiber.StatusServiceUnavailable
+		}
+		return c.Status(status).JSON(report)
+	}
 }
 
 func probe(ok func() bool) fiber.Handler {

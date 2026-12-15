@@ -18,7 +18,7 @@ func newConsole(t *testing.T, color bool) (*slog.Logger, *bytes.Buffer) {
 	cfg.Level = "debug"
 	cfg.Format = "console"
 	var buf bytes.Buffer
-	l, closeFn, err := logger.New(cfg, logger.WithStdout(&buf), logger.WithColor(color))
+	l, closeFn, err := logger.NewSlog(cfg, logger.WithStdout(&buf), logger.WithColor(color))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestConsoleAutoColorOffForNonTerminal(t *testing.T) {
 	cfg := logger.DefaultConfig()
 	cfg.Format = "console"
 	var buf bytes.Buffer
-	l, _, err := logger.New(cfg, logger.WithStdout(&buf)) // not a terminal
+	l, _, err := logger.NewSlog(cfg, logger.WithStdout(&buf)) // not a terminal
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestConsoleFileHasNoColors(t *testing.T) {
 	cfg.File.Path = path
 
 	var stdout bytes.Buffer
-	l, closeFn, err := logger.New(cfg, logger.WithStdout(&stdout), logger.WithColor(true))
+	l, closeFn, err := logger.NewSlog(cfg, logger.WithStdout(&stdout), logger.WithColor(true))
 	if err != nil {
 		t.Fatal(err)
 	}
