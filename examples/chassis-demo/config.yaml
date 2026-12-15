@@ -17,6 +17,10 @@ app:
   datacenter: local
   # version comes from the binary (-ldflags "-X main.version=...").
   # pod_name, pod_ip, node: from POD_NAME, POD_IP, NODE_NAME (Downward API).
+  optional_retry:         # an optional module (redis) whose Init failed is retried
+    enabled: true
+    initial: 1s           # first wait, doubled after each failure
+    max: 30s
 
 # --- Logger: stdout, plus an optional rotated file. -------------------------
 log:

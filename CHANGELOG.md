@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional modules whose Init failed are retried while the app runs
+  (backoff 1s doubling to 30s): once Init succeeds the module is started,
+  leaves `Degraded` and gets its health check. `WithOptionalRetry`,
+  `WithoutOptionalRetry` and the `app.optional_retry` config section
+  (`enabled`, `initial`, `max`, winning over the options). Init of an
+  optional module must be safe to call again after it failed.
 - `examples/chassis-demo` (own Go module): a service using every part of
   the chassis (observability, sqldb, redb, worker, scheduler, admin, http)
   from one commented `config.yaml`, with a `migrate` command and a

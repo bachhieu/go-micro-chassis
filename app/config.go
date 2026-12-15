@@ -50,6 +50,10 @@ type Config struct {
 	// InstanceID identifies this process among the instances of the
 	// service. It is never empty once resolved by the app.
 	InstanceID string `koanf:"instance_id"`
+
+	// OptionalRetry tunes the Init retries of optional modules. It is not
+	// part of the instance identity: Attrs and LogValue leave it out.
+	OptionalRetry RetryConfig `koanf:"optional_retry"`
 }
 
 // Merge returns i with every empty field filled from other. Fields set in i
@@ -70,6 +74,7 @@ func (i Config) Merge(other Config) Config {
 	fill(&i.PodIP, other.PodIP)
 	fill(&i.Addr, other.Addr)
 	fill(&i.InstanceID, other.InstanceID)
+	i.OptionalRetry = other.OptionalRetry.merge(i.OptionalRetry)
 	return i
 }
 

@@ -114,7 +114,8 @@ var _ Application = (*App)(nil)
 // order, and stopped in reverse order. If a required module fails during
 // startup, every module whose Init succeeded is stopped (in reverse order),
 // whether it was started or not. Optional module failures only degrade the
-// app.
+// app; an optional module whose Init failed is retried in the background
+// (see RetryConfig) and joins the app once it starts.
 //
 // An App runs once. Create it with New.
 type App struct {
@@ -125,12 +126,14 @@ type App struct {
 	startupTimeout  time.Duration
 	totalStartup    time.Duration // 0: no limit on the whole startup
 	shutdownTimeout time.Duration
+	retry           RetryConfig // Init retries of optional modules
 
 	reg registry.Registry[Module]
 
 	mu            sync.Mutex
 	state         State
 	cancelStartup context.CancelFunc
+	cancelRetry   context.CancelFunc // stops the Init retries, set once running
 	degraded      []string
 	started       bool            // every module became ready once
 	checker       *health.Checker // health checks, set once running
@@ -208,6 +211,7 @@ func New(opts ...Option) *App {
 		log:             logger.Default(),
 		banner:          banner.Config{Out: os.Stdout},
 		startupTimeout:  DefaultStartupTimeout,
+		retry:           RetryConfig{Initial: DefaultRetryInitial, Max: DefaultRetryMax},
 		healthTimeout:   DefaultHealthTimeout,
 		healthTTL:       DefaultHealthCacheTTL,
 		shutdownTimeout: DefaultShutdownTimeout,
@@ -219,6 +223,7 @@ func New(opts ...Option) *App {
 		opt(a)
 	}
 	a.cfg, a.cfgErr = resolveConfig(a.cfg, loadConfigSection, os.Getenv, os.Hostname)
+	a.retry = a.retry.merge(a.cfg.OptionalRetry) // config wins over the options
 	a.log = a.log.With(a.cfg.Attrs()...)
 	return a
 }
@@ -236,7 +241,10 @@ func (a *App) Register(modules ...Module) error {
 }
 
 // RegisterOptional adds optional modules, in order. An optional module that
-// fails is logged and reported by Degraded; the app keeps running.
+// fails is logged and reported by Degraded; the app keeps running. If its
+// Init failed, Init is retried while the app runs (unless
+// WithoutOptionalRetry): Init must then release what a failed call acquired,
+// so that it can be called again.
 func (a *App) RegisterOptional(modules ...Module) error {
 	return a.register(registry.Optional, modules)
 }
@@ -325,10 +333,13 @@ func (a *App) requestShutdown() {
 	a.shutdownOnce.Do(func() {
 		close(a.shutdownCh)
 		a.mu.Lock()
-		cancel := a.cancelStartup
+		cancel, cancelRetry := a.cancelStartup, a.cancelRetry
 		a.mu.Unlock()
 		if cancel != nil {
 			cancel()
+		}
+		if cancelRetry != nil {
+			cancelRetry()
 		}
 	})
 }
@@ -402,13 +413,24 @@ func (a *App) Run(ctx context.Context) (err error) {
 			defer unregister()
 		}
 		checker := a.buildChecker(runs)
+		// Cancelled by Shutdown too: it aborts the Init retries and the start
+		// of a module they recovered.
+		runCtx, cancelRun := context.WithCancel(ctx)
+		defer cancelRun()
+		rt := newRetrier(runCtx, a, runs, a.retry)
 		a.mu.Lock()
-		a.checker, a.started, a.state = checker, true, StateRunning
+		a.checker, a.started, a.state, a.cancelRetry = checker, true, StateRunning, cancelRun
 		a.mu.Unlock()
 		close(a.running)
 		a.log.Info(ctx, "app running", "started_in", time.Since(begin).Round(time.Millisecond))
 		a.printBanner(runs, time.Since(begin))
-		if runtimeErr := a.wait(ctx, exits); runtimeErr != nil {
+		rt.start()
+		runtimeErr := a.wait(runCtx, exits, rt)
+		// Initialized by a retry but not started: Stop is still called.
+		for _, r := range rt.stop() {
+			r.initialized, r.skipped = true, false
+		}
+		if runtimeErr != nil {
 			errs = append(errs, runtimeErr)
 		}
 	}
@@ -454,6 +476,7 @@ type moduleRun struct {
 
 	skipped     bool // failed Validate or Init: never started or stopped
 	initialized bool // Init succeeded: Stop must be called
+	retryInit   bool // optional, Init failed: retried while the app runs
 
 	started   bool
 	startDone chan struct{}
@@ -518,6 +541,7 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 		if failure := a.handleStartupError(ctx, r, err); failure != nil || interrupted(err) {
 			return failure
 		}
+		r.retryInit = r.skipped && a.retry.enabled()
 	}
 
 	// Two servers on one port: fail before anything binds. An optional
@@ -641,14 +665,17 @@ func aborted(ctx context.Context, r *moduleRun, phase apperr.Phase, code apperr.
 }
 
 // wait blocks while the app runs. It returns the runtime failure of a
-// required module, or nil when shutdown was requested.
-func (a *App) wait(ctx context.Context, exits <-chan *moduleRun) *apperr.Error {
+// required module, or nil when shutdown was requested. It starts the
+// optional modules whose Init retry succeeded.
+func (a *App) wait(ctx context.Context, exits chan *moduleRun, rt *retrier) *apperr.Error {
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-a.shutdownCh:
 			return nil
+		case r := <-rt.recovered:
+			a.recoverModule(ctx, r, exits)
 		case r := <-exits:
 			if r.handled {
 				continue
