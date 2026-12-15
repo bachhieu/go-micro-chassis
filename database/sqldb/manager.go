@@ -21,9 +21,12 @@
 // it. Each client names its driver: postgres (pgx) or mysql
 // (go-sql-driver/mysql); one service can mix both. Init opens and pings
 // every client and fails if one is unreachable; Stop closes them. The
-// manager is an app.HealthChecker that pings every client. It does not run
-// migrations: run them as a separate step of the deploy (a migrate
-// subcommand, a Kubernetes Job), never in Init.
+// manager is an app.HealthChecker that pings every client.
+//
+// Init never runs migrations. Manager.Migrator applies them as a separate
+// step of the deploy (a migrate subcommand, a Kubernetes Job), and
+// WithMinSchemaVersion makes Init fail when the schema is older than the
+// code needs; see migrate.go for the file format.
 package sqldb
 
 import (
@@ -69,9 +72,14 @@ type Manager struct {
 	cfgSet  bool
 	log     logger.Logger
 	driver  string // replaces every client's database/sql driver; tests use a fake one
+	// minVersions is the minimum schema version per client name.
+	minVersions map[string]int64
+	// table replaces MigrationsTable; tests use their own.
+	table string
 
 	mu      sync.RWMutex
 	clients map[string]*sql.DB // guarded by mu; nil before Init and after Stop
+	drivers map[string]string  // guarded by mu: ClientConfig.Driver per client
 	ready   bool               // guarded by mu
 }
 
@@ -108,6 +116,20 @@ func WithLogger(l logger.Logger) Option {
 	}
 }
 
+// WithMinSchemaVersion makes Init fail with ErrSchemaTooOld unless the
+// client of that name has applied the migration version or a later one:
+// set it to the latest migration the code needs, so a service deployed
+// before its migration ran stops at startup instead of failing queries.
+// A migrate subcommand builds its manager without it.
+func WithMinSchemaVersion(name string, version int64) Option {
+	return func(m *Manager) {
+		if m.minVersions == nil {
+			m.minVersions = map[string]int64{}
+		}
+		m.minVersions[name] = version
+	}
+}
+
 // NewManager returns a manager that is not the package default: use it
 // where GetClient is not needed, or in tests that run in parallel.
 func NewManager(opts ...Option) *Manager {
@@ -122,7 +144,8 @@ func NewManager(opts ...Option) *Manager {
 func (m *Manager) Name() string { return m.section }
 
 // Init reads the config section, unless WithConfig was given, then opens
-// and pings every client. If one fails, it closes those already opened.
+// and pings every client and checks the WithMinSchemaVersion versions. If
+// one fails, it closes the clients already opened.
 func (m *Manager) Init(ctx context.Context) error {
 	cfg := m.cfg
 	if !m.cfgSet {
@@ -144,12 +167,50 @@ func (m *Manager) Init(ctx context.Context) error {
 		}
 		clients[name] = db
 	}
+	if err := m.checkSchemaVersions(ctx, cfg, clients); err != nil {
+		return errors.Join(fmt.Errorf("sqldb %s: %w", m.section, err), closeAll(clients))
+	}
 
+	drivers := make(map[string]string, len(names))
+	for _, name := range names {
+		drivers[name] = cfg.Clients[name].Driver
+	}
 	m.mu.Lock()
-	m.clients, m.ready = clients, true
+	m.clients, m.drivers, m.ready = clients, drivers, true
 	m.mu.Unlock()
 	m.log.Info(ctx, "sql clients ready", "module", m.section, "clients", names)
 	return nil
+}
+
+func (m *Manager) checkSchemaVersions(ctx context.Context, cfg Config, clients map[string]*sql.DB) error {
+	for _, name := range sortedNames(m.minVersions) {
+		db, ok := clients[name]
+		if !ok {
+			return fmt.Errorf("min schema version: %w: %q", ErrClientNotFound, name)
+		}
+		g := &Migrator{db: db, dialect: dialects[cfg.Clients[name].Driver], table: m.migrationsTable()}
+		version, err := g.Version(ctx)
+		if err != nil {
+			return fmt.Errorf("client %q: %w", name, err)
+		}
+		if want := m.minVersions[name]; version < want {
+			return fmt.Errorf("client %q: %w: %d, need %d or later: run the migrations", name, ErrSchemaTooOld, version, want)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) clientDriver(name string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.drivers[name]
+}
+
+func (m *Manager) migrationsTable() string {
+	if m.table != "" {
+		return m.table
+	}
+	return MigrationsTable
 }
 
 func (m *Manager) open(ctx context.Context, c ClientConfig) (*sql.DB, error) {
@@ -183,7 +244,7 @@ func (m *Manager) Start(context.Context, func()) error { return nil }
 func (m *Manager) Stop(context.Context) error {
 	m.mu.Lock()
 	clients := m.clients
-	m.clients, m.ready = nil, false
+	m.clients, m.drivers, m.ready = nil, nil, false
 	m.mu.Unlock()
 	if err := closeAll(clients); err != nil {
 		return fmt.Errorf("sqldb %s: %w", m.section, err)

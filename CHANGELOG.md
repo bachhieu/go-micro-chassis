@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pings them for health, replacing pooled connections the server has
   dropped (restart, failover) instead of reporting them unhealthy.
   `NewManager` and `ReplaceDefault` for tests.
+- `sqldb` migrations: `Manager.Migrator(name, fsys)` applies
+  `<version>_<name>.up.sql` files (usually an `embed.FS`) in order with
+  `Up`, under a database lock (`pg_advisory_lock`, `GET_LOCK`) so concurrent
+  jobs apply each once, and reports `Status` and `Version` from
+  `schema_migrations`. Up only, no down migrations; a pending migration older
+  than the applied version fails with `ErrOutOfOrderMigration`. PostgreSQL
+  migrations run in a transaction. Meant for a `migrate` subcommand, never
+  `Init`; `WithMinSchemaVersion(name, version)` makes `Init` fail with
+  `ErrSchemaTooOld` when the database is behind the code.
 - `database/redb` (package `redb`, own Go module): the same manager
   for go-redis `UniversalClient` (single node, cluster or Sentinel), config
   `redis.clients.<name>`.
