@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `worker`: a bounded pool of background workers as an app module. Config
+  section `workers.<name>` (`size`, `queue_size`, `task_timeout`, `drain`);
+  `Submit` waits for room within the caller's context, `TrySubmit` returns
+  `ErrQueueFull`; tasks keep the caller's context values but not its
+  cancellation; failures and panics are logged with the stack and passed to
+  `WithErrorHandler`, never retried; `Stop` drains the queue (or drops it)
+  within the shutdown deadline and reports dropped tasks.
 - `chassistest`: `FakeModule` with configurable errors, delays, panics,
   health and runtime crash; `Recorder` and `AssertInitOrder` /
   `AssertStartOrder` / `AssertStopOrder`; `Start` runs an app for a test;

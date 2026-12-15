@@ -1,0 +1,14 @@
+app:
+  name: mailer
+  environment: dev
+
+log:
+  level: info
+  format: console
+
+workers:
+  emails: # worker.New("emails")
+    size: 2 # workers
+    queue_size: 10 # tasks waiting for a free worker; Submit blocks when full
+    task_timeout: 1s # 0: no timeout
+    drain: true # run queued tasks on shutdown, within the deadline
