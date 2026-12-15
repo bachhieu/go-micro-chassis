@@ -4,6 +4,8 @@ toolchain go1.26.12
 
 use (
 	.
+	./database/sqldb
+	./database/redb
 	./transport/fiber
 	./transport/grpc
 )

@@ -1,0 +1,17 @@
+# Section read by sqldb.InstallClientManager(): one entry per client.
+# Clients may use different drivers, e.g. a PostgreSQL primary and a MySQL
+# legacy database.
+sql:
+  clients:
+    master:
+      driver: postgres # postgres | mysql
+      # The DSN holds the password: give it as a reference, never plaintext.
+      dsn: ${env:ORDERS_DB_DSN}
+      max_open_conns: 10
+      max_idle_conns: 5
+      conn_max_lifetime: 30m
+      conn_max_idle_time: 5m
+      connect_timeout: 2s
+    # legacy:
+    #   driver: mysql
+    #   dsn: ${env:LEGACY_DB_DSN} # user:pass@tcp(host:3306)/db?parseTime=true

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `database/sqldb` (package `sqldb`, own Go module): named SQL clients as
+  `*sql.DB`, per ADR 0003. Each client picks its `driver`: `postgres` (pgx)
+  or `mysql` (go-sql-driver/mysql).
+  `InstallClientManager` installs the default manager and returns it as a
+  module; `GetClient(name)` fails with `ErrClientNotFound`,
+  `ErrClientNotReady` (before Init, after Stop) or `ErrManagerNotInstalled`.
+  Config `sql.clients.<name>` (`driver`, `dsn` as a `config.Secret`, pool limits,
+  `connect_timeout`); Init pings every client, Stop closes them, `Check`
+  pings them for health. `NewManager` and `ReplaceDefault` for tests.
+- `database/redb` (package `redb`, own Go module): the same manager
+  for go-redis `UniversalClient` (single node, cluster or Sentinel), config
+  `redis.clients.<name>`.
 - `config`: secret references in string values: `${env:NAME}`,
   `${file:/path}` or a scheme added with `WithSecretProvider` (Vault, AWS,
   ...), whole or embedded (`postgres://app:${env:DB_PASSWORD}@db/orders`);
