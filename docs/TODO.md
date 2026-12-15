@@ -28,12 +28,12 @@ commit tương ứng.
       `target_info{service_name=...}`, metrics Go runtime/process. Lần chạy
       đầu chậm vì phải biên dịch OTel SDK + Prometheus với `-race`.
 
-- [ ] Version chassis (`chassis`) trong mọi dòng log, không chỉ log của
+- [x] Version chassis (`chassis`) trong mọi dòng log, không chỉ log của
       `app`: gắn ở handler gốc của `logger` thay vì `a.log.With`.
-- [ ] Metric pool DB theo semconv mới `db.client.connection.*`: otelsql dùng
+- [x] Metric pool DB theo semconv mới `db.client.connection.*`: otelsql dùng
       `db.sql.connection.*`, redisotel dùng `db.client.connections.*` (cũ).
       Cần collector riêng đọc `sql.DBStats` / `redis.PoolStats`.
-- [ ] Log gửi qua OTLP (`observability.logs`): chưa mang attr của context
+- [x] Log gửi qua OTLP (`observability.logs`): chưa mang attr của context
       (`request_id`, ...), không áp dụng `log.sampling`, và chỉ đọc
       `redact_keys` của section `log`.
 - [ ] Nạp thử `observability/monitoring` vào Grafana/Prometheus thật và chạy

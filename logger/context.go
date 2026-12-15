@@ -38,9 +38,10 @@ func attrsFrom(ctx context.Context) []slog.Attr {
 // context, and the attributes stored by WithAttrs, to each record: all of them, or only those whose key
 // is in keep when all is false.
 type contextHandler struct {
-	next slog.Handler
-	all  bool
-	keep []string
+	next    slog.Handler
+	all     bool
+	keep    []string
+	noTrace bool // leave trace_id and span_id out: next reads the span itself
 }
 
 func (h *contextHandler) wants(key string) bool {
@@ -61,6 +62,9 @@ func (h *contextHandler) Handle(ctx context.Context, r slog.Record) error {
 		return h.next.Handle(ctx, r) //nolint:wrapcheck // handler chain passes errors through unchanged
 	}
 	r = r.Clone()
+	if h.noTrace {
+		sc = oteltrace.SpanContext{}
+	}
 	if sc.IsValid() {
 		if h.wants("trace_id") {
 			r.AddAttrs(slog.String("trace_id", sc.TraceID().String()))
@@ -78,9 +82,9 @@ func (h *contextHandler) Handle(ctx context.Context, r slog.Record) error {
 }
 
 func (h *contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &contextHandler{next: h.next.WithAttrs(attrs), all: h.all, keep: h.keep}
+	return &contextHandler{next: h.next.WithAttrs(attrs), all: h.all, keep: h.keep, noTrace: h.noTrace}
 }
 
 func (h *contextHandler) WithGroup(name string) slog.Handler {
-	return &contextHandler{next: h.next.WithGroup(name), all: h.all, keep: h.keep}
+	return &contextHandler{next: h.next.WithGroup(name), all: h.all, keep: h.keep, noTrace: h.noTrace}
 }

@@ -230,9 +230,6 @@ func New(opts ...Option) *App {
 	a.cfg, a.cfgErr = resolveConfig(a.cfg, loadConfigSection, os.Getenv, os.Hostname)
 	a.retry = a.retry.merge(a.cfg.OptionalRetry) // config wins over the options
 	a.log = a.log.With(a.cfg.Attrs()...)
-	if v := buildinfo.Read().Chassis; v != "" {
-		a.log = a.log.With("chassis", v)
-	}
 	return a
 }
 

@@ -66,22 +66,25 @@ func TestCommandIsTracedAsChildWithoutArgs(t *testing.T) {
 	}
 }
 
-// poolUsage returns the db.client.connections.usage value of pool name and
+// poolUsage returns the db.client.connection.count value of pool name and
 // state, and whether it was reported.
 func poolUsage(t *testing.T, rm metricdata.ResourceMetrics, name, state string) (int64, bool) {
 	t.Helper()
 	for _, sm := range rm.ScopeMetrics {
 		for _, mt := range sm.Metrics {
-			if mt.Name != "db.client.connections.usage" {
+			if mt.Name != "db.client.connection.count" {
 				continue
 			}
 			sum, ok := mt.Data.(metricdata.Sum[int64])
-			if !ok {
-				t.Fatalf("db.client.connections.usage is %T, want an int64 sum", mt.Data)
+			if !ok || sum.IsMonotonic {
+				t.Fatalf("db.client.connection.count is %T, want an int64 up-down counter", mt.Data)
 			}
 			for _, dp := range sum.DataPoints {
-				pool, _ := dp.Attributes.Value(attribute.Key("pool.name"))
-				st, _ := dp.Attributes.Value(attribute.Key("state"))
+				pool, _ := dp.Attributes.Value(attribute.Key("db.client.connection.pool.name"))
+				st, _ := dp.Attributes.Value(attribute.Key("db.client.connection.state"))
+				if sys, _ := dp.Attributes.Value(attribute.Key("db.system.name")); sys.AsString() != "redis" {
+					t.Errorf("db.system.name = %q, want redis", sys.AsString())
+				}
 				if pool.AsString() == name && st.AsString() == state {
 					return dp.Value, true
 				}
@@ -114,6 +117,31 @@ func TestPoolMetricsAreReportedPerClient(t *testing.T) {
 			t.Errorf("%s used connections not reported", name)
 		}
 	}
-	// Stop, run by the cleanup, unregisters the metrics; TestMain checks
-	// that the goroutine waiting for it has exited.
+	for _, name := range []string{"db.client.connection.pending_requests", "db.client.connection.timeouts", "chassis.db.connection.waits", "chassis.db.connection.wait_time"} {
+		if !hasMetric(rm, name) {
+			t.Errorf("metric %s not reported", name)
+		}
+	}
+
+	if err := m.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rm = metricdata.ResourceMetrics{}
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := poolUsage(t, rm, "cache", "idle"); ok {
+		t.Error("pool metrics still reported after Stop")
+	}
+}
+
+func hasMetric(rm metricdata.ResourceMetrics, name string) bool {
+	for _, sm := range rm.ScopeMetrics {
+		for _, mt := range sm.Metrics {
+			if mt.Name == name {
+				return true
+			}
+		}
+	}
+	return false
 }

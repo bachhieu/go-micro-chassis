@@ -53,15 +53,9 @@ func (r redactor) replaceAttr(_ []string, a slog.Attr) slog.Attr {
 	return a
 }
 
-// RedactHandler returns a handler that passes each record to next with the
-// values of sensitive keys replaced by Redacted, as the handlers built by
-// New do: DefaultRedactKeys plus extra (Config.RedactKeys), in groups too.
-// Wrap with it a handler set next to the logger's own, such as a log
-// exporter, so it never gets a value the logger hides.
-func RedactHandler(next slog.Handler, extra []string) slog.Handler {
-	return &redactHandler{next: next, r: newRedactor(extra)}
-}
-
+// redactHandler passes each record to next with the values of sensitive
+// keys replaced by Redacted, in groups too: the redaction the console and
+// file handlers do in ReplaceAttr, for a sink (AddSink) that has none.
 type redactHandler struct {
 	next slog.Handler
 	r    redactor

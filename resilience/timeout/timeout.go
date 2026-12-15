@@ -54,8 +54,8 @@ func DoValue[T any](ctx context.Context, d time.Duration, fn func(ctx context.Co
 // Reserve returns a context whose deadline is that of ctx minus d, keeping
 // d for the work left after the call, such as a fallback or writing the
 // response. If d is not left, the context has already ended. When it ends
-// before ctx, its cause is ErrTimeout. Without a deadline on ctx, Reserve
-// adds none.
+// before ctx, its cause is ErrTimeout. Without a deadline on ctx, or with
+// d not positive, Reserve adds none.
 //
 //	cctx, cancel := timeout.Reserve(ctx, 100*time.Millisecond)
 //	defer cancel()
@@ -63,7 +63,7 @@ func DoValue[T any](ctx context.Context, d time.Duration, fn func(ctx context.Co
 //	if errors.Is(err, timeout.ErrTimeout) { v = fallback } // still 100ms left
 func Reserve(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	deadline, ok := ctx.Deadline()
-	if !ok {
+	if !ok || d <= 0 {
 		return context.WithCancel(ctx)
 	}
 	return context.WithDeadlineCause(ctx, deadline.Add(-d), ErrTimeout)

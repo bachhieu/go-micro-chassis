@@ -3,6 +3,7 @@ package observability
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -39,8 +40,8 @@ func (e *memExporter) all() []sdklog.Record {
 	return append([]sdklog.Record(nil), e.records...)
 }
 
-// TestSlogRecordsReachOTelRedacted replaces slog.Default, as Init does with
-// logs enabled: it does not run in parallel.
+// TestSlogRecordsReachOTelRedacted sets slog.Default, as logger.Init does:
+// it does not run in parallel.
 func TestSlogRecordsReachOTelRedacted(t *testing.T) {
 	var stdout bytes.Buffer
 	logCfg := logger.DefaultConfig()
@@ -56,9 +57,10 @@ func TestSlogRecordsReachOTelRedacted(t *testing.T) {
 
 	exp := &memExporter{}
 	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(exp)))
-	restore, ok := bridgeSlog(lp, logCfg)
-	if !ok {
-		t.Fatal("bridgeSlog did not replace slog.Default")
+	log := logger.Default().With("api_key", "s3cr3t-with") // derived before the sink exists
+	remove, err := bridgeSlog(lp, false)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
@@ -66,17 +68,13 @@ func TestSlogRecordsReachOTelRedacted(t *testing.T) {
 		SpanID:     trace.SpanID{1, 2, 3, 4, 5, 6, 7, 8},
 		TraceFlags: trace.FlagsSampled,
 	})
-	ctx := trace.ContextWithSpanContext(context.Background(), sc)
-	log := logger.Default().With("api_key", "s3cr3t-with")
+	ctx := logger.WithAttrs(trace.ContextWithSpanContext(context.Background(), sc), "request_id", "r-1")
 	log.Info(ctx, "login", "user", "bob", "password", "s3cr3t-pw", "otp", "s3cr3t-otp",
 		slog.Group("headers", "Authorization", "Bearer s3cr3t-nested"))
 	log.Debug(ctx, "below the level") // dropped by the logger: not exported either
 
-	restore()
-	if slog.Default() != l {
-		t.Fatal("restore did not put back the previous slog.Default")
-	}
-	logger.Default().Info(ctx, "after restore") // stdout only
+	remove()
+	logger.Default().Info(ctx, "after remove") // stdout only
 	if err := lp.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -108,10 +106,11 @@ func TestSlogRecordsReachOTelRedacted(t *testing.T) {
 		t.Errorf("secret exported: %v", attrs)
 	}
 	for key, want := range map[string]string{
-		"user":     "bob",
-		"password": logger.Redacted,
-		"otp":      logger.Redacted,
-		"api_key":  logger.Redacted,
+		"user":       "bob",
+		"request_id": "r-1",
+		"password":   logger.Redacted,
+		"otp":        logger.Redacted,
+		"api_key":    logger.Redacted,
 
 		"headers.Authorization": logger.Redacted,
 	} {
@@ -124,7 +123,7 @@ func TestSlogRecordsReachOTelRedacted(t *testing.T) {
 	if strings.Contains(out, "s3cr3t") {
 		t.Errorf("secret on stdout: %s", out)
 	}
-	for _, want := range []string{`"msg":"login"`, `"trace_id":"` + sc.TraceID().String() + `"`, `"password":"[REDACTED]"`, `"msg":"after restore"`} {
+	for _, want := range []string{`"msg":"login"`, `"trace_id":"` + sc.TraceID().String() + `"`, `"password":"[REDACTED]"`, `"msg":"after remove"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout misses %s: %s", want, out)
 		}
@@ -132,26 +131,17 @@ func TestSlogRecordsReachOTelRedacted(t *testing.T) {
 	if strings.Contains(out, "below the level") {
 		t.Errorf("stdout has a debug record: %s", out)
 	}
+	if _, ok := attrs["trace_id"]; ok {
+		t.Errorf("trace_id exported as an attribute; it is the record's trace context: %v", attrs)
+	}
 }
 
-func TestIsBuiltin(t *testing.T) {
-	t.Parallel()
+func TestBridgeNeedsTheChassisLogger(t *testing.T) {
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	tests := []struct {
-		name string
-		h    slog.Handler
-		want bool
-	}{
-		{name: "builtin", h: builtinHandler, want: true},
-		{name: "builtin with attrs", h: builtinHandler.WithAttrs([]slog.Attr{slog.String("k", "v")}), want: true},
-		{name: "json", h: slog.NewJSONHandler(&bytes.Buffer{}, nil)},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := isBuiltin(tt.h); got != tt.want {
-				t.Errorf("isBuiltin = %v, want %v", got, tt.want)
-			}
-		})
+	if _, err := bridgeSlog(sdklog.NewLoggerProvider(), false); !errors.Is(err, logger.ErrNotChassisLogger) {
+		t.Fatalf("bridgeSlog = %v, want ErrNotChassisLogger", err)
 	}
 }

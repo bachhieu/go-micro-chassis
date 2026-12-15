@@ -39,7 +39,9 @@ type Group[T any] struct {
 // and gets an error wrapping the cause of ctx, while the call goes on for
 // the others; the deadline still bounds it, so it cannot outlive the first
 // caller's budget. A later caller with a longer deadline can thus get that
-// call's deadline error.
+// call's deadline error. When the first caller has no deadline, nothing
+// stops the call once every caller gave up: bound fn itself, e.g. with
+// timeout.Do.
 //
 // A panic in fn is recovered and returned to every caller as an
 // *apperr.Error with apperr.CodePanic wrapping apperr.ErrPanic, with the

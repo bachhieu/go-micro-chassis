@@ -29,6 +29,7 @@ import (
 
 	"gopkg.in/natefinch/lumberjack.v2"
 
+	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/config"
 )
 
@@ -84,7 +85,8 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 		return nil, nil, err
 	}
 
-	redact := newRedactor(cfg.RedactKeys).replaceAttr
+	r := newRedactor(cfg.RedactKeys)
+	redact := r.replaceAttr
 	handlerOpts := &slog.HandlerOptions{
 		Level:       level,
 		AddSource:   cfg.AddSource,
@@ -107,7 +109,8 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 		return nil, nil, fmt.Errorf("logger: format %q: want json, text or console", cfg.Format)
 	}
 
-	h = &contextHandler{next: h, all: cfg.Context.Enable, keep: cfg.Context.Extend}
+	sinks := newSinkSet(level, r)
+	handlers := multiHandler{&contextHandler{next: h, all: cfg.Context.Enable, keep: cfg.Context.Extend}}
 
 	closeFn := func() error { return nil }
 	if cfg.File.Enabled {
@@ -138,10 +141,12 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 			return nil, nil, fmt.Errorf("logger: file: format %q: want json or text", cfg.File.Format)
 		}
 		closeFn = file.Close
-		h = multiHandler{h, &contextHandler{next: fileHandler, all: true}}
+		handlers = append(handlers, &contextHandler{next: fileHandler, all: true})
 	}
+	handlers = append(handlers, &sinkHandler{set: sinks})
 
-	return slog.New(newSamplingHandler(h, cfg.Sampling)), closeFn, nil
+	root := &rootHandler{next: newSamplingHandler(handlers, cfg.Sampling), sinks: sinks}
+	return slog.New(root), closeFn, nil
 }
 
 // Init reads a config section from the package config instance, builds the
@@ -151,8 +156,9 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 //	logger.Init()          // section "log"
 //	logger.Init("logging") // section "logging"
 //
-// Missing keys fall back to DefaultConfig. The returned function closes the
-// log file; defer it in main. Use New for a logger with options.
+// Missing keys fall back to DefaultConfig. Every record carries the chassis
+// version (chassis), when the binary has it. The returned function closes
+// the log file; defer it in main. Use New for a logger with options.
 func Init(section ...string) (closeFn func() error, err error) {
 	key, err := sectionKey(section)
 	if err != nil {
@@ -166,6 +172,9 @@ func Init(section ...string) (closeFn func() error, err error) {
 	l, closeFn, err := NewSlog(cfg)
 	if err != nil {
 		return nil, err
+	}
+	if v := buildinfo.Read().Chassis; v != "" {
+		l = l.With("chassis", v)
 	}
 	slog.SetDefault(l)
 	return closeFn, nil

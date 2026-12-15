@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
@@ -356,4 +357,32 @@ func TestMustInitClose(t *testing.T) {
 	closeFn := logger.MustInit("log")
 	closeFn()
 	closeFn()
+}
+
+func TestInitLoggerCarriesChassisVersionToSinks(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	c, err := config.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(config.ReplaceCfg(c))
+	closeFn, err := logger.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeFn() })
+
+	var sink bytes.Buffer
+	remove, err := logger.AddSink(slog.Default(), slog.NewJSONHandler(&sink, nil))
+	if err != nil {
+		t.Fatalf("AddSink on the Init logger: %v", err)
+	}
+	t.Cleanup(remove)
+	logger.Default().With("module", "db").Info(context.Background(), "ready")
+
+	recs := decode(t, &sink)
+	if len(recs) != 1 || recs[0]["chassis"] != buildinfo.Read().Chassis || recs[0]["module"] != "db" {
+		t.Fatalf("sink records = %v, want one with chassis %q and module", recs, buildinfo.Read().Chassis)
+	}
 }

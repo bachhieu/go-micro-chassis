@@ -17,22 +17,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time Health runs) and `chassis.version`. Transitions and registration
   errors are counted from the start, so those that happen before the
   metrics SDK is installed are not lost. The "module ready" and "module
-  stopped" log entries carry `took`, and every app log entry carries the
-  chassis version (`chassis`). `buildinfo.Build.Chassis` reports it.
+  stopped" log entries carry `took`. The logger built by `logger.Init`
+  adds the chassis version (`chassis`) to every record;
+  `buildinfo.Build.Chassis` reports it.
 - `sqldb` and `redb` trace every database call as a child of the span in
-  the context (otelsql, redisotel) and report pool metrics per client
-  (`db.sql.connection.*`, `db.client.connections.*`) and
+  the context (otelsql, redisotel). Both report their pool metrics per
+  client with the OTel semantic conventions: `db.client.connection.count`
+  (state idle, used), `db.client.connection.limit`, and for redb
+  `.pending_requests` and `.timeouts`, labeled with
+  `db.client.connection.pool.name` and `db.system.name`; waits are
+  `chassis.db.connection.waits` and `.wait_time`. sqldb also reports
   `db.client.operation.duration`. Argument values and Redis commands'
   arguments are never recorded; SQL text is, unless
   `sqldb.WithoutQueryText`. Pings (health checks) are not traced. New
   options `WithTracerProvider` and `WithMeterProvider` on both.
 - `observability.logs` (off by default; `enabled`, `protocol` grpc|http,
   `endpoint`): exports the slog records over OTLP through the otelslog
-  bridge, with the trace context, next to stdout and the log file. The
-  OTLP path is redacted like the logger's own handlers (`log.redact_keys`
-  included); log sampling does not apply to it. `logger.RedactHandler`
-  wraps any handler with that redaction. The root `config.yaml` now
-  documents the whole `observability` section.
+  bridge, with the trace context, next to stdout and the log file. It is a
+  sink of the logger (`logger.AddSink`, which sends a logger's records to
+  another handler too): the OTLP records get the same level, sampling,
+  context attributes (`request_id`, ...) and redaction (`redact_keys`) as
+  the console. The root `config.yaml` now documents the whole
+  `observability` section.
 - `resilience/singleflight`: `Group[T].Do` coalesces concurrent calls
   with the same key; a caller that gives up does not cancel the shared
   call, and a panic is returned to every caller as an error.

@@ -106,23 +106,26 @@ func TestWithoutQueryTextOmitsStatement(t *testing.T) {
 	}
 }
 
-// poolGauge returns the db.sql.connection.open value of client name and
-// state status, and whether it was reported.
-func poolGauge(t *testing.T, rm metricdata.ResourceMetrics, name, status string) (int64, bool) {
+// poolGauge returns the db.client.connection.count value of client name and
+// connection state, and whether it was reported.
+func poolGauge(t *testing.T, rm metricdata.ResourceMetrics, name, state string) (int64, bool) {
 	t.Helper()
 	for _, sm := range rm.ScopeMetrics {
 		for _, mt := range sm.Metrics {
-			if mt.Name != "db.sql.connection.open" {
+			if mt.Name != "db.client.connection.count" {
 				continue
 			}
-			g, ok := mt.Data.(metricdata.Gauge[int64])
-			if !ok {
-				t.Fatalf("db.sql.connection.open is %T, want an int64 gauge", mt.Data)
+			g, ok := mt.Data.(metricdata.Sum[int64])
+			if !ok || g.IsMonotonic {
+				t.Fatalf("db.client.connection.count is %T, want an int64 up-down counter", mt.Data)
 			}
 			for _, dp := range g.DataPoints {
 				pool, _ := dp.Attributes.Value(semconv.DBClientConnectionPoolNameKey)
-				st, _ := dp.Attributes.Value("status")
-				if pool.AsString() == name && st.AsString() == status {
+				if sys, _ := dp.Attributes.Value(semconv.DBSystemNameKey); sys.AsString() == "" {
+					t.Errorf("db.client.connection.count without db.system.name: %v", dp.Attributes.ToSlice())
+				}
+				st, _ := dp.Attributes.Value("db.client.connection.state")
+				if pool.AsString() == name && st.AsString() == state {
 					return dp.Value, true
 				}
 			}
@@ -168,11 +171,11 @@ func TestPoolMetricsAreReportedUntilStop(t *testing.T) {
 		if idle, ok := poolGauge(t, rm, name, "idle"); !ok || idle < 1 {
 			t.Errorf("%s idle connections = %d (reported %v), want >= 1", name, idle, ok)
 		}
-		if _, ok := poolGauge(t, rm, name, "inuse"); !ok {
+		if _, ok := poolGauge(t, rm, name, "used"); !ok {
 			t.Errorf("%s in-use connections not reported", name)
 		}
 	}
-	for _, name := range []string{"db.client.operation.duration", "db.sql.connection.max_open", "db.sql.connection.wait"} {
+	for _, name := range []string{"db.client.operation.duration", "db.client.connection.limit", "chassis.db.connection.waits", "chassis.db.connection.wait_time"} {
 		if !hasMetric(rm, name) {
 			t.Errorf("metric %s not reported", name)
 		}

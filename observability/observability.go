@@ -17,8 +17,10 @@
 // W3C traceparent of incoming requests through the global propagator Init
 // sets, and the logger adds the trace_id of the current span to every
 // record. With logs enabled, slog.Default keeps writing to stdout (and the
-// log file) and also sends each record, redacted like the logger does, to
-// the OTel logger provider, with the trace context of the record's ctx.
+// log file) and also sends each record to the OTel logger provider, as a
+// sink of the logger (logger.AddSink): same level, sampling, context
+// attributes (request_id, ...) and redaction, with the trace context of the
+// record's ctx.
 // The resource (service.name,
 // service.version, service.instance.id, deployment.environment.name) comes
 // from the app config.
@@ -62,7 +64,7 @@ type Provider struct {
 	tp *sdktrace.TracerProvider // built by Init when tracing is enabled
 	lp *sdklog.LoggerProvider   // built by Init when logs are enabled
 
-	restoreLog func() // puts back the slog.Default replaced by Init; nil when not replaced
+	removeSink func() // removes the log sink added by Init; nil when none
 }
 
 var _ app.Module = (*Provider)(nil)
@@ -70,8 +72,8 @@ var _ app.Module = (*Provider)(nil)
 // Option configures a Provider.
 type Option func(*Provider)
 
-// WithoutGlobal keeps the global providers, the propagator and
-// slog.Default unchanged; pass MeterProvider, TracerProvider and
+// WithoutGlobal keeps the global providers and the propagator unchanged
+// and adds no sink to slog.Default; pass MeterProvider, TracerProvider and
 // LoggerProvider to the code to measure instead. Meant for tests.
 func WithoutGlobal() Option { return func(p *Provider) { p.global = false } }
 
@@ -125,8 +127,8 @@ func (p *Provider) LoggerProvider() otellog.LoggerProvider {
 
 // Init reads the config section, builds the SDK with the Prometheus
 // exporter and the OTLP trace and log exporters and, unless WithoutGlobal,
-// makes them the global providers, with the W3C propagator, and makes
-// slog.Default also send its records to the logger provider.
+// makes them the global providers, with the W3C propagator, and adds the
+// logger provider as a sink of slog.Default.
 func (p *Provider) Init(ctx context.Context) error {
 	cfg, err := p.readConfig()
 	if err != nil {
@@ -164,9 +166,9 @@ func (p *Provider) Init(ctx context.Context) error {
 			return err
 		}
 	}
-	var logCfg logger.Config
+	var withSource bool
 	if cfg.Logs.Enabled {
-		if logCfg, err = logSettings(); err != nil {
+		if withSource, err = addSource(); err != nil {
 			return err
 		}
 		if p.lp, err = newLoggerProvider(ctx, cfg.Logs, res); err != nil {
@@ -180,11 +182,11 @@ func (p *Provider) Init(ctx context.Context) error {
 		setGlobalTracing(p.tp)
 		if p.lp != nil {
 			otel.SetLoggerProvider(p.lp)
-			restore, ok := bridgeSlog(p.lp, logCfg)
-			if !ok {
-				logger.Default().Warn(ctx, "log records not exported: slog.Default is not set by logger.Init", "module", p.name)
+			remove, err := bridgeSlog(p.lp, withSource)
+			if err != nil {
+				logger.Default().Warn(ctx, "log records not exported: slog.Default is not set by logger.Init", "module", p.name, "err", err)
 			}
-			p.restoreLog = restore
+			p.removeSink = remove
 		}
 	}
 	return nil
@@ -194,7 +196,7 @@ func (p *Provider) Init(ctx context.Context) error {
 // nil without calling ready makes it a passive module, ready at once.
 func (p *Provider) Start(context.Context, func()) error { return nil }
 
-// Stop puts back the slog.Default replaced by Init, then flushes the
+// Stop removes the log sink added by Init, then flushes the
 // pending log records, spans and metrics and shuts the SDK down, within the
 // deadline of ctx. The global providers keep pointing at it and record
 // nothing more.
@@ -202,9 +204,9 @@ func (p *Provider) Stop(ctx context.Context) error {
 	var errs []error
 	// Unhook slog first: no record reaches the logger provider once it is
 	// shut down, and the records logged until now are in its batch.
-	if p.restoreLog != nil {
-		p.restoreLog()
-		p.restoreLog = nil
+	if p.removeSink != nil {
+		p.removeSink()
+		p.removeSink = nil
 	}
 	if p.lp != nil {
 		if err := p.lp.Shutdown(ctx); err != nil {

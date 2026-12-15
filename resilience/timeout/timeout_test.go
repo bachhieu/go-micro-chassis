@@ -105,6 +105,12 @@ func TestReserveKeepsTimeForTheRest(t *testing.T) {
 			t.Fatal("Reserve of more than is left returned a live context")
 		}
 
+		none, ncancel := timeout.Reserve(ctx, -time.Second)
+		defer ncancel()
+		if dl, _ := none.Deadline(); !dl.Equal(start.Add(800 * time.Millisecond).Add(200 * time.Millisecond)) {
+			t.Fatalf("Reserve of a negative duration moved the deadline to %s", dl)
+		}
+
 		free, fcancel := timeout.Reserve(context.Background(), time.Second)
 		defer fcancel()
 		if _, ok := free.Deadline(); ok {

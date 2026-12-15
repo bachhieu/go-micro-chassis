@@ -154,33 +154,34 @@ groups:
 
   - name: chassis-dependencies
     rules:
-      - alert: SQLPoolSaturated
+      - alert: DBPoolSaturated
         expr: |
-          sum by (job, instance, db_client_connection_pool_name) (db_sql_connection_open{status="inuse"})
+          sum by (job, instance, db_system_name, db_client_connection_pool_name) (db_client_connection_count{db_client_connection_state="used"})
             /
-          max by (job, instance, db_client_connection_pool_name) (db_sql_connection_max_open > 0)
+          max by (job, instance, db_system_name, db_client_connection_pool_name) (db_client_connection_limit > 0)
             > 0.9
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "SQL pool {{ $labels.db_client_connection_pool_name }} is over 90% in use on {{ $labels.instance }}"
+          summary: "{{ $labels.db_system_name }} pool {{ $labels.db_client_connection_pool_name }} is over 90% in use on {{ $labels.instance }}"
 
-      - alert: SQLPoolWaiting
-        expr: sum by (job, instance, db_client_connection_pool_name) (rate(db_sql_connection_wait_total[5m])) > 1
+      - alert: DBPoolWaiting
+        expr: sum by (job, instance, db_system_name, db_client_connection_pool_name) (rate(chassis_db_connection_waits_total[5m])) > 1
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "Queries wait for a connection of SQL pool {{ $labels.db_client_connection_pool_name }} on {{ $labels.instance }}"
+          summary: "Calls wait for a connection of {{ $labels.db_system_name }} pool {{ $labels.db_client_connection_pool_name }} on {{ $labels.instance }}"
+          description: "Raise the pool size or find what holds connections too long."
 
-      - alert: RedisPoolTimeouts
-        expr: sum by (job, instance, pool_name) (rate(db_client_connections_timeouts_total[5m])) > 0
+      - alert: DBPoolTimeouts
+        expr: sum by (job, instance, db_system_name, db_client_connection_pool_name) (rate(db_client_connection_timeouts_total[5m])) > 0
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "Redis pool {{ $labels.pool_name }} times out getting a connection on {{ $labels.instance }}"
+          summary: "{{ $labels.db_system_name }} pool {{ $labels.db_client_connection_pool_name }} times out getting a connection on {{ $labels.instance }}"
 
   - name: chassis-runtime
     rules:

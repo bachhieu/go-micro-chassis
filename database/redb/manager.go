@@ -27,8 +27,10 @@
 // context to keep the trace going from the transport to Redis. Spans name
 // the command (get, set, ...) but never record its arguments, which hold
 // keys and values; AUTH and PING, sent by health checks, are not traced.
-// Each client reports its pool stats as the db.client.connections.* metrics,
-// labeled with the client name (pool.name), until Stop. Spans and metrics go
+// Each client reports its pool stats (db.client.connection.count by state,
+// .pending_requests, .timeouts, .limit, chassis.db.connection.waits and
+// .wait_time), labeled with the client name (db.client.connection.pool.name)
+// and db.system.name=redis, until Stop. Spans and metrics go
 // to the global providers, which drop them until an SDK is installed (see
 // package observability), or to those of WithTracerProvider and
 // WithMeterProvider.
@@ -81,16 +83,14 @@ type Manager struct {
 	log     logger.Logger
 	// dialer replaces the network dialer; tests use an in-memory server.
 	dialer func(ctx context.Context, network, addr string) (net.Conn, error)
-	// tracing and metrics hold the WithTracerProvider and WithMeterProvider
-	// options.
+	// tracing holds the WithTracerProvider option.
 	tracing []redisotel.TracingOption
-	metrics []redisotel.MetricsOption
+	mp      metric.MeterProvider // pool metrics; nil: the global provider
 
 	mu      sync.RWMutex
 	clients map[string]redis.UniversalClient // guarded by mu; nil before Init and after Stop
-	// done is closed by Stop to unregister the pool metrics of clients.
-	done  chan struct{} // guarded by mu
-	ready bool          // guarded by mu
+	stats   metric.Registration              // guarded by mu: the pool metrics of clients
+	ready   bool                             // guarded by mu
 }
 
 var (
@@ -132,10 +132,10 @@ func WithTracerProvider(tp trace.TracerProvider) Option {
 	return func(m *Manager) { m.tracing = append(m.tracing, redisotel.WithTracerProvider(tp)) }
 }
 
-// WithMeterProvider sets where the db.client.connections.* metrics go. The
-// default is the global provider (otel.GetMeterProvider).
+// WithMeterProvider sets where the pool metrics go. The default is the
+// global provider (otel.GetMeterProvider).
 func WithMeterProvider(mp metric.MeterProvider) Option {
-	return func(m *Manager) { m.metrics = append(m.metrics, redisotel.WithMeterProvider(mp)) }
+	return func(m *Manager) { m.mp = mp }
 }
 
 // NewManager returns a manager that is not the package default: use it
@@ -167,30 +167,31 @@ func (m *Manager) Init(ctx context.Context) error {
 
 	names := sortedNames(cfg.Clients)
 	clients := make(map[string]redis.UniversalClient, len(names))
-	done := make(chan struct{})
 	for _, name := range names {
-		c, err := m.open(ctx, name, cfg.Clients[name], done)
+		c, err := m.open(ctx, cfg.Clients[name])
 		if err != nil {
-			close(done)
 			return errors.Join(fmt.Errorf("redb %s: client %q: %w", m.section, name, err), closeAll(clients))
 		}
 		clients[name] = c
 	}
+	stats, err := registerPoolMetrics(m.mp, clients, cfg.Clients)
+	if err != nil {
+		return errors.Join(fmt.Errorf("redb %s: %w", m.section, err), closeAll(clients))
+	}
 
 	m.mu.Lock()
-	m.clients, m.done, m.ready = clients, done, true
+	m.clients, m.stats, m.ready = clients, stats, true
 	m.mu.Unlock()
 	m.log.Info(ctx, "redis clients ready", "module", m.section, "clients", names)
 	return nil
 }
 
-// open creates and pings the client of that name; done unregisters its
-// pool metrics.
-func (m *Manager) open(ctx context.Context, name string, c ClientConfig, done chan struct{}) (redis.UniversalClient, error) {
+// open creates and pings a client.
+func (m *Manager) open(ctx context.Context, c ClientConfig) (redis.UniversalClient, error) {
 	opts := c.options()
 	opts.Dialer = m.dialer
 	client := redis.NewUniversalClient(opts)
-	if err := m.instrument(client, name, done); err != nil {
+	if err := m.instrument(client); err != nil {
 		return nil, errors.Join(err, client.Close())
 	}
 
@@ -202,23 +203,15 @@ func (m *Manager) open(ctx context.Context, name string, c ClientConfig, done ch
 	return client, nil
 }
 
-// instrument adds the tracing and metrics hooks to c. Arguments are left out
-// of the spans: they hold keys and values.
-func (m *Manager) instrument(c redis.UniversalClient, name string, done chan struct{}) error {
+// instrument adds the tracing hook to c. Arguments are left out of the
+// spans: they hold keys and values.
+func (m *Manager) instrument(c redis.UniversalClient) error {
 	tracing := append(slices.Clone(m.tracing),
 		redisotel.WithDBStatement(false),
 		redisotel.WithCommandFilter(untraced),
 	)
 	if err := redisotel.InstrumentTracing(c, tracing...); err != nil {
 		return fmt.Errorf("instrument tracing: %w", err)
-	}
-	metrics := append(slices.Clone(m.metrics),
-		redisotel.WithPoolName(name),
-		redisotel.WithSemConvCompliantMetrics(true),
-		redisotel.WithCloseChan(done),
-	)
-	if err := redisotel.InstrumentMetrics(c, metrics...); err != nil {
-		return fmt.Errorf("instrument metrics: %w", err)
 	}
 	return nil
 }
@@ -238,11 +231,11 @@ func (m *Manager) Start(context.Context, func()) error { return nil }
 // Register the manager before the transports so it stops after them.
 func (m *Manager) Stop(context.Context) error {
 	m.mu.Lock()
-	clients, done := m.clients, m.done
-	m.clients, m.done, m.ready = nil, nil, false
+	clients, stats := m.clients, m.stats
+	m.clients, m.stats, m.ready = nil, nil, false
 	m.mu.Unlock()
-	if done != nil {
-		close(done)
+	if stats != nil {
+		_ = stats.Unregister() // fails only for a callback already removed
 	}
 	if err := closeAll(clients); err != nil {
 		return fmt.Errorf("redb %s: %w", m.section, err)

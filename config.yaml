@@ -123,7 +123,7 @@ observability:
     interval: 30s # > 0, time between two pushes
     cardinality_limit: 2000 # series per metric, on /metrics and the push; past it otel_metric_overflow="true"; 0: no limit
   logs: # also send the slog records over OTLP; stdout and the log file keep them
-    enabled: false # redacted as log.redact_keys says; level as log.level; not sampled
+    enabled: false # same level, sampling, context attrs and redaction as the log section
     protocol: grpc # grpc | http
     endpoint: ""
 

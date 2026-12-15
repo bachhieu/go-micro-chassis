@@ -82,8 +82,9 @@ C consumers, D database pools, K health checks.
 | `chassis_messaging_consumer_lag` | consumer, messaging_system_name, messaging_destination_name | C |
 | `chassis_messaging_consumer_pending` | consumer, messaging_system_name, messaging_destination_name | C |
 | `db_client_operation_duration_seconds` (sqldb) | db_system_name, db_client_connection_pool_name, db_operation_name (the database/sql method, not the SQL) | D · methods · buckets |
-| `db_sql_connection_*` (sqldb) | db_system_name, db_client_connection_pool_name, status | ≤ 2·D |
-| `db_client_connections_*` (redb) | pool_name, state, db_system | ≤ 2·D |
+| `db_client_connection_count` (sqldb, redb) | db_system_name, db_client_connection_pool_name, db_client_connection_state (idle, used) | 2·D |
+| `db_client_connection_limit`, `db_client_connection_pending_requests` (redb), `db_client_connection_timeouts_total` (redb) | db_system_name, db_client_connection_pool_name | D |
+| `chassis_db_connection_waits_total`, `chassis_db_connection_wait_time_seconds_total` | db_system_name, db_client_connection_pool_name | D |
 | `http_server_request_duration_seconds` | method, status code, route template, … | methods · codes · routes · buckets |
 | `rpc_server_call_duration_seconds` | rpc_method, rpc_service, rpc_status_code | methods · codes · buckets |
 

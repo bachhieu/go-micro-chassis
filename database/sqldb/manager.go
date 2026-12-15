@@ -30,8 +30,10 @@
 // statement text (db.query.text) but never the argument values; use
 // placeholders, not values formatted into the SQL, or WithoutQueryText.
 // Pings, including health checks, are not traced. Each client reports
-// db.client.operation.duration and its pool stats as the db.sql.connection.*
-// metrics, labeled with the client name (db.client.connection.pool.name).
+// db.client.operation.duration and its pool stats (db.client.connection.count
+// by state, db.client.connection.limit, chassis.db.connection.waits and
+// .wait_time), labeled with the client name (db.client.connection.pool.name)
+// and db.system.name.
 // Spans and metrics go to the global providers, which drop them until an SDK
 // is installed (see package observability), or to those of
 // WithTracerProvider and WithMeterProvider.
@@ -96,6 +98,7 @@ type Manager struct {
 	table string
 	// otel holds the WithTracerProvider and WithMeterProvider options.
 	otel        []otelsql.Option
+	mp          metric.MeterProvider // pool metrics; nil: the global provider
 	noQueryText bool
 
 	mu      sync.RWMutex
@@ -157,11 +160,14 @@ func WithTracerProvider(tp trace.TracerProvider) Option {
 	return func(m *Manager) { m.otel = append(m.otel, otelsql.WithTracerProvider(tp)) }
 }
 
-// WithMeterProvider sets where the db.client.operation.duration and
-// db.sql.connection.* metrics go. The default is the global provider
+// WithMeterProvider sets where the db.client.operation.duration and pool
+// metrics go. The default is the global provider
 // (otel.GetMeterProvider).
 func WithMeterProvider(mp metric.MeterProvider) Option {
-	return func(m *Manager) { m.otel = append(m.otel, otelsql.WithMeterProvider(mp)) }
+	return func(m *Manager) {
+		m.otel = append(m.otel, otelsql.WithMeterProvider(mp))
+		m.mp = mp
+	}
 }
 
 // WithoutQueryText leaves the statement text (db.query.text) out of the
@@ -294,7 +300,7 @@ func (m *Manager) open(ctx context.Context, name string, c ClientConfig) (client
 	db.SetConnMaxLifetime(c.ConnMaxLifetime)
 	db.SetConnMaxIdleTime(c.ConnMaxIdleTime)
 
-	stats, err := otelsql.RegisterDBStatsMetrics(db, opts...)
+	stats, err := registerPoolMetrics(m.mp, db, systemNames[c.Driver], semconv.DBClientConnectionPoolName(name))
 	if err != nil {
 		return client{}, errors.Join(fmt.Errorf("register pool metrics: %w", err), db.Close())
 	}
