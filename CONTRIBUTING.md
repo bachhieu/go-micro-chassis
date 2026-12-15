@@ -3,7 +3,8 @@
 ## Before you start
 
 - Read [AGENTS.md](AGENTS.md) for repository rules and
-  [docs/CONVENTIONS.md](docs/CONVENTIONS.md) for coding conventions.
+  [.agents/context/](.agents/context/) for architecture rules, Go style and
+  testing conventions.
 - For changes to the `Module` contract, lifecycle semantics, error model or
   security behavior, write or update an ADR in [docs/adr/](docs/adr/) first.
 

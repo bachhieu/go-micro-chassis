@@ -1,0 +1,21 @@
+# Testing
+
+- Test names: `TestXDoesY` (`TestRollbackErrorsAreKept`), no underscores.
+- Table-driven tests: `name` field first, `t.Run(tt.name, ...)`;
+  `t.Parallel()` where safe.
+- Assertions use the standard library (`t.Fatalf` / `t.Errorf`); no testify.
+- `t.Helper()` is the first line of every helper that can fail the test.
+- `t.Cleanup` over `defer` for teardown.
+- Test failure paths: rollback, timeout, panic, cancellation, concurrent
+  shutdown.
+- No goroutine leaks: tests use `goleak` once `chassistest` exists.
+- No `time.Sleep` as synchronization. Time-dependent code takes a clock;
+  tests use a fake clock, channels, or `testing/synctest`.
+- Network, files outside `t.TempDir()`, and wall-clock time in unit tests are
+  bugs. Integration tests needing containers use `//go:build integration`.
+- Golden files live under `testdata/` and are regenerated with an `-update`
+  flag, never edited by hand.
+- Benchmarks for hot paths use `b.ReportAllocs()`.
+- Focused run: `go test ./app -run TestX -count=1`. Adapters with their own
+  `go.mod` (`transport/grpc`, `transport/fiber`) are tested from their folder
+  or with `make test`, which runs every module in `go.work`.

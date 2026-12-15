@@ -55,7 +55,7 @@ func main() {
 
 - [Architecture & roadmap](docs/architecture-plan.html)
 - [Architecture decision records](docs/adr/)
-- [Coding conventions](docs/CONVENTIONS.md)
+- [Coding conventions](.agents/context/go-style.md) and [testing](.agents/context/testing.md)
 - [Contributing](CONTRIBUTING.md)
 
 ## Development
