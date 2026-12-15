@@ -36,13 +36,14 @@ export CHASSIS_TEST_REDIS_ADDR   ?= 127.0.0.1:16379
 export CHASSIS_TEST_OTLP_ENDPOINT ?= http://127.0.0.1:14317
 export CHASSIS_TEST_JAEGER_URL    ?= http://127.0.0.1:16686
 export CHASSIS_TEST_REDIS_PASSWORD ?= chassis
+export CHASSIS_TEST_MQTT_URL      ?= mqtt://127.0.0.1:11883
 
 .PHONY: test-integration
 test-integration: ## Run integration tests of every module (needs make dev-up)
 	@$(call each,go test -tags integration -count=1 ./...)
 
 .PHONY: dev-up
-dev-up: ## Start PostgreSQL, MySQL, Redis and Jaeger (compose.yaml) and wait until healthy
+dev-up: ## Start PostgreSQL, MySQL, Redis, Jaeger and EMQX (compose.yaml) and wait until healthy
 	docker compose up -d --wait
 
 .PHONY: dev-down

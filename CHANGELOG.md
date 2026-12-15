@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `resilience` (own Go module): `retry` (exponential backoff with jitter,
+  `Permanent` and `WithRetryIf` classification, a time budget that honours
+  the context deadline; cenkalti/backoff), `circuitbreaker` (sony/gobreaker;
+  caller cancellations do not count as failures), `ratelimit` (token
+  bucket, global or per key with idle eviction; x/time/rate) and `bulkhead`
+  (concurrency cap that sheds load with `ErrFull`; x/sync/semaphore). None
+  is applied by default.
+- `messaging` (own Go module): the broker-neutral contract (`Message`,
+  `Handler`, `Publisher`) and the processing every consumer shares: consumer
+  and producer spans linked through the message headers, in-process retries,
+  dead letters, panic recovery, `chassis.messaging.*` metrics, and a
+  shutdown that waits for the handlers in flight and abandons the rest
+  unacknowledged. Delivery is at least once.
+- `messaging/redisstream` (own Go module): Redis Streams consumer group as
+  an app module (`consumers.<name>`, client from `redb`), claiming of
+  entries left pending by dead replicas, poison messages dead-lettered after
+  `max_deliveries`, and a `Publisher` (XADD, optional MAXLEN).
+- `messaging/mqtt` (own Go module): MQTT v5 client for EMQX and other
+  brokers (paho.golang autopaho) as an app module (`mqtt.<name>`): QoS 1
+  with manual acknowledgement, Receive Maximum as flow control, shared
+  subscriptions, persistent sessions for redelivery, dead letter topic.
+- `compose.yaml` runs EMQX 5.8 (MQTT on 11883); `CHASSIS_TEST_MQTT_URL`
+  points the integration tests at it.
+
 - Integration tests for `observability`: spans of an http server reach a
   Jaeger collector over OTLP with the caller's trace and the service name,
   and `/metrics` on the admin server serves the module, HTTP and resource

@@ -23,5 +23,6 @@
 - Benchmarks for hot paths use `b.ReportAllocs()`.
 - Focused run: `go test ./app -run TestX -count=1`. Adapters with their own
   `go.mod` (`transport/grpc`, `transport/fiber`, `database/sqldb`,
-  `database/redb`) are tested from their folder
+  `database/redb`, `resilience`, `messaging`, `messaging/redisstream`,
+  `messaging/mqtt`, ...) are tested from their folder
   or with `make test`, which runs every module in `go.work`.

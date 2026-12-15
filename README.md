@@ -19,8 +19,8 @@ stopped, so each service does not re-solve the same runtime problems:
 - Deterministic module lifecycle with dependency ordering, rollback and
   graceful shutdown
 - Config, structured logging (`log/slog`), health/readiness/liveness
-- HTTP transport and infrastructure adapters (PostgreSQL, Redis, …) as
-  separate Go modules
+- HTTP transport and infrastructure adapters (PostgreSQL, MySQL, Redis,
+  Redis Streams, MQTT/EMQX, …) as separate Go modules
 - OpenTelemetry-based observability and resilience building blocks
 - `chassistest`: fake modules, lifecycle assertions and leak detection for
   services built on the chassis

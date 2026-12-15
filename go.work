@@ -7,7 +7,11 @@ use (
 	./database/redb
 	./database/sqldb
 	./examples/orders
+	./messaging
+	./messaging/mqtt
+	./messaging/redisstream
 	./observability
+	./resilience
 	./transport/fiber
 	./transport/grpc
 )

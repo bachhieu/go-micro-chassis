@@ -1,7 +1,7 @@
 # Local dependencies for integration tests and examples: make dev-up starts
 # them and waits until they are healthy, make dev-down removes them with
-# their data. Ports are shifted (15432, 13306, 16379, 14317, 16686) so they
-# do not clash with services already running on the machine.
+# their data. Ports are shifted (15432, 13306, 16379, 14317, 16686, 11883,
+# 18083) so they do not clash with services already running on the machine.
 #
 # The credentials are for local development only.
 name: chassis-dev
@@ -61,6 +61,19 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # MQTT broker of messaging/mqtt; it accepts anonymous clients. The
+  # dashboard is at http://127.0.0.1:18083 (admin / public).
+  emqx:
+    image: emqx/emqx:5.8.9
+    ports:
+      - "127.0.0.1:11883:1883"
+      - "127.0.0.1:18083:18083"
+    healthcheck:
+      test: ["CMD", "/opt/emqx/bin/emqx", "ctl", "status"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
 
 configs:
   postgres-init:

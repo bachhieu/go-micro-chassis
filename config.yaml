@@ -142,3 +142,55 @@ workers:
 #       read_timeout: 3s
 #       write_timeout: 3s
 #       connect_timeout: 5s # bounds the ping in Init; > 0
+
+# ---------------------------------------------------------------------------
+# consumers: messaging/redisstream consumers
+# (redisstream.NewConsumer(name, handler)), one entry per consumer.
+# ---------------------------------------------------------------------------
+# consumers:
+#   order-events:
+#     client: cache # redb client, required
+#     stream: orders.events # required
+#     group: orders-service # required; the replicas share it
+#     consumer: "" # member name; empty: <host>-<pid>
+#     start_id: "$" # where a new group starts: "$" new entries, "0" all
+#     batch: 10 # entries read or claimed at once
+#     block: 2s # one read waits this long; Stop waits for it
+#     claim_idle: 1m # claim entries pending this long; > handler_timeout; 0: off
+#     max_deliveries: 5 # claimed more often: dead letter, handler not run
+#     concurrency: 1 # handlers at once; > 1 loses ordering
+#     handler_timeout: 30s # per call; 0: none
+#     retry: # in-process retries of a failing handler (resilience/retry)
+#       max_attempts: 3 # every call counts; 1: no retry
+#       initial_interval: 100ms
+#       max_interval: 5s
+#       multiplier: 2 # >= 1
+#       jitter: 0.5 # 0 to 1
+#       max_elapsed: 30s # 0: only the context deadline
+#     dead_letter: orders.events.dlq # empty: failed messages are dropped
+
+# ---------------------------------------------------------------------------
+# mqtt: messaging/mqtt clients (mqtt.New(name, mqtt.WithSubscription(...))),
+# one MQTT v5 connection each, e.g. to EMQX.
+# ---------------------------------------------------------------------------
+# mqtt:
+#   telemetry:
+#     urls: ["mqtt://127.0.0.1:1883"] # required; tls://, ws://, wss:// too
+#     client_id: "" # stable per replica to resume a session; empty: <host>-<name>
+#     username: ""
+#     password: ${env:MQTT_PASSWORD}
+#     keep_alive: 30s
+#     connect_timeout: 10s # bounds the first connection, in Init
+#     session_expiry: 0s # keep the session and unacked messages this long; 0: none
+#     qos: 1 # 0 or 1, of subscriptions and Publish
+#     shared_group: "" # set: $share/<group>/<filter>, replicas split messages
+#     concurrency: 1 # handlers at once per subscription (Receive Maximum)
+#     handler_timeout: 30s
+#     retry: # in-process retries of a failing handler (resilience/retry)
+#       max_attempts: 3 # every call counts; 1: no retry
+#       initial_interval: 100ms
+#       max_interval: 5s
+#       multiplier: 2 # >= 1
+#       jitter: 0.5 # 0 to 1
+#       max_elapsed: 30s # 0: only the context deadline
+#     dead_letter: "" # topic of failed messages; empty: dropped
