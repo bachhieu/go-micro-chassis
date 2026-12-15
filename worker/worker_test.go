@@ -9,6 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
@@ -301,4 +303,41 @@ func TestPoolInApp(t *testing.T) {
 		t.Errorf("ran %d tasks, want 20 (drained on shutdown)", n.Load())
 	}
 	chassistest.AssertStopOrder(t, rec, "db") // the pool stops before db
+}
+
+func TestMetrics(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m := chassistest.NewMetrics(t)
+		p := newPool(worker.Config{Size: 1, QueueSize: 10}, worker.WithMeterProvider(m.Provider))
+		stop := start(t, p)
+
+		release := make(chan struct{})
+		_ = p.Submit(context.Background(), func(context.Context) error { <-release; return nil })
+		synctest.Wait()
+		_ = p.Submit(context.Background(), func(context.Context) error { return errors.New("smtp down") })
+		_ = p.Submit(context.Background(), func(context.Context) error { panic("nil map") })
+
+		pool := attribute.String("pool", "jobs")
+		if v, _ := m.Value(t, "chassis.worker.queue.length", pool); v != 2 {
+			t.Errorf("queue length = %v, want 2", v)
+		}
+		close(release)
+		synctest.Wait()
+		hold := make(chan struct{})
+		_ = p.Submit(context.Background(), func(context.Context) error { <-hold; return nil })
+		synctest.Wait()
+		_ = p.Submit(context.Background(), func(context.Context) error { return nil })
+		go func() { synctest.Wait(); close(hold) }()
+		_ = stop(context.Background()) // drain: false, the queued task is dropped
+
+		for result, want := range map[string]float64{"ok": 2, "error": 1, "panic": 1, "dropped": 1} {
+			if v, _ := m.Value(t, "chassis.worker.tasks", pool, attribute.String("result", result)); v != want {
+				t.Errorf("tasks{result=%s} = %v, want %v", result, v, want)
+			}
+		}
+		if v, _ := m.Value(t, "chassis.worker.task.duration", pool); v != 4 {
+			t.Errorf("task.duration count = %v, want 4", v)
+		}
+	})
 }

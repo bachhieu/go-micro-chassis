@@ -7,6 +7,26 @@ commit tương ứng.
 
 - [ ] Làm banner khởi động đẹp hơn (`app/banner.go`).
 
+## Config
+
+- [ ] Nguồn config cắm thêm: `config.WithSource(name, func(ctx) (map[string]any, error))`
+      cho Vault, Consul, etcd, AWS AppConfig. Thứ tự ưu tiên:
+      struct → defaults → file → source → env → overrides; tham chiếu `${...}`
+      vẫn được giải sau khi gộp. Mặc định vẫn giữ file làm manifest, chỉ dùng
+      khi tổ chức bắt buộc config tập trung (cân nhắc: mất review qua git,
+      Vault thành điểm chết khi khởi động).
+- [ ] `app.WithConfigOptions(...)`: truyền `WithSecretProvider`/`WithSource`
+      vào bootstrap của `app.New` mà vẫn giữ `--config` và tự tìm `config.yaml`.
+- [ ] Hook xoay vòng secret (rotation): module nhận secret mới khi Vault đổi.
+
+## Observability
+
+- [ ] Chạy và sửa test của module `observability`
+      (`observability/observability_test.go`, đang `t.Skip`): kiểm tra
+      `/metrics` có `chassis_module_up`, `chassis_worker_tasks_total`,
+      `target_info{service_name=...}`, metrics Go runtime/process. Lần chạy
+      đầu chậm vì phải biên dịch OTel SDK + Prometheus với `-race`.
+
 ## Logging
 
 - [ ] Quy chuẩn log: xác định log những metric nào.

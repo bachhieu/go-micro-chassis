@@ -64,6 +64,8 @@ type Server struct {
 	handler http.Handler
 	cfg     Config
 	addrSet bool // WithAddr was given: it wins over the config
+	cfgSet  bool // WithConfig was given: the config section is not read
+	noLog   bool // WithoutAccessLog was given
 	health  health.Prober
 	log     logger.Logger
 
@@ -92,6 +94,22 @@ func WithAddr(addr string) Option {
 		s.cfg.Addr = addr
 		s.addrSet = true
 	}
+}
+
+// WithConfig sets the whole config and skips the config section, e.g. for a
+// server whose section is read by its owner. An empty Addr still falls back
+// to app.addr, then DefaultAddr.
+func WithConfig(c Config) Option {
+	return func(s *Server) {
+		s.cfg = c
+		s.cfgSet = true
+	}
+}
+
+// WithoutAccessLog serves without the access log, e.g. for an admin server
+// scraped every few seconds.
+func WithoutAccessLog() Option {
+	return func(s *Server) { s.noLog = true }
 }
 
 // WithHealth serves the probes from p (pass the app): GET /healthz from
@@ -131,8 +149,10 @@ func (s *Server) Name() string { return s.name }
 // app.addr from ctx, then DefaultAddr.
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
-	if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
-		return fmt.Errorf("httpserver %s: %w", s.name, err)
+	if !s.cfgSet {
+		if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+			return fmt.Errorf("httpserver %s: %w", s.name, err)
+		}
 	}
 	if s.addrSet {
 		cfg.Addr = s.cfg.Addr
@@ -221,10 +241,22 @@ func (s *Server) Addr() string {
 	return s.ln.Addr().String()
 }
 
+// ListenAddr returns the configured address, known after Init. App uses it
+// to fail startup when two servers share a port (app.Listener).
+func (s *Server) ListenAddr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Addr
+}
+
 // routes is the handler served: health probes outside the middleware, so
 // they are not access-logged, then the middleware around the handler.
 func (s *Server) routes() http.Handler {
-	h := RequestID(AccessLog(s.log, Recover(s.log, s.handler)))
+	h := Recover(s.log, s.handler)
+	if !s.noLog {
+		h = AccessLog(s.log, h)
+	}
+	h = RequestID(h)
 	if s.health == nil {
 		return h
 	}

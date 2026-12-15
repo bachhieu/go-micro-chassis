@@ -16,17 +16,17 @@ import (
 // binary was built outside a repository, with -buildvcs=false, or by go run.
 type Build struct {
 	// Module is the main module path.
-	Module string
+	Module string `json:"module"`
 	// Version is the main module version, "(devel)" for a local build.
-	Version string
+	Version string `json:"version"`
 	// Commit is the VCS revision.
-	Commit string
+	Commit string `json:"commit"`
 	// Time is the commit time.
-	Time time.Time
+	Time time.Time `json:"time,omitzero"`
 	// Dirty reports uncommitted changes at build time.
-	Dirty bool
+	Dirty bool `json:"dirty"`
 	// GoVersion is the Go version that built the binary.
-	GoVersion string
+	GoVersion string `json:"go_version"`
 }
 
 // ShortCommit returns the first 12 characters of Commit, plus "-dirty"

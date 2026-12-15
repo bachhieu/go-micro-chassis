@@ -23,6 +23,8 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/metric"
+
 	"github.com/robfig/cron/v3"
 
 	"github.com/bachhieu/go-micro-chassis/app"
@@ -69,6 +71,8 @@ type job struct {
 	disabled bool
 	schedule cron.Schedule
 
+	attrs metric.MeasurementOption // scheduler and job, for metrics
+
 	// guarded by Scheduler.mu
 	running map[*run]struct{}
 	stats   Stats
@@ -108,6 +112,10 @@ type Scheduler struct {
 	cancel context.CancelFunc
 	loops  sync.WaitGroup // one per enabled job
 	runs   sync.WaitGroup // running jobs
+
+	meterProvider metric.MeterProvider // nil: the global provider
+	metrics       *schedulerMetrics
+	metricsDone   sync.Once
 }
 
 var _ app.Module = (*Scheduler)(nil)
@@ -221,7 +229,14 @@ func (s *Scheduler) Init(context.Context) error {
 		}
 		j.schedule = sched
 	}
-	s.cfg, s.loc, s.init = cfg, loc, true
+	for _, j := range s.jobs {
+		j.attrs = s.jobAttrs(j.name, "")
+	}
+	m, err := s.newMetrics()
+	if err != nil {
+		return err
+	}
+	s.cfg, s.loc, s.init, s.metrics = cfg, loc, true, m
 	return nil
 }
 
@@ -254,6 +269,11 @@ func (s *Scheduler) Stop(ctx context.Context) error {
 	default:
 		close(s.stop)
 	}
+	defer s.metricsDone.Do(func() {
+		if s.metrics != nil {
+			s.metrics.unregister()
+		}
+	})
 	if s.base == nil {
 		return nil // never started
 	}
@@ -309,6 +329,7 @@ func (s *Scheduler) fire(base context.Context, j *job) {
 		case OverlapSkip:
 			j.stats.Skipped++
 			s.mu.Unlock()
+			s.metrics.skipped(base, s, j)
 			s.log.Warn(base, "scheduled job skipped: previous run still running", "scheduler", s.name, "job", j.name)
 			return
 		case OverlapReplace:
@@ -351,13 +372,15 @@ func (s *Scheduler) run(ctx context.Context, j *job, r *run) {
 
 	s.mu.Lock()
 	delete(j.running, r)
-	j.stats.LastDuration = time.Since(begin)
+	took := time.Since(begin)
+	j.stats.LastDuration = took
 	if err != nil {
 		j.stats.Failures++
 	} else {
 		j.stats.LastSuccess = time.Now()
 	}
 	s.mu.Unlock()
+	s.metrics.record(ctx, s, j, err, took)
 
 	if err == nil {
 		return

@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Port conflict detection: modules that implement `app.Listener`
+  (`ListenAddr`) are compared after Init; two on one port fail startup with
+  `apperr.CodeAddrConflict` before anything binds (an optional one is
+  skipped). The http, fiber and grpc servers implement it.
+- Metrics through the OpenTelemetry API (no-op until an SDK is installed):
+  `chassis.module.up`, `chassis.degraded.modules`, `chassis.worker.*`,
+  `chassis.scheduler.*`; `WithMeterProvider` on app, worker and scheduler;
+  `chassistest.NewMetrics` reads them in tests.
+- `admin`: admin server on `127.0.0.1:9090` by default (`servers.admin`):
+  probes, `/buildinfo`, extra handlers such as `/metrics`, `/debug/pprof/`
+  only with `pprof: true`.
+- `observability` (own Go module): OTel metrics SDK with the Prometheus
+  exporter, Go runtime and process collectors; `Handler()` serves
+  `/metrics`.
+- `httpserver.WithConfig` and `httpserver.WithoutAccessLog`; JSON tags on
+  `buildinfo.Build`.
 - `database/sqldb` (package `sqldb`, own Go module): named SQL clients as
   `*sql.DB`, per ADR 0003. Each client picks its `driver`: `postgres` (pgx)
   or `mysql` (go-sql-driver/mysql).

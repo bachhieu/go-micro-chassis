@@ -9,6 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
@@ -278,5 +280,44 @@ func TestSchedulerInApp(t *testing.T) {
 		if n.Load() != 5 {
 			t.Errorf("tick ran %d times in 5s, want 5", n.Load())
 		}
+	})
+}
+
+func TestMetrics(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m := chassistest.NewMetrics(t)
+		s := newScheduler(scheduler.WithMeterProvider(m.Provider))
+		_ = s.Add("tick", "@every 1m", func(context.Context) error { return nil })
+		_ = s.Add("broken", "@every 1m", func(context.Context) error { panic("nil map") })
+		_ = s.Add("slow", "@every 1m", func(ctx context.Context) error { <-ctx.Done(); return nil })
+		stop := start(t, s)
+		advance(2*time.Minute + time.Second)
+
+		job := func(name string) []attribute.KeyValue {
+			return []attribute.KeyValue{attribute.String("scheduler", "jobs"), attribute.String("job", name)}
+		}
+		runs := func(name, result string) float64 {
+			v, _ := m.Value(t, "chassis.scheduler.runs", append(job(name), attribute.String("result", result))...)
+			return v
+		}
+		if runs("tick", "ok") != 2 || runs("broken", "panic") != 2 || runs("slow", "skipped") != 1 {
+			t.Errorf("runs: tick ok %v (want 2), broken panic %v (want 2), slow skipped %v (want 1)",
+				runs("tick", "ok"), runs("broken", "panic"), runs("slow", "skipped"))
+		}
+		if v, _ := m.Value(t, "chassis.scheduler.run.duration", job("tick")...); v != 2 {
+			t.Errorf("run.duration count = %v, want 2", v)
+		}
+		want := float64(time.Now().Add(-time.Second).Unix())
+		if v, _ := m.Value(t, "chassis.scheduler.last.success", job("tick")...); v != want {
+			t.Errorf("last.success = %v, want %v", v, want)
+		}
+		if _, ok := m.Value(t, "chassis.scheduler.last.success", job("broken")...); ok {
+			t.Error("last.success reported for a job that never succeeded")
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_ = stop(ctx)
 	})
 }

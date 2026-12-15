@@ -23,6 +23,9 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
@@ -68,6 +71,10 @@ type Pool struct {
 	wg      sync.WaitGroup // running workers
 	discard atomic.Bool    // workers drop the queued tasks
 	dropped atomic.Int64   // tasks dropped by workers
+
+	meterProvider metric.MeterProvider // nil: the global provider
+	metrics       *poolMetrics
+	metricsDone   sync.Once
 }
 
 var _ app.Module = (*Pool)(nil)
@@ -121,10 +128,15 @@ func (p *Pool) Init(context.Context) error {
 	if cfg.Size < 1 || cfg.QueueSize < 0 || cfg.TaskTimeout < 0 {
 		return fmt.Errorf("worker %s: invalid config %+v", p.name, cfg)
 	}
+	m, err := p.newMetrics()
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.cfg = cfg
 	p.queue = make(chan job, cfg.QueueSize)
+	p.metrics = m
 	return nil
 }
 
@@ -175,7 +187,7 @@ func (p *Pool) Stop(ctx context.Context) error {
 		for range p.queue {
 			p.dropped.Add(1)
 		}
-		return p.droppedErr()
+		return p.droppedErr(ctx)
 	}
 	if !p.cfg.Drain {
 		p.discard.Store(true)
@@ -190,11 +202,20 @@ func (p *Pool) Stop(ctx context.Context) error {
 		<-done // running tasks see their context cancelled
 	}
 	p.cancel()
-	return p.droppedErr()
+	return p.droppedErr(ctx)
 }
 
-func (p *Pool) droppedErr() error {
-	if n := p.dropped.Load(); n > 0 {
+// droppedErr reports the dropped tasks, in the error and the metrics, and
+// ends the metrics of the pool.
+func (p *Pool) droppedErr(ctx context.Context) error {
+	n := p.dropped.Load()
+	p.metricsDone.Do(func() {
+		if n > 0 {
+			p.metrics.dropped(ctx, n)
+		}
+		p.metrics.unregister()
+	})
+	if n > 0 {
 		return fmt.Errorf("worker %s: %w: %d", p.name, ErrTasksDropped, n)
 	}
 	return nil
@@ -268,6 +289,7 @@ func (p *Pool) run(j job) {
 		defer cancelTimeout()
 	}
 
+	begin := time.Now()
 	err := func() (err error) {
 		defer func() {
 			if rec := recover(); rec != nil {
@@ -276,6 +298,7 @@ func (p *Pool) run(j job) {
 		}()
 		return j.task(ctx)
 	}()
+	p.metrics.record(ctx, err, time.Since(begin))
 	if err == nil {
 		return
 	}

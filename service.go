@@ -94,6 +94,15 @@ func (m transportModule) Init(ctx context.Context) error {
 	return nil
 }
 
+// ListenAddr forwards the transport's configured address, if it has one, so
+// App can detect two transports on one port (app.Listener).
+func (m transportModule) ListenAddr() string {
+	if l, ok := m.t.(app.Listener); ok {
+		return l.ListenAddr()
+	}
+	return ""
+}
+
 func (m transportModule) Start(ctx context.Context, ready func()) error {
 	return m.t.Serve(ctx, ready) //nolint:wrapcheck // lifecycle wraps it in *apperr.Error
 }

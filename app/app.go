@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/metric"
+
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/app/health"
@@ -135,6 +137,8 @@ type App struct {
 
 	healthTimeout time.Duration
 	healthTTL     time.Duration
+
+	meterProvider metric.MeterProvider // nil: the global provider
 
 	closeLog     func() // closes the log file opened by New; nil if none
 	closeLogOnce sync.Once
@@ -383,6 +387,11 @@ func (a *App) Run(ctx context.Context) (err error) {
 	base := context.WithoutCancel(ctx)
 	runs := a.newRuns(base)
 	exits := make(chan *moduleRun, len(runs))
+	if unregister, err := a.registerMetrics(runs); err != nil {
+		a.log.Warn(ctx, "app metrics disabled", "err", err)
+	} else {
+		defer unregister()
+	}
 
 	a.log.Info(ctx, "app starting", "app", a.cfg, "build", buildinfo.Read(), "modules", moduleNames(runs))
 
@@ -505,6 +514,18 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 			continue
 		}
 		if failure := a.handleStartupError(ctx, r, err); failure != nil || interrupted(err) {
+			return failure
+		}
+	}
+
+	// Two servers on one port: fail before anything binds. An optional
+	// module is skipped instead; it was initialized, so Stop still runs.
+	for {
+		r, err := checkAddrs(runs)
+		if err == nil {
+			break
+		}
+		if failure := a.handleStartupError(ctx, r, err); failure != nil {
 			return failure
 		}
 	}

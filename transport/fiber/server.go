@@ -241,6 +241,14 @@ func (s *Server) Addr() string {
 	return s.ln.Addr().String()
 }
 
+// ListenAddr returns the configured address, known after Init. App uses it
+// to fail startup when two servers share a port (app.Listener).
+func (s *Server) ListenAddr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Addr
+}
+
 // App returns the fiber.App built by Init, or nil before Init.
 func (s *Server) App() *fiber.App {
 	s.mu.Lock()
