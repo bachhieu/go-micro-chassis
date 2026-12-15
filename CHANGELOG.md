@@ -9,6 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Chassis self-observability metrics: `chassis.module.state` (one series
+  per lifecycle state: created, initialized, running, stopping, stopped,
+  failed), `chassis.lifecycle.transitions`, `chassis.startup.duration` and
+  `chassis.shutdown.duration` per module, `chassis.registration.errors`
+  (duplicate, after_run, invalid), `chassis.health.check.status` (set each
+  time Health runs) and `chassis.version`. Transitions and registration
+  errors are counted from the start, so those that happen before the
+  metrics SDK is installed are not lost. The "module ready" and "module
+  stopped" log entries carry `took`, and every app log entry carries the
+  chassis version (`chassis`). `buildinfo.Build.Chassis` reports it.
+- `sqldb` and `redb` trace every database call as a child of the span in
+  the context (otelsql, redisotel) and report pool metrics per client
+  (`db.sql.connection.*`, `db.client.connections.*`) and
+  `db.client.operation.duration`. Argument values and Redis commands'
+  arguments are never recorded; SQL text is, unless
+  `sqldb.WithoutQueryText`. Pings (health checks) are not traced. New
+  options `WithTracerProvider` and `WithMeterProvider` on both.
+- `observability.logs` (off by default; `enabled`, `protocol` grpc|http,
+  `endpoint`): exports the slog records over OTLP through the otelslog
+  bridge, with the trace context, next to stdout and the log file. The
+  OTLP path is redacted like the logger's own handlers (`log.redact_keys`
+  included); log sampling does not apply to it. `logger.RedactHandler`
+  wraps any handler with that redaction. The root `config.yaml` now
+  documents the whole `observability` section.
+- `resilience/singleflight`: `Group[T].Do` coalesces concurrent calls
+  with the same key; a caller that gives up does not cancel the shared
+  call, and a panic is returned to every caller as an error.
+  `resilience/timeout`: `Do`/`DoValue` bound one call within the caller's
+  deadline (`ErrTimeout` wraps `context.DeadlineExceeded`) and `Reserve`
+  keeps part of the budget for the work after the call.
+- Consumer backlog metrics: `chassis.messaging.consumer.lag` and
+  `chassis.messaging.consumer.pending`, queried from the broker on each
+  collection through `messaging.Processor.RegisterBacklog`. The Redis
+  Streams consumer reports its group's lag and pending entries (XINFO
+  GROUPS; lag needs Redis 7).
+- `observability.metrics.cardinality_limit` (default 2000, the SDK's):
+  caps the series of each metric; extra attribute sets go to one
+  `otel_metric_overflow="true"` series. `docs/metrics.md` sets the label
+  policy and lists the chassis metrics with their labels.
+- `observability/monitoring`: sample Grafana dashboard and Prometheus
+  alerting rules (golden signals, chassis lifecycle, background work,
+  dependencies, Go runtime).
 - Optional modules whose Init failed are retried while the app runs
   (backoff 1s doubling to 30s): once Init succeeds the module is started,
   leaves `Degraded` and gets its health check. `WithOptionalRetry`,
@@ -141,6 +183,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A logger derived from `logger.Default()` with `With` keeps writing with
+  the `slog.Default()` of each call, instead of the one at `With` time, so
+  a handler installed later (OTLP log export) gets the app's records too.
 - **Breaking:** the logger reads `trace_id` and `span_id` from the
   OpenTelemetry span in the context; `logger.WithTrace` and
   `logger.TraceFrom` are removed.

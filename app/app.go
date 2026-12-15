@@ -142,6 +142,11 @@ type App struct {
 	healthTTL     time.Duration
 
 	meterProvider metric.MeterProvider // nil: the global provider
+	metrics       *appMetrics          // set while the app metrics are registered
+
+	// Guarded by mu: counts reported by the app metrics once they exist.
+	transitions map[transition]int64
+	regErrors   map[string]int64 // by reason
 
 	closeLog     func() // closes the log file opened by New; nil if none
 	closeLogOnce sync.Once
@@ -225,6 +230,9 @@ func New(opts ...Option) *App {
 	a.cfg, a.cfgErr = resolveConfig(a.cfg, loadConfigSection, os.Getenv, os.Hostname)
 	a.retry = a.retry.merge(a.cfg.OptionalRetry) // config wins over the options
 	a.log = a.log.With(a.cfg.Attrs()...)
+	if v := buildinfo.Read().Chassis; v != "" {
+		a.log = a.log.With("chassis", v)
+	}
 	return a
 }
 
@@ -251,6 +259,7 @@ func (a *App) RegisterOptional(modules ...Module) error {
 
 func (a *App) register(c registry.Criticality, modules []Module) error {
 	if err := a.reg.Add(c, modules...); err != nil {
+		a.countRegistrationError(err)
 		return &apperr.Error{Phase: apperr.PhaseRegister, Code: apperr.CodeRegisterFailed, Cause: err}
 	}
 	return nil
@@ -407,7 +416,7 @@ func (a *App) Run(ctx context.Context) (err error) {
 	if failure == nil && startupCtx.Err() == nil {
 		// After Init, so a metrics SDK installed by a module (observability)
 		// is the provider used.
-		if unregister, err := a.registerMetrics(runs); err != nil {
+		if unregister, err := a.registerMetrics(ctx, runs); err != nil {
 			a.log.Warn(ctx, "app metrics disabled", "err", err)
 		} else {
 			defer unregister()
@@ -470,6 +479,9 @@ type moduleRun struct {
 	name     string
 	optional bool
 
+	state       moduleState   // written by the Run goroutine under App.mu
+	startupTook time.Duration // Validate + Init + Start until ready
+
 	// ctx is cancelled only to abort the module hard (timeouts).
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -497,6 +509,7 @@ func (a *App) newRuns(base context.Context) []*moduleRun {
 			m:         e.Module,
 			name:      e.Module.Name(),
 			optional:  e.Criticality == registry.Optional,
+			state:     moduleCreated,
 			ctx:       ctx,
 			cancel:    cancel,
 			startDone: make(chan struct{}),
@@ -523,7 +536,9 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 		if !ok {
 			continue
 		}
+		begin := time.Now()
 		err := a.callWithTimeout(ctx, r, apperr.PhaseValidate, apperr.CodeValidateFailed, v.Validate)
+		r.startupTook += time.Since(begin)
 		if failure := a.handleStartupError(ctx, r, err); failure != nil || interrupted(err) {
 			return failure
 		}
@@ -533,9 +548,12 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 		if r.skipped {
 			continue
 		}
+		begin := time.Now()
 		err := a.callWithTimeout(ctx, r, apperr.PhaseInit, apperr.CodeInitFailed, r.m.Init)
+		r.startupTook += time.Since(begin)
 		if err == nil {
 			r.initialized = true
+			a.setModuleState(r, moduleInitialized)
 			continue
 		}
 		if failure := a.handleStartupError(ctx, r, err); failure != nil || interrupted(err) {
@@ -561,14 +579,18 @@ func (a *App) startup(ctx context.Context, runs []*moduleRun, exits chan<- *modu
 		if r.skipped {
 			continue
 		}
+		begin := time.Now()
 		err := a.start(ctx, r, exits)
+		r.startupTook += time.Since(begin)
 		if err == nil {
-			a.log.Info(ctx, "module ready", "module", r.name)
+			a.setModuleState(r, moduleRunning)
+			a.log.Info(ctx, "module ready", "module", r.name, "took", r.startupTook.Round(time.Microsecond))
 			continue
 		}
 		if interrupted(err) {
 			return nil
 		}
+		a.setModuleState(r, moduleFailed)
 		if r.optional && !errors.Is(err.Cause, errStartupDeadline) {
 			a.markDegraded(ctx, r, err) // stays initialized: Stop is still called
 			continue
@@ -589,9 +611,11 @@ func (a *App) handleStartupError(ctx context.Context, r *moduleRun, err *apperr.
 		return nil
 	case r.optional && !errors.Is(err.Cause, errStartupDeadline):
 		r.skipped = true
+		a.setModuleState(r, moduleFailed)
 		a.markDegraded(ctx, r, err)
 		return nil
 	default:
+		a.setModuleState(r, moduleFailed)
 		a.logFailure(ctx, err)
 		return err
 	}
@@ -689,6 +713,7 @@ func (a *App) wait(ctx context.Context, exits chan *moduleRun, rt *retrier) *app
 			default:
 				err.Cause = r.startErr.Cause
 			}
+			a.setModuleState(r, moduleFailed)
 			if r.optional {
 				a.markDegraded(ctx, r, err)
 				continue
@@ -712,12 +737,27 @@ func (a *App) stopAll(base context.Context, runs []*moduleRun) []*apperr.Error {
 			r.cancel()
 			continue
 		}
+		// A module that failed stays failed; Stop still releases what it holds.
+		failed := r.state == moduleFailed
+		if !failed {
+			a.setModuleState(r, moduleStopping)
+		}
+		begin := time.Now()
 		err := a.stop(ctx, r)
+		took := time.Since(begin)
 		r.cancel()
+		a.mu.Lock()
+		m := a.metrics
+		a.mu.Unlock()
+		m.recordShutdown(ctx, r.name, took)
 		if err == nil {
-			a.log.Info(ctx, "module stopped", "module", r.name)
+			if !failed {
+				a.setModuleState(r, moduleStopped)
+			}
+			a.log.Info(ctx, "module stopped", "module", r.name, "took", took.Round(time.Microsecond))
 			continue
 		}
+		a.setModuleState(r, moduleFailed)
 		if r.optional {
 			a.log.Warn(ctx, "optional module failed to stop", "err", err)
 			continue
@@ -894,7 +934,7 @@ func (a *App) buildChecker(runs []*moduleRun) *health.Checker {
 // The report holds no error message, so probe endpoints can return it.
 func (a *App) Health(ctx context.Context) health.Report {
 	a.mu.Lock()
-	state, checker, degraded := a.state, a.checker, slices.Clone(a.degraded)
+	state, checker, degraded, m := a.state, a.checker, slices.Clone(a.degraded), a.metrics
 	a.mu.Unlock()
 
 	switch state {
@@ -914,6 +954,7 @@ func (a *App) Health(ctx context.Context) health.Report {
 	for _, name := range degraded {
 		results = append(results, health.Result{Name: name, Status: health.StatusUnhealthy, Optional: true})
 	}
+	m.recordHealth(ctx, results)
 	return health.Aggregate(results)
 }
 

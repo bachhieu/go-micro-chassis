@@ -105,6 +105,29 @@ workers:
     drain: true # run queued tasks on shutdown, within the deadline
 
 # ---------------------------------------------------------------------------
+# observability: observability.Config (module observability.New()). The
+# Prometheus /metrics handler is always on; each OTLP export is off by
+# default. endpoint empty: OTEL_EXPORTER_OTLP_ENDPOINT, then localhost
+# (grpc 4317, http 4318); http:// means no TLS.
+# ---------------------------------------------------------------------------
+observability:
+  tracing: # spans over OTLP; off: the incoming trace context is still passed on
+    enabled: false
+    protocol: grpc # grpc | http
+    endpoint: "" # collector URL, e.g. http://otel-collector:4317
+    sampling_ratio: 1 # 0 to 1, share of new traces kept; callers' decisions are kept
+  metrics: # push over OTLP, next to the /metrics handler
+    enabled: false
+    protocol: grpc # grpc | http
+    endpoint: ""
+    interval: 30s # > 0, time between two pushes
+    cardinality_limit: 2000 # series per metric, on /metrics and the push; past it otel_metric_overflow="true"; 0: no limit
+  logs: # also send the slog records over OTLP; stdout and the log file keep them
+    enabled: false # redacted as log.redact_keys says; level as log.level; not sampled
+    protocol: grpc # grpc | http
+    endpoint: ""
+
+# ---------------------------------------------------------------------------
 # sql: database/sqldb (sqldb.InstallClientManager), one entry per client
 # under clients, got with sqldb.GetClient(name). Commented out: the
 # reference below fails config loading when the variable is not set.

@@ -113,7 +113,9 @@ type Option func(*options)
 // WithRetryIf retries only the errors for which fn returns true; the
 // others are returned at once, as if marked Permanent. By default every
 // error is retried except Permanent ones and the cancellation or deadline
-// of the context given to Do.
+// of the context given to Do. An attempt that ran out of its own timeout
+// (timeout.ErrTimeout) is retried while the context given to Do has time
+// left.
 func WithRetryIf(fn func(err error) bool) Option {
 	return func(o *options) { o.retryIf = fn }
 }

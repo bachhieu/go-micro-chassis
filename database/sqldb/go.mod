@@ -5,9 +5,15 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
+	github.com/XSAM/otelsql v0.44.0
 	github.com/bachhieu/go-micro-chassis v0.0.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
+	go.opentelemetry.io/otel v1.48.0
+	go.opentelemetry.io/otel/metric v1.48.0
+	go.opentelemetry.io/otel/sdk v1.48.0
+	go.opentelemetry.io/otel/sdk/metric v1.48.0
+	go.opentelemetry.io/otel/trace v1.48.0
 )
 
 require (
@@ -38,12 +44,7 @@ require (
 	github.com/mitchellh/copystructure v1.2.0 // indirect
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
-	go.opentelemetry.io/otel/metric v1.48.0 // indirect
-	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
-	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
-	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.uber.org/goleak v1.3.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.61.0 // indirect

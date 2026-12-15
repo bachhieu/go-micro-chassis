@@ -23,6 +23,19 @@
 // every client and fails if one is unreachable; Stop closes them. The
 // manager is an app.HealthChecker that pings every client.
 //
+// Every client is instrumented with OpenTelemetry (github.com/XSAM/otelsql):
+// a client span per query, exec, prepare and transaction, as a child of the
+// span in the context, so pass the request context (QueryContext, ...) to
+// keep the trace going from the transport to the database. Spans carry the
+// statement text (db.query.text) but never the argument values; use
+// placeholders, not values formatted into the SQL, or WithoutQueryText.
+// Pings, including health checks, are not traced. Each client reports
+// db.client.operation.duration and its pool stats as the db.sql.connection.*
+// metrics, labeled with the client name (db.client.connection.pool.name).
+// Spans and metrics go to the global providers, which drop them until an SDK
+// is installed (see package observability), or to those of
+// WithTracerProvider and WithMeterProvider.
+//
 // Init never runs migrations. Manager.Migrator applies them as a separate
 // step of the deploy (a migrate subcommand, a Kubernetes Job), and
 // WithMinSchemaVersion makes Init fail when the schema is older than the
@@ -40,8 +53,13 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/XSAM/otelsql"
 	_ "github.com/go-sql-driver/mysql" // registers the "mysql" database/sql driver
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -76,11 +94,14 @@ type Manager struct {
 	minVersions map[string]int64
 	// table replaces MigrationsTable; tests use their own.
 	table string
+	// otel holds the WithTracerProvider and WithMeterProvider options.
+	otel        []otelsql.Option
+	noQueryText bool
 
 	mu      sync.RWMutex
-	clients map[string]*sql.DB // guarded by mu; nil before Init and after Stop
-	drivers map[string]string  // guarded by mu: ClientConfig.Driver per client
-	ready   bool               // guarded by mu
+	clients map[string]client // guarded by mu; nil before Init and after Stop
+	drivers map[string]string // guarded by mu: ClientConfig.Driver per client
+	ready   bool              // guarded by mu
 }
 
 var (
@@ -130,6 +151,26 @@ func WithMinSchemaVersion(name string, version int64) Option {
 	}
 }
 
+// WithTracerProvider sets where the client spans go. The default is the
+// global provider (otel.GetTracerProvider).
+func WithTracerProvider(tp trace.TracerProvider) Option {
+	return func(m *Manager) { m.otel = append(m.otel, otelsql.WithTracerProvider(tp)) }
+}
+
+// WithMeterProvider sets where the db.client.operation.duration and
+// db.sql.connection.* metrics go. The default is the global provider
+// (otel.GetMeterProvider).
+func WithMeterProvider(mp metric.MeterProvider) Option {
+	return func(m *Manager) { m.otel = append(m.otel, otelsql.WithMeterProvider(mp)) }
+}
+
+// WithoutQueryText leaves the statement text (db.query.text) out of the
+// spans, e.g. for a service that cannot guarantee its SQL holds no values.
+// Argument values are never recorded.
+func WithoutQueryText() Option {
+	return func(m *Manager) { m.noQueryText = true }
+}
+
 // NewManager returns a manager that is not the package default: use it
 // where GetClient is not needed, or in tests that run in parallel.
 func NewManager(opts ...Option) *Manager {
@@ -159,13 +200,13 @@ func (m *Manager) Init(ctx context.Context) error {
 	}
 
 	names := sortedNames(cfg.Clients)
-	clients := make(map[string]*sql.DB, len(names))
+	clients := make(map[string]client, len(names))
 	for _, name := range names {
-		db, err := m.open(ctx, cfg.Clients[name])
+		c, err := m.open(ctx, name, cfg.Clients[name])
 		if err != nil {
 			return errors.Join(fmt.Errorf("sqldb %s: client %q: %w", m.section, name, err), closeAll(clients))
 		}
-		clients[name] = db
+		clients[name] = c
 	}
 	if err := m.checkSchemaVersions(ctx, cfg, clients); err != nil {
 		return errors.Join(fmt.Errorf("sqldb %s: %w", m.section, err), closeAll(clients))
@@ -182,13 +223,13 @@ func (m *Manager) Init(ctx context.Context) error {
 	return nil
 }
 
-func (m *Manager) checkSchemaVersions(ctx context.Context, cfg Config, clients map[string]*sql.DB) error {
+func (m *Manager) checkSchemaVersions(ctx context.Context, cfg Config, clients map[string]client) error {
 	for _, name := range sortedNames(m.minVersions) {
-		db, ok := clients[name]
+		c, ok := clients[name]
 		if !ok {
 			return fmt.Errorf("min schema version: %w: %q", ErrClientNotFound, name)
 		}
-		g := &Migrator{db: db, dialect: dialects[cfg.Clients[name].Driver], table: m.migrationsTable()}
+		g := &Migrator{db: c.db, dialect: dialects[cfg.Clients[name].Driver], table: m.migrationsTable()}
 		version, err := g.Version(ctx)
 		if err != nil {
 			return fmt.Errorf("client %q: %w", name, err)
@@ -213,26 +254,58 @@ func (m *Manager) migrationsTable() string {
 	return MigrationsTable
 }
 
-func (m *Manager) open(ctx context.Context, c ClientConfig) (*sql.DB, error) {
+// client is an open pool and the registration of its pool metrics.
+type client struct {
+	db    *sql.DB
+	stats metric.Registration
+}
+
+func (c client) close() error {
+	return errors.Join(c.stats.Unregister(), c.db.Close())
+}
+
+// systemNames maps ClientConfig.Driver to the db.system.name attribute.
+var systemNames = map[string]attribute.KeyValue{
+	DriverPostgres: semconv.DBSystemNamePostgreSQL,
+	DriverMySQL:    semconv.DBSystemNameMySQL,
+}
+
+func (m *Manager) open(ctx context.Context, name string, c ClientConfig) (client, error) {
 	driver := sqlDrivers[c.Driver]
 	if m.driver != "" {
 		driver = m.driver
 	}
-	db, err := sql.Open(driver, c.DSN.Reveal())
+	// The DSN holds the password: never pass it to otelsql.AttributesFromDSN,
+	// which keeps a key=value DSN whole.
+	opts := append(slices.Clone(m.otel),
+		otelsql.WithAttributes(systemNames[c.Driver], semconv.DBClientConnectionPoolName(name)),
+		otelsql.WithSpanOptions(otelsql.SpanOptions{
+			DisableErrSkip:       true,
+			DisableQuery:         m.noQueryText,
+			OmitConnResetSession: true,
+		}),
+	)
+	db, err := otelsql.Open(driver, c.DSN.Reveal(), opts...)
 	if err != nil {
-		return nil, fmt.Errorf("open: %w", err)
+		return client{}, fmt.Errorf("open: %w", err)
 	}
 	db.SetMaxOpenConns(c.MaxOpenConns)
 	db.SetMaxIdleConns(c.MaxIdleConns)
 	db.SetConnMaxLifetime(c.ConnMaxLifetime)
 	db.SetConnMaxIdleTime(c.ConnMaxIdleTime)
 
+	stats, err := otelsql.RegisterDBStatsMetrics(db, opts...)
+	if err != nil {
+		return client{}, errors.Join(fmt.Errorf("register pool metrics: %w", err), db.Close())
+	}
+	cl := client{db: db, stats: stats}
+
 	ctx, cancel := context.WithTimeout(ctx, c.ConnectTimeout)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
-		return nil, errors.Join(fmt.Errorf("ping: %w", err), db.Close())
+		return client{}, errors.Join(fmt.Errorf("ping: %w", err), cl.close())
 	}
-	return db, nil
+	return cl, nil
 }
 
 // Start returns at once: the clients are ready after Init.
@@ -262,7 +335,7 @@ func (m *Manager) Check(ctx context.Context) error {
 	}
 	var errs []error
 	for _, name := range sortedNames(clients) {
-		if err := ping(ctx, clients[name]); err != nil {
+		if err := ping(ctx, clients[name].db); err != nil {
 			errs = append(errs, fmt.Errorf("client %q: %w", name, err))
 		}
 	}
@@ -297,17 +370,17 @@ func (m *Manager) Client(name string) (*sql.DB, error) {
 	if !m.ready {
 		return nil, fmt.Errorf("%w: %q", ErrClientNotReady, name)
 	}
-	db, ok := m.clients[name]
+	c, ok := m.clients[name]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrClientNotFound, name)
 	}
-	return db, nil
+	return c.db, nil
 }
 
-func closeAll(clients map[string]*sql.DB) error {
+func closeAll(clients map[string]client) error {
 	var errs []error
 	for _, name := range sortedNames(clients) {
-		if err := clients[name].Close(); err != nil {
+		if err := clients[name].close(); err != nil {
 			errs = append(errs, fmt.Errorf("client %q: close: %w", name, err))
 		}
 	}

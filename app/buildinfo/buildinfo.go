@@ -27,7 +27,13 @@ type Build struct {
 	Dirty bool `json:"dirty"`
 	// GoVersion is the Go version that built the binary.
 	GoVersion string `json:"go_version"`
+	// Chassis is the version of the chassis module linked into the binary,
+	// "(devel)" when it is built from a local checkout or a replace.
+	Chassis string `json:"chassis,omitempty"`
 }
+
+// ChassisModule is the module path of the chassis.
+const ChassisModule = "github.com/bachhieu/go-micro-chassis"
 
 // ShortCommit returns the first 12 characters of Commit, plus "-dirty"
 // when the tree had changes.
@@ -48,6 +54,9 @@ func (b Build) LogValue() slog.Value {
 	if b.Version != "" {
 		attrs = append(attrs, slog.String("version", b.Version))
 	}
+	if b.Chassis != "" {
+		attrs = append(attrs, slog.String("chassis", b.Chassis))
+	}
 	if b.Commit != "" {
 		attrs = append(attrs, slog.String("commit", b.ShortCommit()))
 	}
@@ -64,6 +73,7 @@ var buildOnce = sync.OnceValue(func() Build {
 		return b
 	}
 	b.Module, b.Version = info.Main.Path, info.Main.Version
+	b.Chassis = chassisVersion(info)
 	if info.GoVersion != "" {
 		b.GoVersion = info.GoVersion
 	}
@@ -79,6 +89,28 @@ var buildOnce = sync.OnceValue(func() Build {
 	}
 	return b
 })
+
+// chassisVersion returns the version of the chassis module in info: the
+// main module's when the binary is the chassis itself, else the dependency's,
+// "(devel)" when it is replaced by a local directory.
+func chassisVersion(info *debug.BuildInfo) string {
+	if info.Main.Path == ChassisModule {
+		return info.Main.Version
+	}
+	for _, d := range info.Deps {
+		if d.Path != ChassisModule {
+			continue
+		}
+		if d.Replace != nil {
+			if d.Replace.Version != "" {
+				return d.Replace.Version
+			}
+			return "(devel)"
+		}
+		return d.Version
+	}
+	return ""
+}
 
 // Read returns the build information of the running binary. It is read
 // once and cached.

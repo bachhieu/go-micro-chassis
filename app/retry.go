@@ -159,12 +159,15 @@ func (rt *retrier) stop() []*moduleRun {
 // Run goroutine.
 func (a *App) recoverModule(ctx context.Context, r *moduleRun, exits chan<- *moduleRun) {
 	r.initialized, r.skipped = true, false
+	a.setModuleState(r, moduleInitialized)
 	if err := a.start(ctx, r, exits); err != nil {
 		if !interrupted(err) {
+			a.setModuleState(r, moduleFailed)
 			a.log.Warn(ctx, "optional module started after retry failed, app degraded", "err", err)
 		}
 		return
 	}
+	a.setModuleState(r, moduleRunning)
 	a.mu.Lock()
 	a.degraded = slices.DeleteFunc(a.degraded, func(name string) bool { return name == r.name })
 	checker := a.checker

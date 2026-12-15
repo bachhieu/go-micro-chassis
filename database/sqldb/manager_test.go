@@ -71,6 +71,11 @@ func (c *fakeConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New
 func (c *fakeConn) Close() error                        { c.d.closed.Add(1); return nil }
 func (c *fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("not supported") }
 
+// ExecContext succeeds without doing anything, so tests can trace a query.
+func (c *fakeConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	return driver.RowsAffected(1), nil
+}
+
 // newTestManager returns a manager on a fake driver.
 func newTestManager(t *testing.T, opts ...Option) (*Manager, *fakeDriver) {
 	t.Helper()

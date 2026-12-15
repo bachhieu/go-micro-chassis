@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
@@ -267,5 +268,54 @@ func TestIntegrationStopWaitsForHandler(t *testing.T) {
 	}
 	if n := f.pending(); n != 0 {
 		t.Fatalf("%d entries pending, want the message acknowledged", n)
+	}
+}
+
+func TestIntegrationReportsBacklog(t *testing.T) {
+	f := newFixture(t)
+	for range 3 {
+		f.publish("queued")
+	}
+	metrics := chassistest.NewMetrics(t)
+	cfg := f.config()
+	cfg.Batch, cfg.Concurrency = 1, 1
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	c := redisstream.NewConsumer("events", func(ctx context.Context, _ *messaging.Message) error {
+		once.Do(func() { close(started) })
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil
+	}, redisstream.WithConfig(cfg), redisstream.WithClient(f.client), redisstream.WithLogger(logger.Nop()),
+		redisstream.WithProcessorOptions(messaging.WithMeterProvider(metrics.Provider)))
+	a := app.New(app.WithName("it"), app.WithBanner(false))
+	if err := a.Register(c); err != nil {
+		t.Fatal(err)
+	}
+	stop := chassistest.Start(t, a)
+	<-started
+
+	attrs := []attribute.KeyValue{
+		attribute.String("consumer", "events"),
+		attribute.String("messaging.system.name", "redis"),
+		attribute.String("messaging.destination.name", f.stream),
+	}
+	pending, ok := metrics.Value(t, "chassis.messaging.consumer.pending", attrs...)
+	if !ok || pending < 1 {
+		t.Fatalf("pending = %v (ok %v), want >= 1 while a handler holds an entry", pending, ok)
+	}
+	lag, ok := metrics.Value(t, "chassis.messaging.consumer.lag", attrs...)
+	if !ok {
+		t.Fatal("no lag reported")
+	}
+	if lag+pending != 3 {
+		t.Errorf("lag %v + pending %v, want 3 entries in all", lag, pending)
+	}
+
+	close(release)
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
 }

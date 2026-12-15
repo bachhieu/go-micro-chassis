@@ -6,6 +6,7 @@ commit tương ứng.
 ## Developer experience
 
 - [ ] Làm banner khởi động đẹp hơn (`app/banner.go`).
+- [ ] Hot reload.
 
 ## Config
 

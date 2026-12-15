@@ -139,6 +139,16 @@ If this file and the code disagree, stop and ask before "fixing" either.
   redaction).
 - Guard expensive log arguments with `log.Enabled(ctx, level)` in hot paths.
 
+## Metrics
+
+- Follow [`docs/metrics.md`](../../docs/metrics.md): labels only take a
+  small set of values known in advance (never IDs, raw paths, SQL, error
+  messages); detail goes to spans and logs.
+- Instruments come from an injectable `metric.MeterProvider`
+  (`WithMeterProvider`, default `otel.GetMeterProvider()`); list each
+  metric with its labels, as Prometheus names it, in that option's doc
+  comment.
+
 ## Examples
 
 - Examples live in `<package>/examples/` as a small `package main` program,

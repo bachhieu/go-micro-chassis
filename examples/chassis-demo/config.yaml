@@ -37,7 +37,7 @@ log:
   file:
     enabled: false
 
-# --- OpenTelemetry: traces and metrics. -------------------------------------
+# --- OpenTelemetry: traces, metrics, logs. ----------------------------------
 observability:
   tracing:
     enabled: true
@@ -49,6 +49,10 @@ observability:
     protocol: grpc
     endpoint: http://127.0.0.1:14317
     interval: 30s
+  logs:
+    enabled: false                         # Jaeger takes no logs: send them to an OpenTelemetry Collector
+    protocol: grpc
+    endpoint: http://127.0.0.1:14317
 
 # --- PostgreSQL (database/sqldb): required. ---------------------------------
 sql:

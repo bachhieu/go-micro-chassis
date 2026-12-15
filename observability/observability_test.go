@@ -2,10 +2,14 @@ package observability_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
@@ -115,6 +119,41 @@ func TestTracingConfig(t *testing.T) {
 	}
 }
 
+func TestLogsConfig(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		logs   observability.LogsConfig
+		wantLP bool
+	}{
+		{name: "off by default", logs: observability.DefaultConfig().Logs},
+		{name: "grpc", logs: observability.LogsConfig{Enabled: true, Protocol: "grpc", Endpoint: "http://127.0.0.1:4317"}, wantLP: true},
+		{name: "http", logs: observability.LogsConfig{Enabled: true, Protocol: "http", Endpoint: "http://127.0.0.1:4318"}, wantLP: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := observability.DefaultConfig()
+			cfg.Logs = tt.logs
+			obs := observability.New(observability.WithoutGlobal(), observability.WithConfig(cfg))
+			before := slog.Default()
+			if err := obs.Init(context.Background()); err != nil {
+				t.Fatalf("Init: %v", err) // the exporter connects lazily: no collector needed
+			}
+			if got := obs.LoggerProvider() != nil; got != tt.wantLP {
+				t.Errorf("LoggerProvider set = %v, want %v", got, tt.wantLP)
+			}
+			if slog.Default() != before {
+				t.Error("WithoutGlobal replaced slog.Default")
+			}
+			if err := obs.Stop(context.Background()); err != nil {
+				t.Errorf("Stop: %v", err)
+			}
+		})
+	}
+}
+
 func TestMetricsArePushedOverOTLP(t *testing.T) {
 	t.Parallel()
 
@@ -148,5 +187,33 @@ func TestMetricsArePushedOverOTLP(t *testing.T) {
 		}
 	default:
 		t.Fatal("no metrics pushed on Stop")
+	}
+}
+
+func TestCardinalityLimitFoldsExtraSeries(t *testing.T) {
+	t.Parallel()
+
+	cfg := observability.DefaultConfig()
+	cfg.Metrics.CardinalityLimit = 3
+	obs := observability.New(observability.WithoutGlobal(), observability.WithConfig(cfg))
+	if err := obs.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = obs.Stop(context.Background()) })
+
+	counter, err := obs.MeterProvider().Meter("test").Int64Counter("test.requests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		counter.Add(context.Background(), 1, metric.WithAttributes(attribute.Int("user", i)))
+	}
+
+	body := scrape(t, obs.Handler())
+	if got := strings.Count(body, "test_requests_total{"); got != 3 {
+		t.Errorf("test_requests_total has %d series, want the limit, 3:\n%s", got, body)
+	}
+	if !strings.Contains(body, `otel_metric_overflow="true"`) {
+		t.Errorf("no overflow series:\n%s", body)
 	}
 }

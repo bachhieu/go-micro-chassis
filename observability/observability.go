@@ -1,7 +1,8 @@
 // Package observability installs the OpenTelemetry SDK for a service: metrics
 // served in the Prometheus format and pushed over OTLP when
 // observability.metrics.enabled is set, and traces exported over OTLP when
-// observability.tracing.enabled is set. It is an app module: register it
+// observability.tracing.enabled is set, and log records exported over OTLP
+// when observability.logs.enabled is set. It is an app module: register it
 // first, so every other module reports to it.
 //
 //	obs := observability.New()
@@ -15,7 +16,10 @@
 // process metrics are included. The transports (http, fiber, grpc) read the
 // W3C traceparent of incoming requests through the global propagator Init
 // sets, and the logger adds the trace_id of the current span to every
-// record. The resource (service.name,
+// record. With logs enabled, slog.Default keeps writing to stdout (and the
+// log file) and also sends each record, redacted like the logger does, to
+// the OTel logger provider, with the trace context of the record's ctx.
+// The resource (service.name,
 // service.version, service.instance.id, deployment.environment.name) comes
 // from the app config.
 package observability
@@ -32,13 +36,16 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // Provider is the OpenTelemetry SDK of the service. It implements app.Module.
@@ -53,6 +60,9 @@ type Provider struct {
 
 	mp *sdkmetric.MeterProvider // built by Init
 	tp *sdktrace.TracerProvider // built by Init when tracing is enabled
+	lp *sdklog.LoggerProvider   // built by Init when logs are enabled
+
+	restoreLog func() // puts back the slog.Default replaced by Init; nil when not replaced
 }
 
 var _ app.Module = (*Provider)(nil)
@@ -60,9 +70,9 @@ var _ app.Module = (*Provider)(nil)
 // Option configures a Provider.
 type Option func(*Provider)
 
-// WithoutGlobal keeps the global providers and propagator unchanged; pass
-// MeterProvider and TracerProvider to the code to measure instead. Meant
-// for tests.
+// WithoutGlobal keeps the global providers, the propagator and
+// slog.Default unchanged; pass MeterProvider, TracerProvider and
+// LoggerProvider to the code to measure instead. Meant for tests.
 func WithoutGlobal() Option { return func(p *Provider) { p.global = false } }
 
 // New returns a Provider. Its Handler serves an empty registry until Init.
@@ -104,9 +114,19 @@ func (p *Provider) TracerProvider() trace.TracerProvider {
 	return p.tp
 }
 
+// LoggerProvider returns the SDK logger provider, nil before Init or when
+// logs are off.
+func (p *Provider) LoggerProvider() otellog.LoggerProvider {
+	if p.lp == nil {
+		return nil
+	}
+	return p.lp
+}
+
 // Init reads the config section, builds the SDK with the Prometheus
-// exporter and the OTLP trace exporter and, unless WithoutGlobal, makes
-// them the global providers, with the W3C propagator.
+// exporter and the OTLP trace and log exporters and, unless WithoutGlobal,
+// makes them the global providers, with the W3C propagator, and makes
+// slog.Default also send its records to the logger provider.
 func (p *Provider) Init(ctx context.Context) error {
 	cfg, err := p.readConfig()
 	if err != nil {
@@ -127,7 +147,10 @@ func (p *Provider) Init(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	opts := []sdkmetric.Option{sdkmetric.WithReader(exporter), sdkmetric.WithResource(res)}
+	opts := []sdkmetric.Option{
+		sdkmetric.WithReader(exporter), sdkmetric.WithResource(res),
+		sdkmetric.WithCardinalityLimit(cfg.Metrics.CardinalityLimit),
+	}
 	if cfg.Metrics.Enabled {
 		reader, err := newMetricReader(ctx, cfg.Metrics)
 		if err != nil {
@@ -141,11 +164,28 @@ func (p *Provider) Init(ctx context.Context) error {
 			return err
 		}
 	}
+	var logCfg logger.Config
+	if cfg.Logs.Enabled {
+		if logCfg, err = logSettings(); err != nil {
+			return err
+		}
+		if p.lp, err = newLoggerProvider(ctx, cfg.Logs, res); err != nil {
+			return err
+		}
+	}
 	if p.global {
 		// The global providers forward to the first SDK set; instruments
 		// and tracers created before Init (by app.New, ...) follow it.
 		otel.SetMeterProvider(p.mp)
 		setGlobalTracing(p.tp)
+		if p.lp != nil {
+			otel.SetLoggerProvider(p.lp)
+			restore, ok := bridgeSlog(p.lp, logCfg)
+			if !ok {
+				logger.Default().Warn(ctx, "log records not exported: slog.Default is not set by logger.Init", "module", p.name)
+			}
+			p.restoreLog = restore
+		}
 	}
 	return nil
 }
@@ -154,11 +194,23 @@ func (p *Provider) Init(ctx context.Context) error {
 // nil without calling ready makes it a passive module, ready at once.
 func (p *Provider) Start(context.Context, func()) error { return nil }
 
-// Stop flushes the pending spans and metrics and shuts the SDK down, within the
+// Stop puts back the slog.Default replaced by Init, then flushes the
+// pending log records, spans and metrics and shuts the SDK down, within the
 // deadline of ctx. The global providers keep pointing at it and record
 // nothing more.
 func (p *Provider) Stop(ctx context.Context) error {
 	var errs []error
+	// Unhook slog first: no record reaches the logger provider once it is
+	// shut down, and the records logged until now are in its batch.
+	if p.restoreLog != nil {
+		p.restoreLog()
+		p.restoreLog = nil
+	}
+	if p.lp != nil {
+		if err := p.lp.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("observability: logs shutdown: %w", err))
+		}
+	}
 	if p.tp != nil {
 		if err := p.tp.Shutdown(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("observability: tracing shutdown: %w", err))

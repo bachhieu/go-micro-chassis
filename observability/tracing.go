@@ -23,14 +23,40 @@ import (
 // Section is the config section of the module.
 const Section = "observability"
 
+// DefaultCardinalityLimit is the default of
+// observability.metrics.cardinality_limit, the OTel SDK's own default.
+const DefaultCardinalityLimit = 2000
+
 // Config is the section observability.
 type Config struct {
 	Tracing TracingConfig `koanf:"tracing"`
 	Metrics MetricsConfig `koanf:"metrics"`
+	Logs    LogsConfig    `koanf:"logs"`
+}
+
+// LogsConfig is observability.logs: it also sends the slog records over
+// OTLP; stdout (and the log file) keep getting them.
+//
+//	observability:
+//	  logs:
+//	    enabled: true
+//	    protocol: grpc                          # grpc | http
+//	    endpoint: http://otel-collector:4317    # empty: OTEL_EXPORTER_OTLP_ENDPOINT, then localhost
+type LogsConfig struct {
+	// Enabled exports the log records over OTLP, after the redaction of
+	// the logger.
+	Enabled bool `koanf:"enabled"`
+	// Protocol is grpc (port 4317) or http (port 4318).
+	Protocol string `koanf:"protocol" validate:"oneof=grpc http"`
+	// Endpoint is the collector URL; http:// means no TLS. Empty means the
+	// OTEL_EXPORTER_OTLP_ENDPOINT environment variable, then the
+	// exporter's localhost default.
+	Endpoint string `koanf:"endpoint"`
 }
 
 // MetricsConfig is observability.metrics: it pushes the metrics over OTLP,
-// next to the Prometheus Handler, which keeps serving them.
+// next to the Prometheus Handler, which keeps serving them, and caps their
+// cardinality.
 //
 //	observability:
 //	  metrics:
@@ -38,6 +64,7 @@ type Config struct {
 //	    protocol: grpc                          # grpc | http
 //	    endpoint: http://otel-collector:4317    # empty: OTEL_EXPORTER_OTLP_ENDPOINT, then localhost
 //	    interval: 30s
+//	    cardinality_limit: 2000                 # attribute sets per metric; 0: no limit
 type MetricsConfig struct {
 	// Enabled pushes the metrics over OTLP every Interval.
 	Enabled bool `koanf:"enabled"`
@@ -49,6 +76,12 @@ type MetricsConfig struct {
 	Endpoint string `koanf:"endpoint"`
 	// Interval is the time between two pushes.
 	Interval time.Duration `koanf:"interval" validate:"gt=0"`
+	// CardinalityLimit caps the attribute sets (series) of each metric,
+	// on /metrics and in the push alike. Past it, new attribute sets are
+	// added to one series with otel_metric_overflow="true", so totals stay
+	// right but the detail is lost: that series means a label has
+	// unbounded values. 0 means no limit.
+	CardinalityLimit int `koanf:"cardinality_limit" validate:"gte=0"`
 }
 
 // TracingConfig is observability.tracing:
@@ -75,12 +108,13 @@ type TracingConfig struct {
 	SamplingRatio float64 `koanf:"sampling_ratio" validate:"gte=0,lte=1"`
 }
 
-// DefaultConfig returns tracing and the metrics push off, OTLP over gRPC,
-// every trace sampled, a push every 30s.
+// DefaultConfig returns tracing, the metrics push and the logs export off,
+// OTLP over gRPC, every trace sampled, a push every 30s.
 func DefaultConfig() Config {
 	return Config{
 		Tracing: TracingConfig{Protocol: "grpc", SamplingRatio: 1},
-		Metrics: MetricsConfig{Protocol: "grpc", Interval: 30 * time.Second},
+		Metrics: MetricsConfig{Protocol: "grpc", Interval: 30 * time.Second, CardinalityLimit: DefaultCardinalityLimit},
+		Logs:    LogsConfig{Protocol: "grpc"},
 	}
 }
 

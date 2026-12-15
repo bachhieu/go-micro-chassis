@@ -20,6 +20,18 @@
 // Sentinel client depending on its config. Init creates and pings every
 // client and fails if one is unreachable; Stop closes them. The manager is
 // an app.HealthChecker that pings every client.
+//
+// Every client is instrumented with OpenTelemetry
+// (github.com/redis/go-redis/extra/redisotel): a client span per command or
+// pipeline, as a child of the span in the context, so pass the request
+// context to keep the trace going from the transport to Redis. Spans name
+// the command (get, set, ...) but never record its arguments, which hold
+// keys and values; AUTH and PING, sent by health checks, are not traced.
+// Each client reports its pool stats as the db.client.connections.* metrics,
+// labeled with the client name (pool.name), until Stop. Spans and metrics go
+// to the global providers, which drop them until an SDK is installed (see
+// package observability), or to those of WithTracerProvider and
+// WithMeterProvider.
 package redb
 
 import (
@@ -29,10 +41,14 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -65,10 +81,16 @@ type Manager struct {
 	log     logger.Logger
 	// dialer replaces the network dialer; tests use an in-memory server.
 	dialer func(ctx context.Context, network, addr string) (net.Conn, error)
+	// tracing and metrics hold the WithTracerProvider and WithMeterProvider
+	// options.
+	tracing []redisotel.TracingOption
+	metrics []redisotel.MetricsOption
 
 	mu      sync.RWMutex
 	clients map[string]redis.UniversalClient // guarded by mu; nil before Init and after Stop
-	ready   bool                             // guarded by mu
+	// done is closed by Stop to unregister the pool metrics of clients.
+	done  chan struct{} // guarded by mu
+	ready bool          // guarded by mu
 }
 
 var (
@@ -104,6 +126,18 @@ func WithLogger(l logger.Logger) Option {
 	}
 }
 
+// WithTracerProvider sets where the client spans go. The default is the
+// global provider (otel.GetTracerProvider).
+func WithTracerProvider(tp trace.TracerProvider) Option {
+	return func(m *Manager) { m.tracing = append(m.tracing, redisotel.WithTracerProvider(tp)) }
+}
+
+// WithMeterProvider sets where the db.client.connections.* metrics go. The
+// default is the global provider (otel.GetMeterProvider).
+func WithMeterProvider(mp metric.MeterProvider) Option {
+	return func(m *Manager) { m.metrics = append(m.metrics, redisotel.WithMeterProvider(mp)) }
+}
+
 // NewManager returns a manager that is not the package default: use it
 // where GetClient is not needed, or in tests that run in parallel.
 func NewManager(opts ...Option) *Manager {
@@ -133,25 +167,32 @@ func (m *Manager) Init(ctx context.Context) error {
 
 	names := sortedNames(cfg.Clients)
 	clients := make(map[string]redis.UniversalClient, len(names))
+	done := make(chan struct{})
 	for _, name := range names {
-		c, err := m.open(ctx, cfg.Clients[name])
+		c, err := m.open(ctx, name, cfg.Clients[name], done)
 		if err != nil {
+			close(done)
 			return errors.Join(fmt.Errorf("redb %s: client %q: %w", m.section, name, err), closeAll(clients))
 		}
 		clients[name] = c
 	}
 
 	m.mu.Lock()
-	m.clients, m.ready = clients, true
+	m.clients, m.done, m.ready = clients, done, true
 	m.mu.Unlock()
 	m.log.Info(ctx, "redis clients ready", "module", m.section, "clients", names)
 	return nil
 }
 
-func (m *Manager) open(ctx context.Context, c ClientConfig) (redis.UniversalClient, error) {
+// open creates and pings the client of that name; done unregisters its
+// pool metrics.
+func (m *Manager) open(ctx context.Context, name string, c ClientConfig, done chan struct{}) (redis.UniversalClient, error) {
 	opts := c.options()
 	opts.Dialer = m.dialer
 	client := redis.NewUniversalClient(opts)
+	if err := m.instrument(client, name, done); err != nil {
+		return nil, errors.Join(err, client.Close())
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, c.ConnectTimeout)
 	defer cancel()
@@ -161,16 +202,48 @@ func (m *Manager) open(ctx context.Context, c ClientConfig) (redis.UniversalClie
 	return client, nil
 }
 
+// instrument adds the tracing and metrics hooks to c. Arguments are left out
+// of the spans: they hold keys and values.
+func (m *Manager) instrument(c redis.UniversalClient, name string, done chan struct{}) error {
+	tracing := append(slices.Clone(m.tracing),
+		redisotel.WithDBStatement(false),
+		redisotel.WithCommandFilter(untraced),
+	)
+	if err := redisotel.InstrumentTracing(c, tracing...); err != nil {
+		return fmt.Errorf("instrument tracing: %w", err)
+	}
+	metrics := append(slices.Clone(m.metrics),
+		redisotel.WithPoolName(name),
+		redisotel.WithSemConvCompliantMetrics(true),
+		redisotel.WithCloseChan(done),
+	)
+	if err := redisotel.InstrumentMetrics(c, metrics...); err != nil {
+		return fmt.Errorf("instrument metrics: %w", err)
+	}
+	return nil
+}
+
+// untraced reports the commands left out of tracing: those of
+// redisotel.DefaultCommandFilter (AUTH, which holds the password) and PING,
+// sent by every health check.
+func untraced(cmd redis.Cmder) bool {
+	return redisotel.DefaultCommandFilter(cmd) || strings.EqualFold(cmd.Name(), "ping")
+}
+
 // Start returns at once: the clients are ready after Init.
 func (m *Manager) Start(context.Context, func()) error { return nil }
 
-// Stop closes every client; GetClient returns ErrClientNotReady from now on.
+// Stop closes every client and unregisters its pool metrics; GetClient
+// returns ErrClientNotReady from now on.
 // Register the manager before the transports so it stops after them.
 func (m *Manager) Stop(context.Context) error {
 	m.mu.Lock()
-	clients := m.clients
-	m.clients, m.ready = nil, false
+	clients, done := m.clients, m.done
+	m.clients, m.done, m.ready = nil, nil, false
 	m.mu.Unlock()
+	if done != nil {
+		close(done)
+	}
 	if err := closeAll(clients); err != nil {
 		return fmt.Errorf("redb %s: %w", m.section, err)
 	}

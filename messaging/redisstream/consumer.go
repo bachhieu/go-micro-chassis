@@ -22,6 +22,14 @@
 // MaxDeliveries times goes to the dead letter stream without running the
 // handler. A dead letter is written with XADD and acknowledged with XACK
 // in one MULTI transaction.
+//
+// # Backlog
+//
+// Each collection of the metrics runs XINFO GROUPS and reports the group's
+// lag (entries not yet delivered to the group; Redis 7 or later, and only
+// when Redis can compute it) and pending entries (delivered, not
+// acknowledged) as chassis.messaging.consumer.lag and .pending; see
+// messaging.Processor.RegisterBacklog.
 package redisstream
 
 import (
@@ -34,6 +42,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/bachhieu/go-micro-chassis/app"
@@ -60,6 +69,7 @@ type Consumer struct {
 	proc    *messaging.Processor
 	disp    *messaging.Dispatcher
 	lastErr atomic.Pointer[error] // last read or claim error, nil once one succeeds
+	backlog metric.Registration   // the backlog metrics, set by Init
 
 	mu       sync.Mutex
 	started  bool
@@ -148,9 +158,27 @@ func (c *Consumer) Init(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("redisstream %s: %w", c.name, err)
 	}
-	c.cfg, c.proc = cfg, proc
+	backlog, err := proc.RegisterBacklog(c.queryBacklog)
+	if err != nil {
+		return fmt.Errorf("redisstream %s: %w", c.name, err)
+	}
+	c.cfg, c.proc, c.backlog = cfg, proc, backlog
 	c.disp = messaging.NewDispatcher(proc, c.settle)
 	return nil
+}
+
+// queryBacklog reads the lag and pending count of the group (XINFO GROUPS).
+func (c *Consumer) queryBacklog(ctx context.Context) (messaging.Backlog, error) {
+	groups, err := c.client.XInfoGroups(ctx, c.cfg.Stream).Result()
+	if err != nil {
+		return messaging.Backlog{}, fmt.Errorf("xinfo groups %s: %w", c.cfg.Stream, err)
+	}
+	for _, g := range groups {
+		if g.Name == c.cfg.Group {
+			return messaging.Backlog{Destination: c.cfg.Stream, Lag: g.Lag, LagKnown: g.Lag >= 0, Pending: g.Pending}, nil
+		}
+	}
+	return messaging.Backlog{}, fmt.Errorf("group %s not found on %s", c.cfg.Group, c.cfg.Stream)
 }
 
 // Start reads and claims entries until Stop, and returns once they are
@@ -193,6 +221,9 @@ func (c *Consumer) Start(ctx context.Context, ready func()) error {
 // Stop stops reading, waits for the handlers in flight within the
 // deadline of ctx and leaves the client open: redb closes it.
 func (c *Consumer) Stop(ctx context.Context) error {
+	if c.backlog != nil {
+		_ = c.backlog.Unregister() // fails only for a callback already removed
+	}
 	c.mu.Lock()
 	select {
 	case <-c.stopping:

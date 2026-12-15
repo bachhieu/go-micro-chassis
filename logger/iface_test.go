@@ -131,3 +131,27 @@ func TestContextConfig(t *testing.T) {
 		})
 	}
 }
+
+// Not parallel: it replaces slog.Default.
+func TestDefaultWithFollowsSlogDefault(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	var first, second bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&first, nil)))
+	l := logger.Default().With("service", "orders").With("module", "db")
+	l.Info(context.Background(), "one")
+
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&second, nil)))
+	l.Info(context.Background(), "two")
+
+	for name, buf := range map[string]*bytes.Buffer{"first": &first, "second": &second} {
+		recs := decode(t, buf)
+		if len(recs) != 1 {
+			t.Fatalf("%s handler got %d records, want 1", name, len(recs))
+		}
+		if recs[0]["service"] != "orders" || recs[0]["module"] != "db" {
+			t.Errorf("%s handler record %v misses the With attrs", name, recs[0])
+		}
+	}
+}

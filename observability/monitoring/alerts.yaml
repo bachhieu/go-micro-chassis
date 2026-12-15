@@ -1,0 +1,200 @@
+# Sample Prometheus alerting rules for a service built on the chassis.
+#
+# Load with `rule_files: [alerts.yaml]`, or wrap the groups in a
+# PrometheusRule for the Prometheus Operator. Metric names are those of the
+# observability module's /metrics (OTel names converted by the Prometheus
+# exporter). Thresholds are starting points: tune them per service.
+#
+# Every alert keeps the job and instance labels so it names the service and
+# the pod. None uses a high-cardinality label (user, request ID, ...).
+groups:
+  - name: chassis-lifecycle
+    rules:
+      - alert: ChassisRequiredModuleDown
+        expr: chassis_module_up{criticality="required"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Required module {{ $labels.module }} is not running on {{ $labels.instance }}"
+          description: "A required module stopped; the app is shutting down or about to. Check the module failed log entry."
+
+      - alert: ChassisDegraded
+        expr: chassis_degraded_modules > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} runs degraded on {{ $labels.instance }}"
+          description: "{{ $value }} optional module(s) failed. The chassis retries their Init in the background; chassis_module_state{state=\"failed\"} == 1 names them."
+
+      - alert: ChassisModuleFlapping
+        expr: increase(chassis_lifecycle_transitions_total{to="failed"}[15m]) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Module {{ $labels.module }} failed {{ $value }} times in 15m on {{ $labels.instance }}"
+
+      - alert: ChassisSlowStartup
+        expr: |
+          histogram_quantile(0.95, sum by (le, job, module) (rate(chassis_startup_duration_seconds_bucket[30m]))) > 10
+        labels:
+          severity: info
+        annotations:
+          summary: "Module {{ $labels.module }} of {{ $labels.job }} takes over 10s to start"
+          description: "Close to the default startup timeout (15s); a dependency may be slow to connect."
+
+      - alert: MetricCardinalityOverflow
+        expr: count by (job, __name__) ({otel_metric_overflow="true"}) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.__name__ }} of {{ $labels.job }} hit the cardinality limit"
+          description: "A label of this metric takes unbounded values (see docs/metrics.md). Fix the label; raising observability.metrics.cardinality_limit only moves the problem."
+
+      - alert: ChassisHealthCheckFailing
+        expr: chassis_health_check_status{optional="false"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Health check {{ $labels.check }} fails on {{ $labels.instance }}"
+          description: "The readiness probe reports the pod not ready while this required check fails."
+
+  - name: chassis-golden-signals
+    rules:
+      - alert: HighHTTPErrorRate
+        expr: |
+          sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            /
+          sum by (job) (rate(http_server_request_duration_seconds_count[5m]))
+            > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} of HTTP requests fail with 5xx"
+
+      - alert: HighHTTPLatency
+        expr: |
+          histogram_quantile(0.99, sum by (le, job) (rate(http_server_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: HTTP p99 latency is {{ $value | humanizeDuration }}"
+
+      - alert: HighGRPCErrorRate
+        expr: |
+          sum by (job) (rate(rpc_server_call_duration_seconds_count{rpc_status_code=~"UNKNOWN|INTERNAL|UNAVAILABLE|DATA_LOSS|DEADLINE_EXCEEDED"}[5m]))
+            /
+          sum by (job) (rate(rpc_server_call_duration_seconds_count[5m]))
+            > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} of gRPC calls fail with a server error"
+
+  - name: chassis-background
+    rules:
+      - alert: WorkerTasksFailing
+        expr: |
+          sum by (job, pool) (rate(chassis_worker_tasks_total{result=~"error|panic"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker pool {{ $labels.pool }} of {{ $labels.job }} has failing tasks"
+
+      - alert: WorkerTasksDropped
+        expr: sum by (job, pool) (increase(chassis_worker_tasks_total{result="dropped"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker pool {{ $labels.pool }} of {{ $labels.job }} drops tasks: queue full"
+
+      - alert: WorkerQueueBacklog
+        expr: chassis_worker_queue_length > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker pool {{ $labels.pool }} has {{ $value }} queued tasks on {{ $labels.instance }}"
+
+      - alert: ScheduledJobNotSucceeding
+        expr: time() - chassis_scheduler_last_success_seconds > 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "Job {{ $labels.exported_job }} of scheduler {{ $labels.scheduler }} has not succeeded for over 1h"
+          description: "Set the threshold above the job's own interval. The scheduler's job label clashes with the scrape job label, so Prometheus stores it as exported_job."
+
+      - alert: ConsumerLagGrowing
+        expr: |
+          max by (job, consumer, messaging_destination_name) (chassis_messaging_consumer_lag) > 1000
+            and
+          max by (job, consumer, messaging_destination_name) (deriv(chassis_messaging_consumer_lag[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer {{ $labels.consumer }} of {{ $labels.job }} is {{ $value }} messages behind on {{ $labels.messaging_destination_name }} and falling further behind"
+          description: "Every replica reports the group's lag, hence max. Scale the consumers out or raise their concurrency."
+
+      - alert: MessagesFailing
+        expr: |
+          sum by (job, consumer) (rate(chassis_messaging_messages_total{outcome=~"dead_letter|abandon"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer {{ $labels.consumer }} of {{ $labels.job }} fails to process messages"
+
+  - name: chassis-dependencies
+    rules:
+      - alert: SQLPoolSaturated
+        expr: |
+          sum by (job, instance, db_client_connection_pool_name) (db_sql_connection_open{status="inuse"})
+            /
+          max by (job, instance, db_client_connection_pool_name) (db_sql_connection_max_open > 0)
+            > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SQL pool {{ $labels.db_client_connection_pool_name }} is over 90% in use on {{ $labels.instance }}"
+
+      - alert: SQLPoolWaiting
+        expr: sum by (job, instance, db_client_connection_pool_name) (rate(db_sql_connection_wait_total[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Queries wait for a connection of SQL pool {{ $labels.db_client_connection_pool_name }} on {{ $labels.instance }}"
+
+      - alert: RedisPoolTimeouts
+        expr: sum by (job, instance, pool_name) (rate(db_client_connections_timeouts_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis pool {{ $labels.pool_name }} times out getting a connection on {{ $labels.instance }}"
+
+  - name: chassis-runtime
+    rules:
+      - alert: GoroutineLeak
+        expr: deriv(go_goroutines[30m]) > 1 and go_goroutines > 1000
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Goroutines keep growing on {{ $labels.instance }} ({{ $value }}/s)"
+
+      - alert: ProcessRestarting
+        expr: changes(process_start_time_seconds[30m]) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} restarted {{ $value }} times in 30m"

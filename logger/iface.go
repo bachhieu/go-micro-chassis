@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,19 +35,47 @@ type Logger interface {
 func FromSlog(l *slog.Logger) Logger { return slogLogger{l: l} }
 
 // Default returns a Logger that writes with slog.Default() at the time of
-// each call, so it follows Init.
+// each call, so it follows Init. Loggers derived from it with With follow it
+// too: a handler installed later (e.g. the observability module's OTLP log
+// export) also receives their records.
 func Default() Logger { return slogLogger{} }
 
 // Nop returns a Logger that discards everything, for tests.
 func Nop() Logger { return slogLogger{l: slog.New(slog.DiscardHandler)} }
 
-type slogLogger struct{ l *slog.Logger }
+// slogLogger writes with l, or, when l is nil, with slog.Default() plus the
+// With args of d.
+type slogLogger struct {
+	l *slog.Logger
+	d *deferred
+}
+
+// deferred holds the With args of a logger derived from Default, applied to
+// whatever slog.Default() is at the time of each call. The derived
+// *slog.Logger is cached until slog.Default() changes.
+type deferred struct {
+	args  []any
+	cache atomic.Pointer[derived]
+}
+
+type derived struct {
+	base, l *slog.Logger
+}
 
 func (s slogLogger) logger() *slog.Logger {
-	if s.l == nil {
-		return slog.Default()
+	if s.l != nil {
+		return s.l
 	}
-	return s.l
+	base := slog.Default()
+	if s.d == nil {
+		return base
+	}
+	if c := s.d.cache.Load(); c != nil && c.base == base {
+		return c.l
+	}
+	l := base.With(s.d.args...)
+	s.d.cache.Store(&derived{base: base, l: l})
+	return l
 }
 
 func (s slogLogger) Debug(ctx context.Context, msg string, args ...any) {
@@ -65,7 +94,17 @@ func (s slogLogger) Error(ctx context.Context, msg string, args ...any) {
 	s.log(ctx, slog.LevelError, msg, args)
 }
 
-func (s slogLogger) With(args ...any) Logger { return slogLogger{l: s.logger().With(args...)} }
+func (s slogLogger) With(args ...any) Logger {
+	if s.l != nil {
+		return slogLogger{l: s.l.With(args...)}
+	}
+	d := &deferred{}
+	if s.d != nil {
+		d.args = append(d.args, s.d.args...)
+	}
+	d.args = append(d.args, args...)
+	return slogLogger{d: d}
+}
 
 func (s slogLogger) Enabled(ctx context.Context, level slog.Level) bool {
 	return s.logger().Enabled(ctx, level)
