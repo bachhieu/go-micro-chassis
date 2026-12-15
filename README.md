@@ -64,5 +64,6 @@ Requires Go 1.26 or newer.
 
 ```sh
 make check      # build, lint, test, vulnerability scan
+make dev-up && make test-integration  # integration tests on PostgreSQL, MySQL, Redis (Docker)
 make help       # list all targets
 ```

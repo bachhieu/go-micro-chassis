@@ -17,10 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ErrClientNotReady` (before Init, after Stop) or `ErrManagerNotInstalled`.
   Config `sql.clients.<name>` (`driver`, `dsn` as a `config.Secret`, pool limits,
   `connect_timeout`); Init pings every client, Stop closes them, `Check`
-  pings them for health. `NewManager` and `ReplaceDefault` for tests.
+  pings them for health, replacing pooled connections the server has
+  dropped (restart, failover) instead of reporting them unhealthy.
+  `NewManager` and `ReplaceDefault` for tests.
 - `database/redb` (package `redb`, own Go module): the same manager
   for go-redis `UniversalClient` (single node, cluster or Sentinel), config
   `redis.clients.<name>`.
+- `compose.yaml` with PostgreSQL, MySQL and Redis for local development;
+  `make dev-up` / `make dev-down` start and remove them, and
+  `make test-integration` runs the `integration` build tag tests of every
+  module against them (also a CI job).
 - `config`: secret references in string values: `${env:NAME}`,
   `${file:/path}` or a scheme added with `WithSecretProvider` (Vault, AWS,
   ...), whole or embedded (`postgres://app:${env:DB_PASSWORD}@db/orders`);

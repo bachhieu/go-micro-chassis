@@ -38,6 +38,21 @@ jobs:
       - name: Examples
         run: make examples
 
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - name: Start PostgreSQL, MySQL and Redis (compose.yaml)
+        run: make dev-up
+      - name: Integration tests (every module)
+        run: make test-integration
+      - name: Stop containers
+        if: always()
+        run: make dev-down
+
   lint:
     runs-on: ubuntu-latest
     steps:

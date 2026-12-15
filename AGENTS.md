@@ -9,6 +9,7 @@
 - Race: `make test-race`
 - Full gate: `make check` (build + lint + test + examples + vuln) before every commit.
 - Also: `make test`, `make lint`, `make fmt`, `make examples`.
+- Integration (Docker): `make dev-up`, then `make test-integration`; `make dev-down` removes the containers.
 
 ## Go rules
 - Follow Effective Go and Go Code Review Comments.

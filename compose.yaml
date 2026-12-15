@@ -1,0 +1,45 @@
+# Local dependencies for integration tests and examples: make dev-up starts
+# them and waits until they are healthy, make dev-down removes them with
+# their data. Ports are shifted (15432, 13306, 16379) so they do not clash
+# with databases already running on the machine.
+#
+# The credentials are for local development only.
+name: chassis-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: chassis
+      POSTGRES_PASSWORD: chassis
+      POSTGRES_DB: chassis
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chassis -d chassis"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_USER: chassis
+      MYSQL_PASSWORD: chassis
+      MYSQL_DATABASE: chassis
+      MYSQL_ROOT_PASSWORD: chassis-root
+    ports: ["127.0.0.1:13306:3306"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u chassis -pchassis --silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--requirepass", "chassis"]
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "chassis", "--no-auth-warning", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

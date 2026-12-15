@@ -25,6 +25,7 @@ type fakeDriver struct {
 	mu     sync.Mutex
 	errs   map[string]error // guarded by mu: ping error per DSN
 	closed atomic.Int64     // closed connections
+	epoch  atomic.Int64     // connections opened before the current epoch are dead
 }
 
 var driverSeq atomic.Int64
@@ -44,17 +45,23 @@ func (d *fakeDriver) setErr(dsn string, err error) {
 	d.errs[dsn] = err
 }
 
-func (d *fakeDriver) Open(dsn string) (driver.Conn, error) { return &fakeConn{d: d, dsn: dsn}, nil }
+func (d *fakeDriver) Open(dsn string) (driver.Conn, error) {
+	return &fakeConn{d: d, dsn: dsn, epoch: d.epoch.Load()}, nil
+}
+
+// killAll makes every open connection dead, as a database restart does.
+func (d *fakeDriver) killAll() { d.epoch.Add(1) }
 
 type fakeConn struct {
-	d   *fakeDriver
-	dsn string
+	d     *fakeDriver
+	dsn   string
+	epoch int64
 }
 
 func (c *fakeConn) Ping(context.Context) error {
 	c.d.mu.Lock()
 	defer c.d.mu.Unlock()
-	if err := c.d.errs[c.dsn]; err != nil {
+	if err := c.d.errs[c.dsn]; err != nil || c.epoch < c.d.epoch.Load() {
 		return driver.ErrBadConn // database/sql retries, then reports it
 	}
 	return nil
@@ -278,5 +285,33 @@ func TestDefaultManager(t *testing.T) {
 	}
 	if _, err := GetClient("master"); !errors.Is(err, ErrClientNotReady) {
 		t.Fatalf("GetClient after shutdown = %v, want ErrClientNotReady", err)
+	}
+}
+
+func TestCheckReplacesDeadPooledConnections(t *testing.T) {
+	t.Parallel()
+	m, d := newTestManager(t, WithConfig(clients("master")))
+	ctx := context.Background()
+	if err := m.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Stop(context.Background()) })
+	db, _ := m.Client("master")
+
+	var conns []*sql.Conn // hold 3 at once so 3 stay idle in the pool
+	for range 3 {
+		c, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, c)
+	}
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	d.killAll()
+
+	if err := m.Check(ctx); err != nil {
+		t.Fatalf("Check with dead pooled connections = %v, want nil", err)
 	}
 }

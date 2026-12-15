@@ -28,6 +28,25 @@ test: ## Run unit tests of every module
 test-race: ## Run unit tests with the race detector (needs CGO)
 	@$(call each,go test -race ./...)
 
+# Integration tests run against the containers of compose.yaml (make dev-up).
+# Override these to test against other servers.
+export CHASSIS_TEST_POSTGRES_DSN ?= postgres://chassis:chassis@127.0.0.1:15432/chassis?sslmode=disable
+export CHASSIS_TEST_MYSQL_DSN    ?= chassis:chassis@tcp(127.0.0.1:13306)/chassis?parseTime=true
+export CHASSIS_TEST_REDIS_ADDR   ?= 127.0.0.1:16379
+export CHASSIS_TEST_REDIS_PASSWORD ?= chassis
+
+.PHONY: test-integration
+test-integration: ## Run integration tests of every module (needs make dev-up)
+	@$(call each,go test -tags integration -count=1 ./...)
+
+.PHONY: dev-up
+dev-up: ## Start PostgreSQL, MySQL and Redis (compose.yaml) and wait until healthy
+	docker compose up -d --wait
+
+.PHONY: dev-down
+dev-down: ## Stop the compose.yaml containers and delete their data
+	docker compose down -v
+
 .PHONY: cover
 cover: ## Run tests with coverage report
 	go test -coverprofile=coverage.out ./...

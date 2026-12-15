@@ -14,7 +14,10 @@
 - No `time.Sleep` as synchronization. Time-dependent code takes a clock;
   tests use a fake clock, channels, or `testing/synctest`.
 - Network, files outside `t.TempDir()`, and wall-clock time in unit tests are
-  bugs. Integration tests needing containers use `//go:build integration`.
+  bugs. Integration tests needing containers use `//go:build integration`,
+  read their server address from a `CHASSIS_TEST_*` variable (defaults in
+  the Makefile) and skip when it is empty. Run them with `make dev-up` (the
+  servers of `compose.yaml`) and `make test-integration`.
 - Golden files live under `testdata/` and are regenerated with an `-update`
   flag, never edited by hand.
 - Benchmarks for hot paths use `b.ReportAllocs()`.

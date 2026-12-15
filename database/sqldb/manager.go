@@ -29,6 +29,7 @@ package sqldb
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"maps"
@@ -200,11 +201,30 @@ func (m *Manager) Check(ctx context.Context) error {
 	}
 	var errs []error
 	for _, name := range sortedNames(clients) {
-		if err := clients[name].PingContext(ctx); err != nil {
+		if err := ping(ctx, clients[name]); err != nil {
 			errs = append(errs, fmt.Errorf("client %q: %w", name, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// ping pings db and pings again while it gets driver.ErrBadConn, at most
+// once per idle connection plus one. database/sql retries a query on a dead
+// pooled connection but not a ping, so without this a database restart
+// reports one unhealthy check per stale connection although a new one
+// works.
+func ping(ctx context.Context, db *sql.DB) error {
+	attempts := db.Stats().Idle + 1
+	var err error
+	for range attempts {
+		if err = db.PingContext(ctx); !errors.Is(err, driver.ErrBadConn) {
+			break
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("ping: %w", err)
+	}
+	return nil
 }
 
 // Client returns the client of that name. It fails with ErrClientNotReady
