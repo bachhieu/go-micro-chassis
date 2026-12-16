@@ -35,7 +35,7 @@ func main() {
 		return nil
 	})
 
-	a := app.New()
+	a := app.Instance()
 	_ = a.Register(s)
 	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
 	defer cancel()

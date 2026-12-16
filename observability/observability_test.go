@@ -35,7 +35,7 @@ func scrape(t *testing.T, h http.Handler) string {
 func TestExportsChassisMetrics(t *testing.T) {
 	obs := observability.New()
 	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 1, QueueSize: 1, Drain: true}), worker.WithLogger(logger.Nop()))
-	a := app.New(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"))
 	_ = a.Register(obs, chassistest.NewFakeModule("db"), pool)
 	stop := chassistest.Start(t, a)
 
@@ -96,7 +96,7 @@ func TestTracingConfig(t *testing.T) {
 	}
 }
 
-// Not parallel: app.New, in other tests, replaces slog.Default.
+// Not parallel: app.Instance, in another test, replaces slog.Default.
 func TestLogsConfig(t *testing.T) {
 	tests := []struct {
 		name   string

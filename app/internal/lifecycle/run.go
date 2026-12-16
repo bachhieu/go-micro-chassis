@@ -39,11 +39,6 @@ func (l *Lifecycle) Cancel() bool {
 // the app runs or when ctx was cancelled.
 func (l *Lifecycle) Start(ctx context.Context) *apperr.Error {
 	begin := time.Now()
-	names := make([]string, len(l.modules))
-	for i, m := range l.modules {
-		names[i] = m.name
-	}
-
 	base := context.WithoutCancel(ctx) // modules stop through Stop, not ctx
 	for _, m := range l.modules {
 		m.ctx, m.cancel = context.WithCancel(base)

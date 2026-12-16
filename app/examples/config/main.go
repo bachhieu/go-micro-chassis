@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	a := app.New(app.WithName("notification-service"), app.WithVersion("1.4.2"))
+	a := app.Instance(app.WithName("notification-service"), app.WithVersion("1.4.2"))
 	cfg := a.Config()
 	logger.Info(context.Background(), "config", "app", cfg)
 

@@ -3,8 +3,10 @@ package banner
 
 import (
 	"cmp"
+	"math"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -111,14 +113,14 @@ func plain(s string) line { return line{{s, styleCyan}} }
 //	█▀▀ █▀█ ▄▄ █▀▄▀█ █ █▀▀ █▀█ █▀█ ▄▄ █▀▀ █ █ ▄▀█ █▀ █▀ █ █▀
 //	█▄█ █▄█    █ ▀ █ █ █▄▄ █▀▄ █▄█    █▄▄ █▀█ █▀█ ▄█ ▄█ █ ▄█
 //
-//	╭────────────── orders · 1.0.0 · dev ───────────────╮
-//	│  Instance  05c3eb5de7230f10  Datacenter  local      │
-//	│  PID       39728             GOMAXPROCS  20         │
-//	│  Go        go1.26.12         Commit      2284c25e1f0a   │
-//	│  Started in  1ms                                    │
-//	│  database  sqldb, redb (optional)                   │
-//	│  worker    emails                                   │
-//	╰─────────────────────────────────────────────────────╯
+//	╭───────────────── orders · 1.0.0 · dev ─────────────────╮
+//	│  Instance    05c3eb5de7230f10   Datacenter  local      │
+//	│  PID         39728              GOMAXPROCS  20         │
+//	│  GOMEMLIMIT  450MiB             Go          go1.26.12  │
+//	│  Commit      2284c25e1f0a       Started in  1ms        │
+//	│  database    sqldb, redb (optional)                    │
+//	│  worker      emails                                    │
+//	╰────────────────────────────────────────────────────────╯
 //	 ● Ready · Press Ctrl+C to stop
 func Render(info Info, color bool) string {
 	var b strings.Builder
@@ -147,6 +149,7 @@ func Render(info Info, color bool) string {
 	add("Pod IP", info.PodIP)
 	add("PID", strconv.Itoa(os.Getpid()))
 	add("GOMAXPROCS", strconv.Itoa(runtime.GOMAXPROCS(0)))
+	add("GOMEMLIMIT", memoryLimit(debug.SetMemoryLimit(-1))) // a negative limit only reads it
 	add("Go", info.GoVersion)
 	add("Chassis", info.Chassis)
 	add("Commit", info.Commit)
@@ -234,6 +237,16 @@ func Render(info Info, color bool) string {
 	write(line{{"   ● ", styleGreen}, {"Ready", styleBold + styleGreen}, {" · Press Ctrl+C to stop", styleGray}}, 0)
 	b.WriteString("\n\n")
 	return b.String()
+}
+
+// memoryLimit formats the soft memory limit of the Go runtime in MiB, or
+// "none" when it has no limit.
+func memoryLimit(bytes int64) string {
+	if bytes == math.MaxInt64 {
+		return "none"
+	}
+	mib := math.Round(float64(bytes)/(1<<20)*10) / 10
+	return strconv.FormatFloat(mib, 'f', -1, 64) + "MiB"
 }
 
 // pad right-pads s with spaces to n runes.

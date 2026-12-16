@@ -2,7 +2,7 @@
 // infrastructure modules, plus the Transport (HTTP API, gRPC, ...) that
 // exposes it.
 //
-//	a := app.New(app.WithName("orders"))
+//	a := app.Instance(app.WithName("orders"))
 //	_ = a.Register(db, cache)            // infrastructure first
 //	err := chassis.New(a, httpServer).Serve() // transport last, until SIGINT/SIGTERM
 package chassis

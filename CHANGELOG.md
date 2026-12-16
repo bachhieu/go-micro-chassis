@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The banner shows `GOMEMLIMIT`, the soft memory limit of the Go runtime, or
+  "none" when there is no limit.
+- `app.Instance` sets the soft memory limit of the Go runtime to 80% of the memory
+  limit of the container (cgroup v1 or v2), unless `GOMEMLIMIT` is set.
 - The app logs "module initialized" with how long Init took (`took`) for
   every module.
 - The app prints a separator line, such as "----- INIT -----", to stdout at
@@ -193,11 +197,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A context attribute whose key the record already has is not added twice.
 - `observability`: with `protocol: http`, spans were posted to the
   endpoint itself instead of `<endpoint>/v1/traces`.
-- `app.New` called concurrently raced on the flag parsing and the config
+- `app.Instance` called concurrently raced on the flag parsing and the config
   setup; the setup now runs once per process.
 
 ### Changed
 
+- **Breaking:** a process has one App: `app.Instance` replaces `app.New` and
+  returns the same App on every call. An App runs once, so a test binary can
+  run one App.
 - **Breaking:** `app.Module` has a new method `Category() string`, such as
   "database". The banner groups the modules by it.
 - **Breaking:** `Validate` and `Check` are methods of `app.Module`;
@@ -206,15 +213,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   module that runs.
 - **Breaking:** the process has one logger. `logger.Debug/Info/Warn/Error`
   and `logger.With` write with it, and `logger.SetDefault` replaces it.
-  `app.New` adds `service`, `version`, `env` and `instance` to every record of
+  `app.Instance` adds `service`, `version`, `env` and `instance` to every record of
   the process, not only to those of the app. `app.WithLogger` and the logger
   parameter of `health.NewChecker` are removed.
-- The `app starting` record has only the modules. The banner shows the app
-  config and build fields it had: host, node, pod, chassis version, commit time.
+- The `app starting` record is removed. The banner shows the modules and the
+  app config and build fields it had: host, node, pod, chassis version, commit
+  time.
 - **Breaking:** remove `app.Config.Merge`.
 - **Breaking:** remove `app.WithMeterProvider`: the app metrics go to the global
   meter provider.
-- **Breaking:** `app.New` panics when the `app` config section is invalid, as
+- **Breaking:** `app.Instance` panics when the `app` config section is invalid, as
   it does for a config file it cannot load. `Run` returned the error before.
 - **Breaking:** `logger.Init` and `logger.MustInit` no longer return a close
   function: call `logger.Close`. The app calls it when `Run` returns, also for
@@ -338,7 +346,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environment, datacenter, address, instance, PID, GOMAXPROCS, Go version, modules and
   start-up time. Only when stdout is a terminal (colored unless `NO_COLOR`).
 - `app.Config`, the `app` config section (name, version, environment,
-  datacenter, node, hostname, pod name/IP, address, instance ID). `app.New`
+  datacenter, node, hostname, pod name/IP, address, instance ID). `app.Instance`
   resolves it from options,
   then the `app` config section, then Kubernetes Downward API variables
   (`POD_NAME`, `POD_IP`, `NODE_NAME`, also `K8S_*`), then the OS host name

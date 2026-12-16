@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	a := app.New(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"))
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /orders", func(w http.ResponseWriter, r *http.Request) {

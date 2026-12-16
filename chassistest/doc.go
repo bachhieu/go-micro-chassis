@@ -8,7 +8,7 @@
 //	cache := chassistest.NewFakeModule("cache", chassistest.WithRecorder(rec),
 //		chassistest.WithInitError(errors.New("redis down")))
 //
-//	a := app.New()
+//	a := app.Instance()
 //	_ = a.Register(db)
 //	_ = a.RegisterOptional(cache)
 //	stop := chassistest.Start(t, a)

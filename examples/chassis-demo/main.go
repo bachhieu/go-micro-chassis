@@ -167,7 +167,7 @@ func migrate(ctx context.Context, args []string) error {
 }
 
 func serve(smoke bool) error {
-	a := app.New(app.WithVersion(version)) // name, environment, ...: section app
+	a := app.Instance(app.WithVersion(version)) // name, environment, ...: section app
 
 	// The OpenTelemetry SDK first: every module after it reports to it.
 	var obsOpts []observability.Option

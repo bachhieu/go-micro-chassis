@@ -76,42 +76,69 @@ func (m dbModule) Init(context.Context) error          { m.log.add("db.init"); r
 func (m dbModule) Start(context.Context, func()) error { m.log.add("db.start"); return nil }
 func (m dbModule) Stop(context.Context) error          { m.log.add("db.stop"); return nil }
 
-func newApp() *app.App {
-	return app.New(app.WithName("orders"))
+// fakeApp is an app.Application that runs one module: the transport.
+type fakeApp struct {
+	app.Application // nil: Service calls no other method
+
+	registerErr error
+	running     chan struct{}
+	module      app.Module
+	ran         bool
 }
 
-// serveAsync runs serve in the background and waits until the app runs.
-func serveAsync(ctx context.Context, t *testing.T, a *app.App, tr Transport) <-chan error {
-	t.Helper()
-	done := make(chan error, 1)
-	go func() { done <- New(a, tr).serve(ctx) }()
-	select {
-	case <-a.Running():
-	case <-a.Done(): // startup failed: the caller reads the error from done
+func newFakeApp() *fakeApp { return &fakeApp{running: make(chan struct{})} }
+
+func (a *fakeApp) Register(modules ...app.Module) error {
+	if a.registerErr != nil {
+		return a.registerErr
 	}
-	return done
+	a.module = modules[0]
+	return nil
 }
 
-func TestServeRunsTransportLast(t *testing.T) {
+func (a *fakeApp) Run(ctx context.Context) error {
+	a.ran = true
+	result := make(chan error, 1)
+	go func() { result <- a.module.Start(context.WithoutCancel(ctx), func() { close(a.running) }) }()
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		return errors.Join(a.module.Stop(context.WithoutCancel(ctx)), <-result)
+	}
+}
+
+// TestServeRunsTransportsLast is the only test that runs the App of the
+// process: an App runs once.
+func TestServeRunsTransportsLast(t *testing.T) {
 	t.Parallel()
 
 	var log callLog
-	a := newApp()
-	_ = a.Register(dbModule{&log})
-	tr := newFakeTransport(&log)
+	a := app.Instance(app.WithName("orders"))
+	if err := a.Register(dbModule{&log}); err != nil {
+		t.Fatal(err)
+	}
+	main := newFakeTransport(&log)
+	admin := newFakeTransport(&log)
+	admin.name = "admin"
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := serveAsync(ctx, t, a, tr)
+	done := make(chan error, 1)
+	go func() { done <- New(a, main, admin).serve(ctx) }()
+	select {
+	case <-a.Running():
+	case <-a.Done(): // startup failed: done has the error
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("serve = %v", err)
 	}
-	want := "db.init,db.start,http.serve,http.shutdown,db.stop"
+	want := "db.init,db.start,admin.serve,http.serve,http.shutdown,admin.shutdown,db.stop"
 	if got := log.String(); got != want {
-		t.Errorf("calls = %s, want %s", got, want)
+		t.Errorf("calls = %s\nwant    %s", got, want)
 	}
-	if tr.cfg.Name != "orders" {
-		t.Errorf("transport ctx config = %+v", tr.cfg)
+	if main.cfg.Name != "orders" {
+		t.Errorf("transport ctx config = %+v", main.cfg)
 	}
 }
 
@@ -119,18 +146,10 @@ func TestServeTransportFails(t *testing.T) {
 	t.Parallel()
 
 	var log callLog
-	boom := errors.New("listen tcp :8080: address already in use")
-	a := newApp()
-	_ = a.Register(dbModule{&log})
 	tr := newFakeTransport(&log)
-	tr.serveErr = boom
-
-	err := New(a, tr).serve(context.Background())
-	if !errors.Is(err, boom) || !errors.Is(err, &apperr.Error{Module: "http", Phase: apperr.PhaseStart}) {
-		t.Fatalf("serve = %v, want http start error wrapping boom", err)
-	}
-	if got := log.String(); got != "db.init,db.start,http.serve,http.shutdown,db.stop" {
-		t.Errorf("calls = %s", got)
+	tr.serveErr = errors.New("listen tcp :8080: address already in use")
+	if err := New(newFakeApp(), tr).serve(context.Background()); !errors.Is(err, tr.serveErr) {
+		t.Fatalf("serve = %v, want %v", err, tr.serveErr)
 	}
 }
 
@@ -138,60 +157,42 @@ func TestServeErrors(t *testing.T) {
 	t.Parallel()
 
 	var log callLog
+	tr := newFakeTransport(&log)
 	tests := map[string]struct {
-		setup   func() (*app.App, Transport)
-		wantErr error
+		app        *fakeApp
+		transports []Transport
+		wantErr    error
 	}{
-		"nil app": {
-			setup:   func() (*app.App, Transport) { return nil, newFakeTransport(&log) },
-			wantErr: ErrNilApp,
-		},
-		"nil transport": {
-			setup:   func() (*app.App, Transport) { return newApp(), nil },
-			wantErr: ErrNilTransport,
-		},
-		"name taken by a module": {
-			setup: func() (*app.App, Transport) {
-				a := newApp()
-				_ = a.Register(namedModule("http"))
-				return a, newFakeTransport(&log)
-			},
-			wantErr: apperr.ErrDuplicateModule,
+		"nil app":               {transports: []Transport{tr}, wantErr: ErrNilApp},
+		"no transport":          {app: newFakeApp(), wantErr: ErrNilTransport},
+		"nil transport":         {app: newFakeApp(), transports: []Transport{nil}, wantErr: ErrNilTransport},
+		"nil transport in list": {app: newFakeApp(), transports: []Transport{tr, nil}, wantErr: ErrNilTransport},
+		"registration fails": {
+			app:        &fakeApp{registerErr: apperr.ErrDuplicateModule},
+			transports: []Transport{tr}, wantErr: apperr.ErrDuplicateModule,
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			a, tr := tt.setup()
-			s := New(nil, tr)
-			if a != nil {
-				s = New(a, tr)
+			s := New(nil, tt.transports...)
+			if tt.app != nil {
+				s = New(tt.app, tt.transports...)
 			}
 			if err := s.serve(context.Background()); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("serve = %v, want %v", err, tt.wantErr)
 			}
-			if a != nil && a.State().String() != "created" {
-				t.Errorf("state = %v, want created", a.State())
+			if tt.app != nil && tt.app.ran {
+				t.Error("the app ran")
 			}
 		})
 	}
 }
 
-// namedModule is a module that does nothing.
-type namedModule string
-
-func (m namedModule) Name() string                      { return string(m) }
-func (namedModule) Category() string                    { return "test" }
-func (namedModule) Validate(context.Context) error      { return nil }
-func (namedModule) Check(context.Context) error         { return nil }
-func (namedModule) Init(context.Context) error          { return nil }
-func (namedModule) Start(context.Context, func()) error { return nil }
-func (namedModule) Stop(context.Context) error          { return nil }
-
 func TestServiceAccessors(t *testing.T) {
 	t.Parallel()
 
-	a := newApp()
+	a := newFakeApp()
 	tr := &MockTransport{}
 	s := New(a, tr)
 	if s.App() != a || len(s.Transports()) != 1 || s.Transports()[0] != tr {
@@ -202,10 +203,12 @@ func TestServiceAccessors(t *testing.T) {
 func TestServeWithMockTransport(t *testing.T) {
 	t.Parallel()
 
-	a := newApp()
+	a := newFakeApp()
 	tr := &MockTransport{Label: "http"}
 	ctx, cancel := context.WithCancel(context.Background())
-	done := serveAsync(ctx, t, a, tr)
+	done := make(chan error, 1)
+	go func() { done <- New(a, tr).serve(ctx) }()
+	<-a.running
 	if !tr.Served() {
 		t.Error("mock not served")
 	}
@@ -215,34 +218,5 @@ func TestServeWithMockTransport(t *testing.T) {
 	}
 	if !tr.ShutDown() {
 		t.Error("mock not shut down")
-	}
-}
-
-func TestServeManyTransports(t *testing.T) {
-	t.Parallel()
-
-	var log callLog
-	a := newApp()
-	if err := a.Register(dbModule{&log}); err != nil {
-		t.Fatal(err)
-	}
-	main := newFakeTransport(&log)
-	admin := newFakeTransport(&log)
-	admin.name = "admin"
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- New(a, main, admin).serve(ctx) }()
-	<-a.Running()
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	want := "db.init,db.start,admin.serve,http.serve,http.shutdown,admin.shutdown,db.stop"
-	if got := log.String(); got != want {
-		t.Errorf("calls = %s\nwant    %s", got, want)
-	}
-
-	if err := New(newApp(), main, nil).serve(context.Background()); !errors.Is(err, ErrNilTransport) {
-		t.Errorf("nil transport in list: %v", err)
 	}
 }

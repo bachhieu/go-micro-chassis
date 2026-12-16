@@ -1,13 +1,17 @@
 // Command examples runs an App with two small modules and logs the
-// lifecycle, then shows the error returned when a required module fails.
+// lifecycle. With the argument "fail" it shows the error returned when a
+// required module fails.
 //
 //	go run ./app/examples/modules
+//	go run ./app/examples/modules fail
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
@@ -25,9 +29,6 @@ func (*db) Validate(context.Context) error { return nil }
 func (*db) Check(context.Context) error    { return nil }
 
 func (d *db) Init(ctx context.Context) error {
-
-	// time.Sleep(1000 * time.Millisecond) // simulate work
-
 	if info, ok := app.ConfigFromContext(ctx); ok {
 		logger.Info(ctx, "db init", "host", info.Hostname)
 	}
@@ -87,21 +88,19 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
 	defer cancel()
 
-	svc := app.New()
-	if err := svc.Register(&db{}, &worker{}); err != nil {
+	svc := app.Instance()
+	if err := svc.Register(&worker{}, &db{failInit: slices.Contains(os.Args[1:], "fail")}); err != nil {
 		logger.Error(context.Background(), "register", "err", err)
 		return
 	}
-	logger.Info(context.Background(), "run returned", "err", svc.Run(ctx))
-	time.Sleep(10 * time.Second)
+	err := svc.Run(ctx)
 
-	// A required module fails in Init: started modules are rolled back and
-	// Run returns the error with module and phase.
-	failing := app.New()
-	_ = failing.Register(&worker{}, &db{failInit: true})
-	err := failing.Run(context.Background())
+	// When a required module fails in Init, the initialized modules are
+	// stopped and Run returns the error with module and phase.
 	var ce *apperr.Error
 	if errors.As(err, &ce) {
 		logger.Info(context.Background(), "run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)
+		return
 	}
+	logger.Info(context.Background(), "run returned", "err", err)
 }

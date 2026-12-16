@@ -6,7 +6,7 @@
 // first, so every other module reports to it.
 //
 //	obs := observability.New()
-//	a := app.New()
+//	a := app.Instance()
 //	_ = a.Register(obs, db)
 //	_ = chassis.New(a, api, admin.New(a, admin.WithHandler("GET /metrics", obs.Handler()))).Serve()
 //
@@ -186,7 +186,7 @@ func (p *Provider) Init(ctx context.Context) error {
 	}
 	if p.global {
 		// The global providers forward to the first SDK set; instruments
-		// and tracers created before Init (by app.New, ...) follow it.
+		// and tracers created before Init (by app.Instance, ...) follow it.
 		otel.SetMeterProvider(p.mp)
 		setGlobalTracing(p.tp)
 		if p.lp != nil {

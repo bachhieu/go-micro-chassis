@@ -24,41 +24,10 @@ func globalMetrics(t *testing.T) *chassistest.Metrics {
 	return m
 }
 
-func TestModuleMetrics(t *testing.T) {
+// TestMetrics is the only test that runs the App of Instance: an App runs once.
+func TestMetrics(t *testing.T) {
 	m := globalMetrics(t)
-	cache := chassistest.NewFakeModule("cache", chassistest.WithInitError(errors.New("redis down")))
-	a := app.New()
-	_ = a.Register(chassistest.NewFakeModule("db"))
-	_ = a.RegisterOptional(cache)
-
-	up := func(module, criticality string) float64 {
-		t.Helper()
-		v, ok := m.Value(t, "chassis.module.up", attribute.String("module", module), attribute.String("criticality", criticality))
-		if !ok {
-			t.Fatalf("no chassis.module.up for %s", module)
-		}
-		return v
-	}
-
-	stop := chassistest.Start(t, a)
-	if up("db", "required") != 1 || up("cache", "optional") != 0 {
-		t.Errorf("module up: db %v (want 1), cache %v (want 0, degraded)", up("db", "required"), up("cache", "optional"))
-	}
-	if v, _ := m.Value(t, "chassis.degraded.modules"); v != 1 {
-		t.Errorf("chassis.degraded.modules = %v, want 1", v)
-	}
-
-	if err := stop(); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := m.Value(t, "chassis.module.up", attribute.String("module", "db"), attribute.String("criticality", "required")); ok {
-		t.Error("module metrics still reported after the app stopped")
-	}
-}
-
-func TestLifecycleMetrics(t *testing.T) {
-	m := globalMetrics(t)
-	a := app.New(app.WithoutOptionalRetry())
+	a := app.Instance()
 	_ = a.Register(chassistest.NewFakeModule("db"))
 	_ = a.RegisterOptional(chassistest.NewFakeModule("cache", chassistest.WithInitError(errors.New("redis down"))))
 	if err := a.Register(chassistest.NewFakeModule("db")); err == nil {
@@ -82,8 +51,19 @@ func TestLifecycleMetrics(t *testing.T) {
 		return value("chassis.lifecycle.transitions", attribute.String("module", module), attribute.String("from", from), attribute.String("to", to))
 	}
 
+	up := func(module, criticality string) float64 {
+		t.Helper()
+		return value("chassis.module.up", attribute.String("module", module), attribute.String("criticality", criticality))
+	}
+
 	stop := chassistest.Start(t, a)
 
+	if up("db", "required") != 1 || up("cache", "optional") != 0 {
+		t.Errorf("module up: db %v (want 1), cache %v (want 0, degraded)", up("db", "required"), up("cache", "optional"))
+	}
+	if v := value("chassis.degraded.modules"); v != 1 {
+		t.Errorf("chassis.degraded.modules = %v, want 1", v)
+	}
 	if state("db", "required", "running") != 1 || state("db", "required", "created") != 0 {
 		t.Error("db should be in state running only")
 	}
@@ -120,6 +100,9 @@ func TestLifecycleMetrics(t *testing.T) {
 
 	if err := stop(); err != nil {
 		t.Fatal(err)
+	}
+	if _, ok := m.Value(t, "chassis.module.up", attribute.String("module", "db"), attribute.String("criticality", "required")); ok {
+		t.Error("module metrics still reported after the app stopped")
 	}
 	if v := value("chassis.shutdown.duration", attribute.String("module", "db")); v != 1 {
 		t.Errorf("shutdown duration samples for db = %v, want 1", v)

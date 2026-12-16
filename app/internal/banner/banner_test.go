@@ -1,6 +1,7 @@
 package banner
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -31,7 +32,7 @@ func TestRenderBannerBoxIsAligned(t *testing.T) {
 		},
 		"minimal": {
 			info: Info{InstanceID: "abc"},
-			want: []string{"Modules", "none"},
+			want: []string{"Modules", "none", "GOMEMLIMIT"},
 		},
 		"degraded and long module list grows the box": {
 			info: Info{Name: "orders", InstanceID: "abc",
@@ -77,6 +78,22 @@ func TestRenderBannerBoxIsAligned(t *testing.T) {
 				t.Errorf("box width %d, want >= %d:\n%s", width, minBoxWidth, out)
 			}
 		})
+	}
+}
+
+func TestMemoryLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := map[int64]string{
+		math.MaxInt64:   "none", // no limit
+		450 << 20:       "450MiB",
+		2 << 30:         "2048MiB",
+		450<<20 + 1<<19: "450.5MiB",
+	}
+	for bytes, want := range tests {
+		if got := memoryLimit(bytes); got != want {
+			t.Errorf("memoryLimit(%d) = %q, want %q", bytes, got, want)
+		}
 	}
 }
 

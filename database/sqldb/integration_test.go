@@ -17,9 +17,6 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/app/health"
-	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
 )
 
@@ -90,16 +87,15 @@ func uniqueName(t *testing.T) string {
 	return "chassis_it_" + hex.EncodeToString(b)
 }
 
-func TestIntegrationQueryThroughApp(t *testing.T) {
+func TestIntegrationQuery(t *testing.T) {
 	for _, d := range integrationDrivers {
 		t.Run(d.driver, func(t *testing.T) {
 			dsn := integrationDSN(t, d)
 			m := NewManager(WithSection("sql-"+d.driver), WithConfig(integrationConfig(d.driver, dsn)))
-			a := app.New(app.WithName("orders"))
-			if err := a.Register(m); err != nil {
+			if err := m.Init(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			stop := chassistest.Start(t, a)
+			t.Cleanup(func() { _ = m.Stop(context.Background()) })
 
 			db, err := m.Client("main")
 			if err != nil {
@@ -111,7 +107,7 @@ func TestIntegrationQueryThroughApp(t *testing.T) {
 				t.Fatalf("create table: %v", err)
 			}
 			t.Cleanup(func() {
-				// The app is stopped by then: drop with a client of its own.
+				// The manager is stopped by then: drop with a client of its own.
 				cleanup := NewManager(WithConfig(integrationConfig(d.driver, dsn)))
 				if err := cleanup.Init(context.Background()); err != nil {
 					t.Errorf("cleanup init: %v", err)
@@ -134,14 +130,14 @@ func TestIntegrationQueryThroughApp(t *testing.T) {
 				t.Fatalf("select = %q, %v; want first order", name, err)
 			}
 
-			if r := a.Health(ctx); r.Status != health.StatusHealthy {
-				t.Errorf("health = %s, want healthy", r.Status)
+			if err := m.Check(ctx); err != nil {
+				t.Errorf("Check = %v, want healthy", err)
 			}
-			if err := stop(); err != nil {
+			if err := m.Stop(ctx); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := m.Client("main"); !errors.Is(err, ErrClientNotReady) {
-				t.Errorf("Client after shutdown = %v, want ErrClientNotReady", err)
+				t.Errorf("Client after Stop = %v, want ErrClientNotReady", err)
 			}
 		})
 	}

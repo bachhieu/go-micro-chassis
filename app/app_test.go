@@ -1,4 +1,4 @@
-// Tests that need unexported parts of app. The others are in app/test.
+// Tests that need unexported parts of app. The others are in package app_test.
 
 package app
 
@@ -37,6 +37,15 @@ func useConfig(t *testing.T, yaml string) {
 	t.Cleanup(config.ReplaceCfg(c))
 }
 
+func TestInstanceIsShared(t *testing.T) {
+	t.Parallel()
+
+	a := Instance()
+	if b := Instance(WithName("other")); b != a || b.Config().Name == "other" {
+		t.Errorf("a second call returned another App, or applied its options: %+v", b.Config())
+	}
+}
+
 func TestOptionsWinOverFile(t *testing.T) {
 	useConfig(t, `
 app:
@@ -48,7 +57,7 @@ app:
     optional_retry:
       max: 7s
 `)
-	got := New(WithName("from-option"), WithShutdownTimeout(time.Minute), WithOptionalRetry(2*time.Second, 0)).Config()
+	got := newApp([]Option{WithName("from-option"), WithShutdownTimeout(time.Minute), WithOptionalRetry(2*time.Second, 0)}).Config()
 	if got.Name != "from-option" || got.Version != "1.0.0" {
 		t.Errorf("config = %+v", got)
 	}
@@ -59,7 +68,7 @@ app:
 	if got.Lifecycle != want {
 		t.Errorf("lifecycle = %+v, want %+v", got.Lifecycle, want)
 	}
-	if New(WithoutOptionalRetry()).Config().Lifecycle.OptionalRetry.Enabled {
+	if newApp([]Option{WithoutOptionalRetry()}).Config().Lifecycle.OptionalRetry.Enabled {
 		t.Error("WithoutOptionalRetry did not win over the file")
 	}
 }
@@ -79,7 +88,7 @@ func TestNewPanicsOnInvalidConfig(t *testing.T) {
 					t.Errorf("New panicked with %v, want the config error", err)
 				}
 			}()
-			New()
+			newApp(nil)
 		})
 	}
 }
@@ -190,7 +199,7 @@ func (bannerModule) Stop(context.Context) error          { return nil }
 func TestBannerInfo(t *testing.T) {
 	t.Parallel()
 
-	a := New(WithName("orders"), WithVersion("2.0.0"))
+	a := newApp([]Option{WithName("orders"), WithVersion("2.0.0")})
 	_ = a.Register(bannerModule{name: "db"})
 	_ = a.RegisterOptional(bannerModule{name: "cache", failInit: true})
 

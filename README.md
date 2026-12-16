@@ -40,7 +40,7 @@ func main() {
     logger.MustInit()
     defer logger.Close()
 
-    a := app.New(
+    a := app.Instance(
         app.WithName("notification-service"),
         app.WithVersion(version),
         app.WithShutdownTimeout(30*time.Second),

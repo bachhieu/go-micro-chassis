@@ -1,5 +1,5 @@
-// Package bootstrap loads the config file given by --config and configures the
-// logger of the process from it.
+// Package bootstrap sets up the process once: the memory limit of the Go
+// runtime, the config file given by --config, and the logger.
 package bootstrap
 
 import (
@@ -11,19 +11,21 @@ import (
 	"sync"
 
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/internal/platform"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // configPath is the --config flag: the config file Run loads.
 var configPath = flag.String("config", "config.yaml", "path of the config file")
 
-// once guards the config and logger setup done by Run.
+// once guards the setup done by Run.
 var once sync.Once
 
-// Run loads the config and configures the logger, once, unless the config is
-// already initialized.
+// Run sets the memory limit, then loads the config and configures the logger
+// unless the config is already initialized. It does this once.
 func Run() {
 	once.Do(func() {
+		setMemoryLimit(platform.ContainerMemoryLimit())
 		if config.Cfg() != nil {
 			return
 		}

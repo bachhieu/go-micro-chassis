@@ -15,7 +15,7 @@ import (
 
 func main() {
 
-	a := app.New()
+	a := app.Instance()
 	if err := a.Register(); err != nil {
 		logger.Default().Error(context.Background(), "register", "err", err)
 		return

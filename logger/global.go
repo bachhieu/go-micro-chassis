@@ -19,8 +19,8 @@ var global struct {
 
 // SetDefault makes l the logger of the process: the package functions,
 // Default and slog.Default() write with it. It keeps the attributes of
-// SetAttrs. Init calls it, and app.New may call Init: to use another backend
-// call SetDefault(slog.New(handler)) after app.New.
+// SetAttrs. Init calls it, and app.Instance may call Init: to use another backend
+// call SetDefault(slog.New(handler)) after app.Instance.
 func SetDefault(l *slog.Logger) {
 	global.mu.Lock()
 	defer global.mu.Unlock()
@@ -29,7 +29,7 @@ func SetDefault(l *slog.Logger) {
 }
 
 // SetAttrs sets the attributes that every record of the process carries,
-// in place of those of the previous call. app.New sets the service, version,
+// in place of those of the previous call. app.Instance sets the service, version,
 // env and instance of the app.
 func SetAttrs(args ...any) {
 	global.mu.Lock()

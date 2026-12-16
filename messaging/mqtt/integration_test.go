@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/messaging"
 	"github.com/bachhieu/go-micro-chassis/messaging/mqtt"
@@ -38,14 +36,28 @@ func baseConfig(t *testing.T) mqtt.Config {
 
 func prefix() string { return "chassis/it/" + messaging.NewID()[:8] }
 
-// start runs client in an app and returns its stop function.
+// start runs client and returns its stop function.
 func start(t *testing.T, c *mqtt.Client) func() error {
 	t.Helper()
-	a := app.New(app.WithName("it"))
-	if err := a.Register(c); err != nil {
+	ctx := context.Background()
+	if err := c.Init(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return chassistest.Start(t, a)
+	ready, result := make(chan struct{}), make(chan error, 1)
+	go func() { result <- c.Start(ctx, sync.OnceFunc(func() { close(ready) })) }()
+	select {
+	case <-ready:
+	case err := <-result:
+		_ = c.Stop(ctx)
+		t.Fatalf("Start = %v before ready", err)
+	}
+	stop := sync.OnceValue(func() error {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		return errors.Join(c.Stop(ctx), <-result)
+	})
+	t.Cleanup(func() { _ = stop() })
+	return stop
 }
 
 func newClient(cfg mqtt.Config, opts ...mqtt.Option) *mqtt.Client {

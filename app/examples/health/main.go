@@ -34,7 +34,7 @@ func main() {
 	logger.MustInit()
 	defer logger.Close()
 
-	svc := app.New()
+	svc := app.Instance()
 	_ = svc.Register(&dep{name: "db"})                                           // required
 	_ = svc.RegisterOptional(&dep{name: "cache", err: errors.New("redis down")}) // optional
 

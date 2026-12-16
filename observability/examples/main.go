@@ -24,7 +24,7 @@ import (
 func main() {
 	obs := observability.New()
 	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 2, QueueSize: 10, Drain: true}))
-	a := app.New(app.WithName("mailer"))
+	a := app.Instance(app.WithName("mailer"))
 	_ = a.Register(obs, pool) // observability first: the others report to it
 
 	ctx, cancel := context.WithCancel(context.Background())

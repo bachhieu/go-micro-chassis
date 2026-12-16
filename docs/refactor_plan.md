@@ -21,7 +21,7 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 
 | Đợt | Nội dung | Trạng thái |
 |---|---|---|
-| 1.1 | App: tách file, rút gọn hàm dài | Đang làm |
+| 1.1 | App: tách file, rút gọn hàm dài | Chờ chốt |
 | 1.2 | Transport: gom phần lặp của http, fiber, grpc | Đang làm |
 | 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Đang làm |
 | 1.4 | Tài liệu khớp với code | Đang làm |
@@ -52,8 +52,7 @@ app/
   config.go      Config: section "app", chứa cả lifecycle.Config
   app.go         App, New, Register, Run, Shutdown, trạng thái, health, Recover
   option.go      các option
-  interface.go   Module và interface đi kèm (alias của lifecycle), Application
-  test/          test chỉ dùng API public
+  interface.go   Module (alias của lifecycle), Application
 app/internal/lifecycle/   section "app.lifecycle"; chạy module: lifecycle.go
                           (đăng ký, trạng thái, health), module.go, run.go,
                           retry.go, shutdown.go
@@ -131,10 +130,22 @@ Các bước, mỗi bước dừng để review:
 - [x] i. Bỏ field `metrics` của `App`: `lifecycle` chạy và dừng metrics.
 - [x] k. Thêm `logger.Close()`: `bootstrap.Run()` không trả về gì, `lifecycle`
       đóng log khi app dừng.
-- [x] l. `Config` tự đọc env (`POD_NAME`, ...) trong `setDefaults`; bỏ
+- [x] l. `Config` tự nạp trong `load`: mặc định, section `app`, option, rồi env
+      (`POD_NAME`, ...) cho field còn trống. Option thắng file. Bỏ
       `Config.Merge`.
 - [x] m. Bỏ `cfgErr`: section `app` sai thì `New` panic, giống khi file config
       hỏng.
+- [x] n. Bỏ `app.WithMeterProvider`: metric của app dùng meter provider chung.
+- [x] o. Banner hiện host, node, pod, version chassis, giờ commit; bỏ log
+      `app starting`.
+- [x] p. `Module` là interface duy nhất: thêm `Category`, `Validate`, `Check`;
+      bỏ `Validator`, `HealthChecker`. Banner nhóm module theo loại.
+- [x] q. Bỏ `Listener`, `ListenAddr` và phần kiểm tra trùng port.
+- [x] r. In vạch ngăn VALIDATE, INIT, READY và log thời gian Init từng module.
+- [x] s. Mỗi process chỉ có một app: `app.Instance` thay `app.New`, gọi lại thì
+      trả về app cũ. `app` không có hàm riêng cho test: test của `app` nằm cạnh
+      code (bỏ `app/test`), test của module khác gọi thẳng module hoặc chạy
+      `app.Instance` một lần.
 
 `banner.Render` (105 dòng) làm cùng mục banner ở Đợt 4.
 
@@ -230,9 +241,9 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 ## Đợt 2: config và vòng đời
 
 - [ ] (TODO) `app.WithConfigOptions(...)`: truyền option của `config` vào
-      bootstrap của `app.New` mà vẫn giữ `--config`.
+      bootstrap của `app.Instance` mà vẫn giữ `--config`.
 - [ ] Biến môi trường ghi đè config: `config.WithEnv` đã có nhưng bootstrap
-      của `app.New` chưa bật.
+      của `app.Instance` chưa bật.
 - [x] Timeout khởi động, tắt và health đặt được trong `config.yaml`, section
       `app.lifecycle` (làm ở 1.1 bước d).
 - [ ] Drain delay: readiness báo không sẵn sàng, chờ một khoảng rồi mới đóng

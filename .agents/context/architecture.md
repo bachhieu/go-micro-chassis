@@ -105,9 +105,10 @@ and differ only in the technology.
   optional settings; required inputs are parameters.
 - Return concrete types, accept small interfaces defined by the consumer.
 - No reflection-based DI, no generic service locator (`Get[T]`).
-- No package-level mutable state, no `init()` side effects. Three exceptions:
+- No package-level mutable state, no `init()` side effects. Four exceptions:
   an adapter's default client manager (ADR 0003), the process config
-  (ADR 0006) and the process logger (`logger`). The first two are thin
+  (ADR 0006), the process logger (`logger`) and the App of the process
+  (`app.Instance`). The first two are thin
   wrappers over an exported type, set once, and return errors (never panic)
   when used before initialization.
 - Every exported identifier has a doc comment starting with its name.

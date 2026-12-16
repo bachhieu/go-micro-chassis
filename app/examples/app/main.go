@@ -17,7 +17,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 1250*time.Millisecond)
 	defer cancel()
 
-	svc := app.New()
+	svc := app.Instance()
 	if err := svc.Register(); err != nil {
 		logger.Error(context.Background(), "register", "err", err)
 		return

@@ -270,7 +270,7 @@ func TestDefaultManager(t *testing.T) {
 	}
 	_, m.driver = newFakeDriver(t)
 
-	a := app.New(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"))
 	if err := a.Register(m); err != nil {
 		t.Fatal(err)
 	}

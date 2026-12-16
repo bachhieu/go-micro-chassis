@@ -1,5 +1,5 @@
 # Full run manifest: every config key the chassis reads, with its default.
-# app.New loads this file when run from the repo root without --config
+# app.Instance loads this file when run from the repo root without --config
 # (go run ./transport/grpc/examples, ...). Pass --config <file> to use
 # another one. examples/orders has its own manifest,
 # examples/orders/config.yaml.

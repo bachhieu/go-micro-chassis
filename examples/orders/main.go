@@ -154,7 +154,7 @@ func migrate(ctx context.Context, args []string) error {
 }
 
 func serve(smoke bool) error {
-	a := app.New(app.WithName("orders"), app.WithVersion(version))
+	a := app.Instance(app.WithName("orders"), app.WithVersion(version))
 
 	db, err := sqldb.InstallClientManager(sqldb.WithMinSchemaVersion(dbClient, schemaVersion))
 	if err != nil {

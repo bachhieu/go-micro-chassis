@@ -1,4 +1,4 @@
-package app_test
+package app
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
@@ -30,7 +29,7 @@ func (m *goroutineModule) Init(context.Context) error   { return nil }
 func (m *goroutineModule) Start(_ context.Context, ready func()) error {
 	errc := make(chan error, 1)
 	go func() {
-		errc <- app.Safe(func() error {
+		errc <- Safe(func() error {
 			<-m.panic
 			panic("bad message")
 		})()
@@ -55,7 +54,7 @@ func (m *goroutineModule) Stop(context.Context) error {
 
 // Not parallel: it replaces the logger of the process.
 func TestGoroutinePanicStopsAppWithStack(t *testing.T) {
-	svc := app.New(app.WithName("orders"))
+	svc := newApp([]Option{WithName("orders")})
 	logs := captureLogs(t)
 	m := &goroutineModule{stop: make(chan struct{}), panic: make(chan struct{})}
 	_ = svc.Register(m)
@@ -94,7 +93,7 @@ func TestRecover(t *testing.T) {
 	t.Parallel()
 
 	run := func(fn func() error) (err error) {
-		defer app.Recover(&err)
+		defer Recover(&err)
 		return fn()
 	}
 
@@ -135,7 +134,7 @@ func TestRecover(t *testing.T) {
 	t.Run("nil pointer still recovers", func(t *testing.T) {
 		t.Parallel()
 		func() {
-			defer app.Recover(nil)
+			defer Recover(nil)
 			panic("swallowed")
 		}()
 	})
@@ -144,11 +143,11 @@ func TestRecover(t *testing.T) {
 func TestSafe(t *testing.T) {
 	t.Parallel()
 
-	if err := app.Safe(func() error { panic("boom") })(); !errors.Is(err, apperr.ErrPanic) {
+	if err := Safe(func() error { panic("boom") })(); !errors.Is(err, apperr.ErrPanic) {
 		t.Errorf("Safe panic = %v", err)
 	}
 	want := errors.New("x")
-	if err := app.Safe(func() error { return want })(); !errors.Is(err, want) {
+	if err := Safe(func() error { return want })(); !errors.Is(err, want) {
 		t.Errorf("Safe error = %v", err)
 	}
 }

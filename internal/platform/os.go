@@ -1,5 +1,6 @@
-// Package platform tells what the process runs on: the operating system, and
-// whether its output is a terminal that shows colors.
+// Package platform tells what the process runs on: the operating system, the
+// memory limit of its container, and whether its output is a terminal that
+// shows colors.
 package platform
 
 import (

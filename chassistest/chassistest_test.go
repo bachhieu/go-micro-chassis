@@ -6,21 +6,14 @@ import (
 	"io"
 	"path/filepath"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
-
-func newApp(t *testing.T, opts ...app.Option) *app.App {
-	t.Helper()
-	return app.New(opts...)
-}
 
 func TestStartRunsAppAndStopShutsItDown(t *testing.T) {
 	t.Parallel()
@@ -31,7 +24,7 @@ func TestStartRunsAppAndStopShutsItDown(t *testing.T) {
 		chassistest.WithInitError(errors.New("redis down")))
 	http := chassistest.NewFakeModule("http", chassistest.WithRecorder(rec))
 
-	a := newApp(t)
+	a := app.Instance()
 	if err := a.Register(db); err != nil {
 		t.Fatal(err)
 	}
@@ -59,70 +52,39 @@ func TestStartRunsAppAndStopShutsItDown(t *testing.T) {
 	}
 }
 
-func TestStartErrorRollsBack(t *testing.T) {
+func TestFakeModuleFailures(t *testing.T) {
 	t.Parallel()
 
-	rec := chassistest.NewRecorder()
-	a := newApp(t)
-	_ = a.Register(
-		chassistest.NewFakeModule("db", chassistest.WithRecorder(rec)),
-		chassistest.NewFakeModule("cache", chassistest.WithRecorder(rec)),
-		chassistest.NewFakeModule("http", chassistest.WithRecorder(rec),
-			chassistest.WithStartError(errors.New("address in use"))),
-	)
+	ctx := context.Background()
+	boom := errors.New("boom")
+	noReady := func() { t.Error("ready called") }
 
-	err := a.Run(context.Background())
-	if !errors.Is(err, &apperr.Error{Module: "http", Phase: apperr.PhaseStart}) {
-		t.Fatalf("Run = %v, want a start error of http", err)
+	if err := chassistest.NewFakeModule("db", chassistest.WithStartError(boom)).Start(ctx, noReady); !errors.Is(err, boom) {
+		t.Errorf("Start = %v, want boom", err)
 	}
-	// Every initialized module is stopped, the failed one included.
-	chassistest.AssertStopOrder(t, rec, "http", "cache", "db")
-}
 
-func TestCrashAndHealth(t *testing.T) {
-	t.Parallel()
+	expired, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := chassistest.NewFakeModule("db", chassistest.WithInitDelay(time.Minute)).Init(expired); !errors.Is(err, context.Canceled) {
+		t.Errorf("Init = %v, want the error of its context", err)
+	}
 
 	db := chassistest.NewFakeModule("db")
-	a := newApp(t, app.WithHealthCacheTTL(0))
-	_ = a.Register(db)
-	stop := chassistest.Start(t, a)
-
-	db.SetHealthError(errors.New("connection lost"))
-	if a.Ready() {
-		t.Error("Ready = true with a failing required check")
+	db.SetHealthError(boom)
+	if err := db.Check(ctx); !errors.Is(err, boom) {
+		t.Errorf("Check = %v, want boom", err)
 	}
-	db.SetHealthError(nil)
-
-	db.Crash(errors.New("connection reset"))
-	<-a.Done() // the crash stops the app on its own
-	if err := stop(); !errors.Is(err, &apperr.Error{Module: "db", Code: apperr.CodeRuntimeFailed}) {
-		t.Errorf("Run = %v, want a runtime failure of db", err)
+	db.Crash(boom)
+	if err := db.Start(ctx, func() {}); !errors.Is(err, boom) {
+		t.Errorf("Start after Crash = %v, want boom", err)
 	}
-}
 
-func TestInitDelayHitsStartupTimeout(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		db := chassistest.NewFakeModule("db", chassistest.WithInitDelay(time.Minute))
-		a := newApp(t, app.WithStartupTimeout(time.Second))
-		_ = a.Register(db)
-
-		err := a.Run(context.Background())
-		if !errors.Is(err, apperr.ErrStartupTimeout) {
-			t.Fatalf("Run = %v, want startup timeout", err)
+	defer func() {
+		if recover() == nil {
+			t.Error("Init did not panic")
 		}
-	})
-}
-
-func TestPanicsAreRecovered(t *testing.T) {
-	t.Parallel()
-
-	a := newApp(t)
-	_ = a.Register(chassistest.NewFakeModule("db", chassistest.WithInitPanic("boom")))
-	if err := a.Run(context.Background()); !errors.Is(err, apperr.ErrPanic) {
-		t.Fatalf("Run = %v, want a panic error", err)
-	}
+	}()
+	_ = chassistest.NewFakeModule("db", chassistest.WithInitPanic("boom")).Init(ctx)
 }
 
 // TestLogFileGoroutineIsIgnored writes a log file: lumberjack keeps a

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
@@ -23,6 +24,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/internal/banner"
 	"github.com/bachhieu/go-micro-chassis/app/internal/bootstrap"
 	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // App runs modules through Validate → Init → Start → (running) → Stop.
@@ -34,7 +36,7 @@ import (
 // app; an optional module whose Init failed is retried in the background
 // (app config section app.lifecycle.optional_retry) and joins the app once it starts.
 //
-// An App runs once. Create it with New.
+// An App runs once. Get it with Instance.
 type App struct {
 	config    *Config
 	lifecycle *lifecycle.Lifecycle
@@ -47,19 +49,43 @@ var (
 	_ health.Prober = (*App)(nil)
 )
 
-// New creates an App. Register modules, then call Run.
+// instance is the App of the process, created by the first call of Instance.
+var instance struct {
+	mu  sync.Mutex
+	app *App
+}
+
+// Instance returns the App of the process. The first call creates it with
+// opts; later calls return the same App and ignore their opts, with a warning.
+// Register modules, then call Run.
 //
-// Unless the config is already initialized, New loads the file given by
-// --config and configures the logger of the process from it. Without the
+// A process has one App, because the config, the logger and the meter provider
+// are shared by the whole process.
+//
+// Unless the config is already initialized, the first call loads the file given
+// by --config and configures the logger of the process from it. Without the
 // flag, it loads config.yaml if the file exists and runs on the defaults
-// otherwise. This happens once per process, even when New is called
-// concurrently. The log file is closed when Run returns.
+// otherwise. The log file is closed when Run returns.
 //
-// New panics if the file cannot be loaded or its app section is invalid.
+// In a container with a memory limit, it sets the soft memory limit of the Go
+// runtime to 80% of it, unless GOMEMLIMIT or main has set one.
+//
+// It panics if the file cannot be loaded or its app section is invalid.
 //
 // From then on, every record of the process has the service, version, env and
 // instance of this App.
-func New(opts ...Option) *App {
+func Instance(opts ...Option) *App {
+	instance.mu.Lock()
+	defer instance.mu.Unlock()
+	if instance.app == nil {
+		instance.app = newApp(opts)
+	} else if len(opts) > 0 {
+		logger.Warn(context.Background(), "app options ignored: the app already exists")
+	}
+	return instance.app
+}
+
+func newApp(opts []Option) *App {
 	bootstrap.Run()
 	cfg := new(Config)
 	if err := cfg.load(opts...); err != nil {

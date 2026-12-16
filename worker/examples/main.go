@@ -20,7 +20,7 @@ func main() {
 	config.MustInit(config.WithFile("worker/examples/config.yaml"))
 	logger.MustInit()
 	defer logger.Close()
-	a := app.New()
+	a := app.Instance()
 	pool := worker.New("emails") // reads workers.emails
 	_ = a.Register(pool)
 

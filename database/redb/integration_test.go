@@ -12,9 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/app/health"
-	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
 )
 
@@ -43,13 +40,12 @@ func uniqueKey(t *testing.T) string {
 	return "chassis:it:" + hex.EncodeToString(b)
 }
 
-func TestIntegrationSetGetThroughApp(t *testing.T) {
+func TestIntegrationSetGet(t *testing.T) {
 	m := NewManager(WithConfig(integrationConfig(t)))
-	a := app.New(app.WithName("orders"))
-	if err := a.RegisterOptional(m); err != nil {
+	if err := m.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	stop := chassistest.Start(t, a)
+	t.Cleanup(func() { _ = m.Stop(context.Background()) })
 
 	c, err := m.Client("cache")
 	if err != nil {
@@ -66,15 +62,15 @@ func TestIntegrationSetGetThroughApp(t *testing.T) {
 	if err := c.Del(ctx, key).Err(); err != nil {
 		t.Fatalf("del: %v", err)
 	}
-	if r := a.Health(ctx); r.Status != health.StatusHealthy {
-		t.Errorf("health = %s, want healthy", r.Status)
+	if err := m.Check(ctx); err != nil {
+		t.Errorf("Check = %v, want healthy", err)
 	}
 
-	if err := stop(); err != nil {
+	if err := m.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Client("cache"); !errors.Is(err, ErrClientNotReady) {
-		t.Errorf("Client after shutdown = %v, want ErrClientNotReady", err)
+		t.Errorf("Client after Stop = %v, want ErrClientNotReady", err)
 	}
 }
 

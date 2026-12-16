@@ -1,4 +1,4 @@
-package app_test
+package app
 
 import (
 	"context"
@@ -12,15 +12,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"go.uber.org/goleak"
-
-	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
 )
-
-func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 // recorder collects lifecycle calls in order.
 type recorder struct {
@@ -175,19 +170,15 @@ func (f *fakeModule) Stop(context.Context) error {
 	return f.stopErr
 }
 
-func newTestApp(opts ...app.Option) *app.App {
-	return app.New(opts...)
-}
-
 // runApp starts Run in a goroutine and returns a channel with its result.
-func runApp(ctx context.Context, a *app.App) <-chan error {
+func runApp(ctx context.Context, a *App) <-chan error {
 	out := make(chan error, 1)
 	go func() { out <- a.Run(ctx) }()
 	return out
 }
 
 // waitRunning blocks until every module of a is ready.
-func waitRunning(t *testing.T, a *app.App) {
+func waitRunning(t *testing.T, a *App) {
 	t.Helper()
 	select {
 	case <-a.Running():
@@ -226,7 +217,7 @@ func TestRunOrderAndShutdown(t *testing.T) {
 	t.Parallel()
 
 	rec := &recorder{}
-	svc := newTestApp(app.WithName("svc"))
+	svc := newApp([]Option{WithName("svc")})
 	if err := svc.Register(newFake(t, rec, "a"), newFake(t, rec, "b")); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +263,7 @@ func TestCancelContextStopsApp(t *testing.T) {
 	rec := &recorder{}
 	m := newFake(t, rec, "a")
 	m.ctxKey = key{}
-	svc := newTestApp()
+	svc := newApp(nil)
 	_ = svc.Register(m)
 
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), key{}, "v"))
@@ -355,11 +346,11 @@ func TestRequiredStartupFailures(t *testing.T) {
 			rec := &recorder{}
 			c := newFake(t, rec, "c")
 			tt.setup(c)
-			opts := []app.Option{}
+			opts := []Option{}
 			if tt.timeout > 0 {
-				opts = append(opts, app.WithStartupTimeout(tt.timeout))
+				opts = append(opts, WithStartupTimeout(tt.timeout))
 			}
-			svc := newTestApp(opts...)
+			svc := newApp(opts)
 			_ = svc.Register(newFake(t, rec, "a"), newFake(t, rec, "b"), c)
 
 			err := svc.Run(context.Background())
@@ -400,7 +391,7 @@ func TestRollbackErrorsAreKept(t *testing.T) {
 	a.stopErr = stopErr
 	c := newFake(t, rec, "c")
 	c.initErr = initErr
-	svc := newTestApp()
+	svc := newApp(nil)
 	_ = svc.Register(a, newFake(t, rec, "b"), c)
 
 	err := svc.Run(context.Background())
@@ -433,7 +424,7 @@ func TestOptionalModuleFailuresDegrade(t *testing.T) {
 			rec := &recorder{}
 			opt := newFake(t, rec, "opt")
 			tt.setup(opt)
-			svc := newTestApp()
+			svc := newApp(nil)
 			_ = svc.Register(newFake(t, rec, "a"))
 			_ = svc.RegisterOptional(opt)
 
@@ -472,7 +463,7 @@ func TestRuntimeFailure(t *testing.T) {
 
 			rec := &recorder{}
 			b := newFake(t, rec, "b")
-			svc := newTestApp()
+			svc := newApp(nil)
 			_ = svc.Register(newFake(t, rec, "a"), b)
 
 			done := runApp(context.Background(), svc)
@@ -499,7 +490,7 @@ func TestOptionalRuntimeFailureKeepsRunning(t *testing.T) {
 func testOptionalRuntimeFailureKeepsRunning(t *testing.T) {
 	rec := &recorder{}
 	opt := newFake(t, rec, "opt")
-	svc := newTestApp()
+	svc := newApp(nil)
 	_ = svc.Register(newFake(t, rec, "a"))
 	_ = svc.RegisterOptional(opt)
 
@@ -531,7 +522,7 @@ func testPassiveModuleIsReady(t *testing.T) {
 	rec := &recorder{}
 	p := newFake(t, rec, "client")
 	p.start = startPassive
-	svc := newTestApp()
+	svc := newApp(nil)
 	_ = svc.Register(p, newFake(t, rec, "b"))
 
 	done := runApp(context.Background(), svc)
@@ -563,7 +554,7 @@ func TestStopFailures(t *testing.T) {
 	opt := newFake(t, rec, "opt")
 	opt.stopErr = errors.New("ignored")
 
-	svc := newTestApp(app.WithShutdownTimeout(30 * time.Millisecond))
+	svc := newApp([]Option{WithShutdownTimeout(30 * time.Millisecond)})
 	_ = svc.Register(a, b, c)
 	_ = svc.RegisterOptional(opt)
 
@@ -600,7 +591,7 @@ func TestShutdownDuringStartup(t *testing.T) {
 	rec := &recorder{}
 	slow := newFake(t, rec, "slow")
 	slow.start = startHang
-	svc := newTestApp(app.WithStartupTimeout(time.Minute))
+	svc := newApp([]Option{WithStartupTimeout(time.Minute)})
 	_ = svc.Register(newFake(t, rec, "a"), slow, newFake(t, rec, "never"))
 
 	done := runApp(context.Background(), svc)
@@ -628,7 +619,7 @@ func TestCancelDuringInit(t *testing.T) {
 	rec := &recorder{}
 	slow := newFake(t, rec, "slow")
 	slow.initHang = true
-	svc := newTestApp(app.WithStartupTimeout(time.Minute))
+	svc := newApp([]Option{WithStartupTimeout(time.Minute)})
 	_ = svc.Register(newFake(t, rec, "a"), slow)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -648,7 +639,7 @@ func TestRunAndShutdownMisuse(t *testing.T) {
 	t.Parallel()
 
 	rec := &recorder{}
-	svc := newTestApp()
+	svc := newApp(nil)
 	_ = svc.Register(newFake(t, rec, "a"))
 
 	if err := svc.Shutdown(context.Background()); !errors.Is(err, apperr.ErrNotRunning) {
@@ -691,7 +682,7 @@ func TestShutdownWaitBoundedByCallerContext(t *testing.T) {
 	rec := &recorder{}
 	hang := newFake(t, rec, "hang")
 	hang.stopHang = true
-	svc := newTestApp(app.WithShutdownTimeout(time.Minute))
+	svc := newApp([]Option{WithShutdownTimeout(time.Minute)})
 	_ = svc.Register(hang)
 
 	done := runApp(context.Background(), svc)
@@ -715,7 +706,7 @@ func TestRegisterErrors(t *testing.T) {
 	t.Parallel()
 
 	rec := &recorder{}
-	svc := newTestApp()
+	svc := newApp(nil)
 	_ = svc.Register(newFake(t, rec, "a"))
 	err := svc.RegisterOptional(newFake(t, rec, "a"))
 	if !errors.Is(err, apperr.ErrDuplicateModule) || !errors.Is(err, &apperr.Error{Code: apperr.CodeRegisterFailed}) {
@@ -759,7 +750,7 @@ func TestTotalStartupTimeout(t *testing.T) {
 			tt.hang(slow)
 
 			// Per-module timeout is long: only the total limit can fire.
-			a := newTestApp(app.WithStartupTimeout(time.Minute), app.WithTotalStartupTimeout(50*time.Millisecond))
+			a := newApp([]Option{WithStartupTimeout(time.Minute), WithTotalStartupTimeout(50 * time.Millisecond)})
 			if err := a.Register(db); err != nil {
 				t.Fatal(err)
 			}
@@ -791,7 +782,7 @@ func TestReadyLive(t *testing.T) {
 
 	rec := &recorder{}
 	db := newFake(t, rec, "db")
-	a := newTestApp()
+	a := newApp(nil)
 	if err := a.Register(db); err != nil {
 		t.Fatal(err)
 	}
@@ -844,7 +835,7 @@ func TestHealth(t *testing.T) {
 	broken := newFake(t, rec, "broken")
 	broken.initErr = errors.New("no connection")
 
-	a := newTestApp(app.WithHealthCacheTTL(0))
+	a := newApp([]Option{WithHealthCacheTTL(0)})
 	if err := a.Register(db); err != nil {
 		t.Fatal(err)
 	}

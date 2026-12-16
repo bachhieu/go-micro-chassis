@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	a := app.New(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"))
 	srv := fiberserver.New(func(r *fiber.App) {
 		r.Get("/orders", func(c fiber.Ctx) error { return c.JSON([]fiber.Map{{"id": 1}}) })
 	}, fiberserver.WithAddr("127.0.0.1:0"), fiberserver.WithHealth(a))

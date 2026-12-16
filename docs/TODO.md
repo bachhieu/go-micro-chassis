@@ -17,7 +17,7 @@ commit tương ứng.
       khi tổ chức bắt buộc config tập trung (cân nhắc: mất review qua git,
       Vault thành điểm chết khi khởi động).
 - [ ] `app.WithConfigOptions(...)`: truyền `WithSecretProvider`/`WithSource`
-      vào bootstrap của `app.New` mà vẫn giữ `--config` và tự tìm `config.yaml`.
+      vào bootstrap của `app.Instance` mà vẫn giữ `--config` và tự tìm `config.yaml`.
 - [ ] Hook xoay vòng secret (rotation): module nhận secret mới khi Vault đổi.
 
 ## Observability

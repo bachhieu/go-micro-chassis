@@ -128,7 +128,7 @@ If this file and the code disagree, stop and ask before "fixing" either.
   for fixed attributes. Do not add a `WithLogger` option or a logger
   parameter; those left outside `app` are being removed
   (`docs/refactor_plan.md`).
-- `app.New` adds `service`, `version`, `env` and `instance` to every record
+- `app.Instance` adds `service`, `version`, `env` and `instance` to every record
   of the process: do not log other values under these keys.
 - Another backend is a `slog.Handler` installed with `logger.SetDefault`.
 - A test that reads the logs calls `logger.SetDefault` and is not parallel.

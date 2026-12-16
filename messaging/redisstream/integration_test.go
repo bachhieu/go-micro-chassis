@@ -13,7 +13,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/messaging"
@@ -64,16 +63,36 @@ func (f *fixture) config() redisstream.Config {
 	return cfg
 }
 
-// run starts a consumer with cfg in an app and returns its stop function.
+// start runs c and returns its stop function.
+func start(t *testing.T, c *redisstream.Consumer) func() error {
+	t.Helper()
+	ctx := context.Background()
+	if err := c.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ready, result := make(chan struct{}), make(chan error, 1)
+	go func() { result <- c.Start(ctx, sync.OnceFunc(func() { close(ready) })) }()
+	select {
+	case <-ready:
+	case err := <-result:
+		_ = c.Stop(ctx)
+		t.Fatalf("Start = %v before ready", err)
+	}
+	stop := sync.OnceValue(func() error {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		return errors.Join(c.Stop(ctx), <-result)
+	})
+	t.Cleanup(func() { _ = stop() })
+	return stop
+}
+
+// run starts a consumer with cfg and returns its stop function.
 func (f *fixture) run(cfg redisstream.Config, h messaging.Handler) func() error {
 	f.t.Helper()
 	c := redisstream.NewConsumer("events", h, redisstream.WithConfig(cfg),
 		redisstream.WithClient(f.client), redisstream.WithLogger(logger.Nop()))
-	a := app.New(app.WithName("it"))
-	if err := a.Register(c); err != nil {
-		f.t.Fatal(err)
-	}
-	return chassistest.Start(f.t, a)
+	return start(f.t, c)
 }
 
 func (f *fixture) publish(payload string) *messaging.Message {
@@ -290,11 +309,7 @@ func TestIntegrationReportsBacklog(t *testing.T) {
 		return nil
 	}, redisstream.WithConfig(cfg), redisstream.WithClient(f.client), redisstream.WithLogger(logger.Nop()),
 		redisstream.WithProcessorOptions(messaging.WithMeterProvider(metrics.Provider)))
-	a := app.New(app.WithName("it"))
-	if err := a.Register(c); err != nil {
-		t.Fatal(err)
-	}
-	stop := chassistest.Start(t, a)
+	stop := start(t, c)
 	<-started
 
 	attrs := []attribute.KeyValue{

@@ -10,7 +10,7 @@
 // and stops after it, so the probes answer while the API drains.
 //
 //	obs := observability.New()
-//	a := app.New()
+//	a := app.Instance()
 //	_ = a.Register(obs, db)
 //	err := chassis.New(a, api, admin.New(a, admin.WithHandler("/metrics", obs.Handler()))).Serve()
 //
