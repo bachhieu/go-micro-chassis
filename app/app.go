@@ -62,7 +62,7 @@ var (
 func New(opts ...Option) *App {
 	bootstrap.Run()
 	cfg := new(Config)
-	if err := cfg.load(); err != nil {
+	if err := cfg.load(opts...); err != nil {
 		panic(err)
 	}
 

@@ -59,14 +59,18 @@ func DefaultConfig() Config {
 	return Config{Lifecycle: lifecycle.DefaultConfig()}
 }
 
-// load sets c to the defaults, then to what the config section says. What is
-// still empty comes from the Kubernetes Downward API variables (the K8S_*
-// names are for existing deployments), the build info and the OS. InstanceID is
-// the pod name, or else a random ID.
-func (c *Config) load() error {
+// load sets c to the defaults, then to what the config section says, then
+// applies opts, which win over the file. What is still empty comes from the
+// Kubernetes Downward API variables (the K8S_* names are for existing
+// deployments), the build info and the OS. InstanceID is the pod name, or else
+// a random ID.
+func (c *Config) load(opts ...Option) error {
 	*c = DefaultConfig()
 	if err := config.UnmarshalKey(ConfigSection, c); err != nil {
 		return fmt.Errorf("app: %w", err)
+	}
+	for _, opt := range opts {
+		opt(c)
 	}
 
 	c.PodName = cmp.Or(c.PodName, os.Getenv("POD_NAME"), os.Getenv("K8S_POD_NAME"))
