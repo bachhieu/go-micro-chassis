@@ -320,3 +320,26 @@ func TestTracing(t *testing.T) {
 		t.Errorf("spans = %d, want 1 in trace %s", len(ended), traceID)
 	}
 }
+
+func TestWithConfigAndWithoutAccessLog(t *testing.T) {
+	t.Parallel()
+
+	logs := &lockedWriter{}
+	cfg := DefaultConfig()
+	cfg.Addr = ":1" // WithAddr wins, although it comes first
+	cfg.ReadTimeout = 7 * time.Second
+	s := newTestServer(func(r *fiber.App) {
+		r.Get("/panic", func(fiber.Ctx) error { panic("boom") })
+	}, WithLogger(logger.FromSlog(slog.New(slog.NewTextHandler(logs, nil)))), WithConfig(cfg), WithoutAccessLog())
+	url := start(t, s)
+
+	if got := s.App().Config().ReadTimeout; got != cfg.ReadTimeout {
+		t.Errorf("read timeout = %s, want %s", got, cfg.ReadTimeout)
+	}
+	if status, _, _ := get(t, url+"/panic", nil); status != http.StatusInternalServerError {
+		t.Errorf("panic without access log = %d, want 500", status)
+	}
+	if out := logs.String(); strings.Contains(out, `"http request"`) || !strings.Contains(out, "http handler panic") {
+		t.Errorf("want the panic and no access log:\n%s", out)
+	}
+}

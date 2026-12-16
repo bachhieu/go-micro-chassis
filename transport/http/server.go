@@ -65,9 +65,10 @@ type Server struct {
 	name    string
 	handler http.Handler
 	cfg     Config
-	addrSet bool // WithAddr was given: it wins over the config
-	cfgSet  bool // WithConfig was given: the config section is not read
-	noLog   bool // WithoutAccessLog was given
+	addr    string // WithAddr
+	addrSet bool   // WithAddr was given: it wins over the config
+	cfgSet  bool   // WithConfig was given: the config section is not read
+	noLog   bool   // WithoutAccessLog was given
 	otel    []otelhttp.Option
 	health  health.Prober
 	log     logger.Logger
@@ -91,7 +92,7 @@ func WithName(name string) Option {
 // WithAddr sets the listen address; it wins over the config.
 func WithAddr(addr string) Option {
 	return func(s *Server) {
-		s.cfg.Addr = addr
+		s.addr = addr
 		s.addrSet = true
 	}
 }
@@ -157,6 +158,9 @@ func New(handler http.Handler, opts ...Option) *Server {
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.addrSet { // whatever the order of WithAddr and WithConfig
+		s.cfg.Addr = s.addr
+	}
 	s.net = netserver.New("httpserver", "http", s.name, s.log)
 	s.net.SetAddr(s.cfg.Addr)
 	return s
@@ -176,7 +180,7 @@ func (s *Server) Init(ctx context.Context) error {
 		}
 	}
 	if s.addrSet {
-		cfg.Addr = s.cfg.Addr
+		cfg.Addr = s.addr
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = netserver.AppAddr(ctx, DefaultAddr)

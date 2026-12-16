@@ -53,7 +53,10 @@ type Server struct {
 	name     string
 	register func(*grpc.Server)
 	cfg      Config
-	addrSet  bool
+	addr     string // WithAddr
+	addrSet  bool   // WithAddr was given: it wins over the config
+	cfgSet   bool   // WithConfig was given: the config section is not read
+	noLog    bool   // WithoutAccessLog was given
 	health   health.Prober
 	log      logger.Logger
 	srvOpts  []grpc.ServerOption
@@ -78,9 +81,23 @@ func WithName(name string) Option {
 // WithAddr sets the listen address; it wins over the config.
 func WithAddr(addr string) Option {
 	return func(s *Server) {
-		s.cfg.Addr = addr
+		s.addr = addr
 		s.addrSet = true
 	}
+}
+
+// WithConfig sets the whole config and skips the config section. An empty
+// Addr still falls back to DefaultAddr.
+func WithConfig(c Config) Option {
+	return func(s *Server) {
+		s.cfg = c
+		s.cfgSet = true
+	}
+}
+
+// WithoutAccessLog serves without the access log.
+func WithoutAccessLog() Option {
+	return func(s *Server) { s.noLog = true }
 }
 
 // WithHealth serves grpc.health.v1 from p (pass the app): service "" is
@@ -133,6 +150,9 @@ func New(register func(*grpc.Server), opts ...Option) *Server {
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.addrSet { // whatever the order of WithAddr and WithConfig
+		s.cfg.Addr = s.addr
+	}
 	s.net = netserver.New("grpcserver", "grpc", s.name, s.log)
 	s.net.SetAddr(s.cfg.Addr)
 	return s
@@ -145,11 +165,13 @@ func (s *Server) Name() string { return s.net.Name() }
 // grpc.Server with its services.
 func (s *Server) Init(context.Context) error {
 	cfg := s.cfg
-	if err := s.net.LoadConfig(&cfg); err != nil {
-		return err //nolint:wrapcheck // already names the server
+	if !s.cfgSet {
+		if err := s.net.LoadConfig(&cfg); err != nil {
+			return err //nolint:wrapcheck // already names the server
+		}
 	}
 	if s.addrSet {
-		cfg.Addr = s.cfg.Addr
+		cfg.Addr = s.addr
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = DefaultAddr
@@ -159,10 +181,16 @@ func (s *Server) Init(context.Context) error {
 	// the logs) exists before the interceptors run. Health checks are not
 	// traced.
 	otelOpts := append([]otelgrpc.Option{otelgrpc.WithFilter(filters.Not(filters.HealthCheck()))}, s.otel...)
+	unary := []grpc.UnaryServerInterceptor{unaryRequestID}
+	stream := []grpc.StreamServerInterceptor{streamRequestID} //nolint:contextcheck // interceptors use the call context
+	if !s.noLog {
+		unary = append(unary, unaryAccessLog(s.log))
+		stream = append(stream, streamAccessLog(s.log)) //nolint:contextcheck // interceptors use the call context
+	}
 	opts := append([]grpc.ServerOption{
 		grpc.StatsHandler(otelgrpc.NewServerHandler(otelOpts...)),
-		grpc.ChainUnaryInterceptor(unaryRequestID, unaryAccessLog(s.log), unaryRecover(s.log)),
-		grpc.ChainStreamInterceptor(streamRequestID, streamAccessLog(s.log), streamRecover(s.log)), //nolint:contextcheck // interceptors use the call context
+		grpc.ChainUnaryInterceptor(append(unary, unaryRecover(s.log))...),
+		grpc.ChainStreamInterceptor(append(stream, streamRecover(s.log))...), //nolint:contextcheck // interceptors use the call context
 	}, s.srvOpts...)
 	srv := grpc.NewServer(opts...)
 	if s.register != nil {

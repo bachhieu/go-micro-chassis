@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `transport/fiber` and `transport/grpc`: options `WithConfig` and
+  `WithoutAccessLog`, as `transport/http` has. `WithAddr` wins over
+  `WithConfig` whatever their order, on all three.
 - Chassis self-observability metrics: `chassis.module.state` (one series
   per lifecycle state: created, initialized, running, stopping, stopped,
   failed), `chassis.lifecycle.transitions`, `chassis.startup.duration` and

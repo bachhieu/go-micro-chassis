@@ -70,7 +70,10 @@ type Server struct {
 	name    string
 	routes  func(*fiber.App)
 	cfg     Config
-	addrSet bool
+	addr    string // WithAddr
+	addrSet bool   // WithAddr was given: it wins over the config
+	cfgSet  bool   // WithConfig was given: the config section is not read
+	noLog   bool   // WithoutAccessLog was given
 	health  health.Prober
 	log     logger.Logger
 	fcfg    func(*fiber.Config)
@@ -97,9 +100,25 @@ func WithName(name string) Option {
 // WithAddr sets the listen address; it wins over the config.
 func WithAddr(addr string) Option {
 	return func(s *Server) {
-		s.cfg.Addr = addr
+		s.addr = addr
 		s.addrSet = true
 	}
+}
+
+// WithConfig sets the whole config and skips the config section. Start from
+// DefaultConfig: a zero timeout means none. An empty Addr still falls back to
+// app.addr, then DefaultAddr.
+func WithConfig(c Config) Option {
+	return func(s *Server) {
+		s.cfg = c
+		s.cfgSet = true
+	}
+}
+
+// WithoutAccessLog serves without the access log, e.g. for a server scraped every
+// few seconds.
+func WithoutAccessLog() Option {
+	return func(s *Server) { s.noLog = true }
 }
 
 // WithHealth serves the probes from p (pass the app): GET /healthz from
@@ -152,6 +171,9 @@ func New(routes func(*fiber.App), opts ...Option) *Server {
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.addrSet { // whatever the order of WithAddr and WithConfig
+		s.cfg.Addr = s.addr
+	}
 	s.net = netserver.New("fiberserver", "fiber", s.name, s.log)
 	s.net.SetAddr(s.cfg.Addr)
 	return s
@@ -165,11 +187,13 @@ func (s *Server) Name() string { return s.net.Name() }
 // The address falls back to app.addr from ctx, then DefaultAddr.
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
-	if err := s.net.LoadConfig(&cfg); err != nil {
-		return err //nolint:wrapcheck // already names the server
+	if !s.cfgSet {
+		if err := s.net.LoadConfig(&cfg); err != nil {
+			return err //nolint:wrapcheck // already names the server
+		}
 	}
 	if s.addrSet {
-		cfg.Addr = s.cfg.Addr
+		cfg.Addr = s.addr
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = netserver.AppAddr(ctx, DefaultAddr)
@@ -193,7 +217,11 @@ func (s *Server) Init(ctx context.Context) error {
 	}
 	// Request ID, then the span (traceparent in, server span out), then the
 	// access log (which logs the trace ID), then panic recovery.
-	fa.Use(RequestID, fiberotel.New(s.otel...), AccessLog(s.log), Recover(s.log)) //nolint:contextcheck // middleware uses the request context
+	fa.Use(RequestID, fiberotel.New(s.otel...)) //nolint:contextcheck // middleware uses the request context
+	if !s.noLog {
+		fa.Use(AccessLog(s.log)) //nolint:contextcheck // middleware uses the request context
+	}
+	fa.Use(Recover(s.log)) //nolint:contextcheck // middleware uses the request context
 	if s.routes != nil {
 		s.routes(fa)
 	}

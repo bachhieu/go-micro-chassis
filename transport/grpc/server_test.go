@@ -271,3 +271,24 @@ func TestTracing(t *testing.T) {
 		t.Errorf("span name = %q, want test.Svc/Echo", ended[0].Name())
 	}
 }
+
+func TestWithConfigAndWithoutAccessLog(t *testing.T) {
+	t.Parallel()
+
+	var logs strings.Builder
+	log := logger.FromSlog(slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
+	s := newTestServer(&testService{}, WithLogger(log),
+		WithConfig(Config{Addr: ":1", Reflection: true}), // WithAddr wins, although it comes first
+		WithoutAccessLog())
+	conn := start(t, s)
+
+	if _, ok := s.srv.GetServiceInfo()["grpc.reflection.v1.ServerReflection"]; !ok {
+		t.Error("reflection from WithConfig is not registered")
+	}
+	if err := invoke(context.Background(), conn, "Panic"); status.Code(err) != codes.Internal {
+		t.Errorf("Panic without access log = %v, want Internal", err)
+	}
+	if out := logs.String(); strings.Contains(out, `"grpc call"`) || !strings.Contains(out, "grpc handler panic") {
+		t.Errorf("want the panic and no access log:\n%s", out)
+	}
+}
