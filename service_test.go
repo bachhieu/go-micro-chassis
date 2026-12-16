@@ -168,7 +168,7 @@ func TestServeErrors(t *testing.T) {
 			if err := s.serve(context.Background()); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("serve = %v, want %v", err, tt.wantErr)
 			}
-			if a != nil && a.State() != app.StateCreated {
+			if a != nil && a.State().String() != "created" {
 				t.Errorf("state = %v, want created", a.State())
 			}
 		})

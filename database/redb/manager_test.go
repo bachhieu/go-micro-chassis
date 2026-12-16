@@ -266,7 +266,7 @@ func TestOptionalManagerDegradesApp(t *testing.T) {
 	f := newFakeRedis(t)
 	m.dialer = f.dial
 
-	a := app.New(app.WithName("orders"), app.WithBanner(false))
+	a := app.New(app.WithName("orders"))
 	if err := a.RegisterOptional(m); err != nil {
 		t.Fatal(err)
 	}

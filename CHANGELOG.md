@@ -60,10 +60,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `observability/monitoring`: sample Grafana dashboard and Prometheus
   alerting rules (golden signals, chassis lifecycle, background work,
   dependencies, Go runtime).
+- `app.lifecycle` config section: the startup, shutdown and health timeouts of
+  the app can be set in the config file, next to `optional_retry`. It wins
+  over the options (`app.WithStartupTimeout`, ...).
 - Optional modules whose Init failed are retried while the app runs
   (backoff 1s doubling to 30s): once Init succeeds the module is started,
   leaves `Degraded` and gets its health check. `WithOptionalRetry`,
-  `WithoutOptionalRetry` and the `app.optional_retry` config section
+  `WithoutOptionalRetry` and the `app.lifecycle.optional_retry` config section
   (`enabled`, `initial`, `max`, winning over the options). Init of an
   optional module must be safe to call again after it failed.
 - `examples/chassis-demo` (own Go module): a service using every part of
@@ -307,8 +310,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   global shutdown timeout.
 - Start-up banner printed once every module is ready: logo, service, version,
   environment, datacenter, address, instance, PID, GOMAXPROCS, Go version, modules and
-  start-up time. Only on a terminal by default (colored unless `NO_COLOR`);
-  `app.WithBanner(bool)` forces it on or off.
+  start-up time. Only when stdout is a terminal (colored unless `NO_COLOR`).
 - `app.Config`, the `app` config section (name, version, environment,
   datacenter, node, hostname, pod name/IP, address, instance ID). `app.New`
   resolves it from options,

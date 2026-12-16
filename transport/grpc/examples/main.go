@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	a := app.New(app.WithName("orders"), app.WithBanner(false))
+	a := app.New(app.WithName("orders"))
 	srv := grpcserver.New(func(*grpc.Server) {
 		// pb.RegisterOrdersServer(s, orders)
 	}, grpcserver.WithAddr("127.0.0.1:0"), grpcserver.WithHealth(a))

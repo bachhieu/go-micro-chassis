@@ -2,7 +2,6 @@
 package banner
 
 import (
-	"io"
 	"os"
 	"runtime"
 	"strconv"
@@ -30,32 +29,6 @@ const (
 	styleBoldWhite = "\x1b[1;97m"
 )
 
-// Config says whether and where the banner is printed.
-type Config struct {
-	Enabled *bool // nil: only when Out is a terminal
-	Out     io.Writer
-	Color   *bool // nil: when Out is a terminal and NO_COLOR is unset
-}
-
-// ShouldPrint reports whether the banner is printed.
-func (c Config) ShouldPrint() bool {
-	if c.Enabled != nil {
-		return *c.Enabled
-	}
-	return isCharDevice(c.Out)
-}
-
-// UseColor reports whether the banner uses ANSI colors.
-func (c Config) UseColor() bool {
-	if c.Color != nil {
-		return *c.Color
-	}
-	if _, ok := os.LookupEnv("NO_COLOR"); ok {
-		return false
-	}
-	return isCharDevice(c.Out)
-}
-
 // Module is a registered module as the banner shows it.
 type Module struct {
 	Name     string
@@ -72,20 +45,17 @@ type Info struct {
 	StartedIn                    time.Duration
 }
 
-// Print writes the banner to c.Out when c.ShouldPrint.
-func Print(c Config, info Info) {
-	if !c.ShouldPrint() {
+// Print writes the banner to stdout if it is a terminal, in color unless
+// NO_COLOR is set. Anywhere else it would break up the logs.
+func Print(info Info) {
+	if !isTerminal(os.Stdout) {
 		return
 	}
-	_, _ = io.WriteString(c.Out, Render(info, c.UseColor()))
+	_, noColor := os.LookupEnv("NO_COLOR")
+	_, _ = os.Stdout.WriteString(Render(info, !noColor))
 }
 
-// isCharDevice reports whether w is a character device such as a terminal.
-func isCharDevice(w io.Writer) bool {
-	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
+func isTerminal(f *os.File) bool {
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }

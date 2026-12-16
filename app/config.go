@@ -1,21 +1,13 @@
-// The app section of the config: who the service instance is (name,
-// version, environment) and where it runs (datacenter, node, host, pod,
-// address). New resolves it once and passes it to every module through the
-// context given to Validate, Init, Start and Stop.
-
 package app
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"log/slog"
 
-	"github.com/bachhieu/go-micro-chassis/config"
-
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
+	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
 )
 
 // ConfigSection is the config section the app reads Config from.
@@ -26,7 +18,8 @@ const ConfigSection = "app"
 // servers.http-admin, ...
 const ServersSection = "servers"
 
-// Config identifies a running service instance.
+// Config is the "app" config section: who this service instance is, where it
+// runs and, in Lifecycle, how it runs its modules.
 type Config struct {
 	// Name is the service name, e.g. "notification-service".
 	Name string `koanf:"name"`
@@ -51,31 +44,30 @@ type Config struct {
 	// service. It is never empty once resolved by the app.
 	InstanceID string `koanf:"instance_id"`
 
-	// OptionalRetry tunes the Init retries of optional modules. It is not
-	// part of the instance identity: Attrs and LogValue leave it out.
-	OptionalRetry RetryConfig `koanf:"optional_retry"`
+	// Lifecycle holds the timeouts, health checks and retries of the modules.
+	// It is not part of the identity: Merge, Attrs and LogValue leave it out.
+	Lifecycle lifecycle.Config `koanf:"lifecycle"`
 }
 
-// Merge returns i with every empty field filled from other. Fields set in i
+// Merge returns c with every empty field filled from other. Fields set in c
 // win.
-func (i Config) Merge(other Config) Config {
+func (c Config) Merge(other Config) Config {
 	fill := func(dst *string, src string) {
 		if *dst == "" {
 			*dst = src
 		}
 	}
-	fill(&i.Name, other.Name)
-	fill(&i.Version, other.Version)
-	fill(&i.Environment, other.Environment)
-	fill(&i.Datacenter, other.Datacenter)
-	fill(&i.Node, other.Node)
-	fill(&i.Hostname, other.Hostname)
-	fill(&i.PodName, other.PodName)
-	fill(&i.PodIP, other.PodIP)
-	fill(&i.Addr, other.Addr)
-	fill(&i.InstanceID, other.InstanceID)
-	i.OptionalRetry = other.OptionalRetry.merge(i.OptionalRetry)
-	return i
+	fill(&c.Name, other.Name)
+	fill(&c.Version, other.Version)
+	fill(&c.Environment, other.Environment)
+	fill(&c.Datacenter, other.Datacenter)
+	fill(&c.Node, other.Node)
+	fill(&c.Hostname, other.Hostname)
+	fill(&c.PodName, other.PodName)
+	fill(&c.PodIP, other.PodIP)
+	fill(&c.Addr, other.Addr)
+	fill(&c.InstanceID, other.InstanceID)
+	return c
 }
 
 // Env variables read by configFromEnv, in order of preference. The POD_* and
@@ -109,38 +101,38 @@ func configFromEnv(getenv func(string) string) Config {
 
 // Attrs returns the fields that identify the instance in every log record:
 // service, version, env and instance. Empty fields are left out.
-func (i Config) Attrs() []any {
+func (c Config) Attrs() []any {
 	var attrs []any
 	add := func(key, value string) {
 		if value != "" {
 			attrs = append(attrs, slog.String(key, value))
 		}
 	}
-	add("service", i.Name)
-	add("version", i.Version)
-	add("env", i.Environment)
-	add("instance", i.InstanceID)
+	add("service", c.Name)
+	add("version", c.Version)
+	add("env", c.Environment)
+	add("instance", c.InstanceID)
 	return attrs
 }
 
 // LogValue logs every non-empty field as a group.
-func (i Config) LogValue() slog.Value {
+func (c Config) LogValue() slog.Value {
 	var attrs []slog.Attr
 	add := func(key, value string) {
 		if value != "" {
 			attrs = append(attrs, slog.String(key, value))
 		}
 	}
-	add("name", i.Name)
-	add("version", i.Version)
-	add("environment", i.Environment)
-	add("datacenter", i.Datacenter)
-	add("node", i.Node)
-	add("hostname", i.Hostname)
-	add("pod_name", i.PodName)
-	add("pod_ip", i.PodIP)
-	add("addr", i.Addr)
-	add("instance_id", i.InstanceID)
+	add("name", c.Name)
+	add("version", c.Version)
+	add("environment", c.Environment)
+	add("datacenter", c.Datacenter)
+	add("node", c.Node)
+	add("hostname", c.Hostname)
+	add("pod_name", c.PodName)
+	add("pod_ip", c.PodIP)
+	add("addr", c.Addr)
+	add("instance_id", c.InstanceID)
 	return slog.GroupValue(attrs...)
 }
 
@@ -157,35 +149,11 @@ func ConfigFromContext(ctx context.Context) (Config, bool) {
 	return c, ok
 }
 
-// loadConfigSection reads the app section of the package config instance.
-func loadConfigSection() (Config, error) {
-	var c Config
-	err := config.UnmarshalKey(ConfigSection, &c)
-	return c, err
-}
-
-// resolveConfig builds the app config. Earlier sources win:
-//
-//  1. options (WithName, WithVersion), given as opt;
-//  2. the "app" config section, if config is initialized;
-//  3. Kubernetes Downward API environment variables (configFromEnv);
-//  4. the OS host name, and for InstanceID the pod name or else a random ID.
-//
-// A config section that cannot be read is an error: Run reports it.
-func resolveConfig(
-	opt Config,
-	fromConfig func() (Config, error),
-	getenv func(string) string,
-	hostname func() (string, error),
-) (Config, error) {
-	fromCfg, err := fromConfig()
-	if err != nil && !errors.Is(err, config.ErrNotInitialized) {
-		err = fmt.Errorf("app config: %w", err)
-	} else {
-		err = nil
-	}
-
-	c := opt.Merge(fromCfg).Merge(configFromEnv(getenv))
+// resolve fills what is still empty from the Kubernetes Downward API
+// variables (configFromEnv), the build info and the OS host name. InstanceID
+// is the pod name, or else a random ID.
+func (c Config) resolve(getenv func(string) string, hostname func() (string, error)) Config {
+	c = c.Merge(configFromEnv(getenv))
 	if c.Version == "" {
 		c.Version = buildinfo.Read().ModuleVersion() // go install module@v1.2.3
 	}
@@ -198,10 +166,9 @@ func resolveConfig(
 	if c.InstanceID == "" {
 		c.InstanceID = randomID()
 	}
-	return c, err
+	return c
 }
 
-// randomID returns 16 random hex characters.
 func randomID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b) // never fails since Go 1.24

@@ -286,7 +286,7 @@ func TestPoolInApp(t *testing.T) {
 
 	rec := chassistest.NewRecorder()
 	p := newPool(worker.Config{Size: 2, QueueSize: 10, Drain: true})
-	a := app.New(app.WithLogger(logger.Nop()), app.WithBanner(false))
+	a := app.New(app.WithLogger(logger.Nop()))
 	_ = a.Register(chassistest.NewFakeModule("db", chassistest.WithRecorder(rec)), p)
 	stop := chassistest.Start(t, a)
 

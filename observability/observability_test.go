@@ -35,7 +35,7 @@ func scrape(t *testing.T, h http.Handler) string {
 func TestExportsChassisMetrics(t *testing.T) {
 	obs := observability.New()
 	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 1, QueueSize: 1, Drain: true}), worker.WithLogger(logger.Nop()))
-	a := app.New(app.WithName("orders"), app.WithLogger(logger.Nop()), app.WithBanner(false))
+	a := app.New(app.WithName("orders"), app.WithLogger(logger.Nop()))
 	_ = a.Register(obs, chassistest.NewFakeModule("db"), pool)
 	stop := chassistest.Start(t, a)
 
@@ -69,14 +69,14 @@ func TestModuleUpWhileRunning(t *testing.T) {
 	t.Parallel()
 
 	obs := observability.New(observability.WithoutGlobal())
-	a := app.New(app.WithLogger(logger.Nop()), app.WithBanner(false))
+	a := app.New(app.WithLogger(logger.Nop()))
 	_ = a.Register(obs)
 	stop := chassistest.Start(t, a)
 	defer func() { _ = stop() }()
 
 	// Without the global provider, the app needs the SDK provider itself;
 	// it exists only after Init, so build a second app on it.
-	b := app.New(app.WithLogger(logger.Nop()), app.WithBanner(false), app.WithMeterProvider(obs.MeterProvider()))
+	b := app.New(app.WithLogger(logger.Nop()), app.WithMeterProvider(obs.MeterProvider()))
 	_ = b.Register(chassistest.NewFakeModule("db"))
 	stopB := chassistest.Start(t, b)
 	defer func() { _ = stopB() }()

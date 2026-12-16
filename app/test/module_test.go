@@ -1,8 +1,10 @@
-package app
+package app_test
 
 import (
 	"context"
 	"testing"
+
+	"github.com/bachhieu/go-micro-chassis/app"
 )
 
 // noopModule is a minimal module used to check that the contract can be
@@ -17,15 +19,15 @@ func (noopModule) Validate(context.Context) error              { return nil }
 func (noopModule) Check(context.Context) error                 { return nil }
 
 var (
-	_ Module        = noopModule{}
-	_ Validator     = noopModule{}
-	_ HealthChecker = noopModule{}
+	_ app.Module        = noopModule{}
+	_ app.Validator     = noopModule{}
+	_ app.HealthChecker = noopModule{}
 )
 
 func TestNoopModuleLifecycle(t *testing.T) {
 	t.Parallel()
 
-	var m Module = noopModule{name: "noop"}
+	var m app.Module = noopModule{name: "noop"}
 	ctx := context.Background()
 
 	if err := m.Init(ctx); err != nil {

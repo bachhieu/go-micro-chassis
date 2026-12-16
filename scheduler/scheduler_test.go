@@ -269,7 +269,7 @@ func TestSchedulerInApp(t *testing.T) {
 		var n atomic.Int32
 		s := newScheduler()
 		_ = s.Add("tick", "@every 1s", func(context.Context) error { n.Add(1); return nil })
-		a := app.New(app.WithLogger(logger.Nop()), app.WithBanner(false))
+		a := app.New(app.WithLogger(logger.Nop()))
 		_ = a.Register(s)
 		stop := chassistest.Start(t, a)
 

@@ -1,4 +1,6 @@
-package app
+// Package bootstrap loads the config file given by --config and configures the
+// logger of the process from it.
+package bootstrap
 
 import (
 	"context"
@@ -12,17 +14,17 @@ import (
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-// configPath is the --config flag: the config file New loads.
+// configPath is the --config flag: the config file Run loads.
 var configPath = flag.String("config", "config.yaml", "path of the config file")
 
-// bootstrapOnce guards the config and logger setup done by New.
-var bootstrapOnce sync.Once
+// once guards the config and logger setup done by Run.
+var once sync.Once
 
-// bootstrap loads the config and configures the logger, once, unless the
+// Run loads the config and configures the logger, once, unless the
 // config is already initialized. It returns the function that closes the log
 // file to the first caller only.
-func bootstrap() (closeLog func()) {
-	bootstrapOnce.Do(func() {
+func Run() (closeLog func()) {
+	once.Do(func() {
 		if config.Cfg() != nil {
 			return
 		}
@@ -41,7 +43,7 @@ func bootstrap() (closeLog func()) {
 	return closeLog
 }
 
-// configFile returns the config file New loads: the --config flag when set,
+// configFile returns the config file Run loads: the --config flag when set,
 // else config.yaml when it exists, else "" for the defaults.
 func configFile() string {
 	set := false
@@ -52,12 +54,4 @@ func configFile() string {
 		}
 	}
 	return *configPath
-}
-
-// closeLogFile flushes and closes the log file opened by New, once, when
-// Run returns. A record logged later to the file reopens it.
-func (a *App) closeLogFile() {
-	if a.closeLog != nil {
-		a.closeLogOnce.Do(a.closeLog)
-	}
 }

@@ -1,0 +1,284 @@
+# Kế hoạch refactor
+
+Cập nhật: 2026-12-16. Tạm dừng các phase mới (6, 7) để dọn codebase và làm
+[TODO](TODO.md). Mục nào lấy từ TODO thì ghi `(TODO)`.
+
+## Cách làm
+
+- Làm từng mục nhỏ (1.1, 1.2, ...), mỗi mục theo thứ tự:
+  1. Chỉ ra hiện trạng: đang chạy thế nào, vướng ở đâu.
+  2. Hỏi mong muốn và cần tối ưu cái gì, rồi chờ trả lời.
+  3. Đánh giá câu trả lời có ổn không, chốt cách làm.
+  4. Sửa code, chạy test, dừng để review.
+- Không commit khi chưa được yêu cầu. Người review chốt khi nào một mục xong.
+- Trong lúc làm chỉ chạy test `-race` và lint của module bị sửa. `make check`
+  và integration test chạy ở mục 1.5, trước khi commit.
+- Mục có dòng **Cần chốt** thì phải có câu trả lời trước khi sửa code.
+
+Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
+
+## Tổng quan
+
+| Đợt | Nội dung | Trạng thái |
+|---|---|---|
+| 1.1 | App: tách file, rút gọn hàm dài | Đang làm |
+| 1.2 | Transport: gom phần lặp của http, fiber, grpc | Đang làm |
+| 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Đang làm |
+| 1.4 | Tài liệu khớp với code | Đang làm |
+| 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 (làm sau 1.6) | Chưa làm |
+| 1.6 | Cấu trúc folder chung cho các module còn lại | Chưa làm |
+| 2 | Config và vòng đời | Chưa làm |
+| 3 | Monitoring | Chưa làm |
+| 4 | Việc còn lại của TODO | Chưa làm |
+
+## Đợt 1: refactor
+
+### 1.1 App
+
+Vai trò: `app` quản lý vòng đời service (Validate, Init, Start, Stop theo thứ
+tự ngược), module bắt buộc/tùy chọn và health.
+
+- [x] Tách `app/app.go` (1003 dòng) thành `app.go`, `bootstrap.go`, `run.go`,
+      `startup.go`, `shutdown.go`, `health.go`. Chỉ chuyển chỗ, không đổi
+      logic (`a0512fc`).
+
+**Yêu cầu:** phần nội bộ của app đưa vào `internal`, tách bootstrap và metrics
+ra khỏi package `app`, package `app` gọn hơn.
+
+**Bố cục (sau bước d):**
+
+```text
+app/
+  config.go      Config: section "app", chứa cả lifecycle.Config
+  app.go         App, New, Register, Run, Shutdown, trạng thái, health, Recover
+  option.go      các option
+  interface.go   Module và interface đi kèm (alias của lifecycle), Application
+  test/          test chỉ dùng API public
+app/internal/lifecycle/   section "app.lifecycle"; chạy module: lifecycle.go
+                          (đăng ký, trạng thái, health), module.go, run.go,
+                          retry.go, shutdown.go
+app/internal/metrics/     metric chassis.*
+app/internal/bootstrap/   --config, nạp config, cài logger
+app/internal/banner/      banner khởi động
+app/apperr, app/health, app/buildinfo   giữ public: package ngoài app đang dùng
+```
+
+- `lifecycle` không import `app` (tránh vòng import): `Module` khai báo ở
+  `lifecycle`, `app.Module` là alias có đủ tài liệu.
+- `App.Run` vẫn nằm ở `app` và đọc như một danh sách bước: init, start, chờ,
+  stop. Việc của từng bước nằm trong `lifecycle`.
+- Tên metric, label và meter scope không đổi. Thay đổi API: xem bước d.
+
+Các bước, mỗi bước dừng để review:
+
+- [x] a. Bỏ `app/metrics.go` và `app/health.go`: metrics chuyển sang
+      `app/internal/metrics`, option vào `options.go`; `app.New` tạo sẵn
+      metrics và health checker.
+- [x] b. Chuyển phần chạy module sang `app/internal/lifecycle`, bỏ các cờ
+      trạng thái thừa của `moduleRun` (`passive`, `skipped`).
+
+- [x] c. Sửa theo review bước b: app chưa đủ gọn, `New` và `Run` khó đọc, cách
+      chia package chưa hợp lý.
+
+  Struct `App` chỉ có 7 field:
+
+  ```go
+  type App struct {
+      config    Config               // cách app chạy
+      log       logger.Logger
+      info      Info                 // app là ai, chạy ở đâu
+      metrics   *metrics.Metrics
+      lifecycle *lifecycle.Lifecycle
+      running   chan struct{}        // closed once every module is ready
+      done      chan struct{}        // closed when Run has returned
+  }
+  ```
+
+  - Trạng thái app, hàm hủy, kết quả `Run`, health checker và danh sách module
+    chuyển vào `lifecycle`; gộp `app/internal/registry` vào đó.
+  - Option ghi vào một struct `options` riêng, không ghi vào `App`.
+  - File theo rule chung: `config.go`, `app.go`, `option.go`, `interface.go`
+    (thay `module.go`). Gộp `run.go` vào `app.go`.
+  - Chuyển `bootstrap.go` sang `app/internal/bootstrap`; `app.New()` vẫn tự gọi.
+
+  **Đã chốt:** tách `app.Config` cũ thành `Info` (tên, version, môi
+  trường, node, pod, địa chỉ) và `Config` (retry, timeout, health). Việc này đổi
+  API public: `Config()`, `ConfigFromContext`, `ContextWithConfig` thành `Info()`,
+  `InfoFromContext`, `ContextWithInfo`. File `config.yaml`
+  không đổi.
+
+- [x] d. Sửa theo review bước c: vẫn còn nhiều file và khái niệm trùng nhau.
+  - Bỏ `Info`: `app.Config` lại là thông tin của app như ban đầu, giữ tên
+    `Config()` và `ConfigFromContext`.
+  - Config của ai người đó khai báo; `app.Config` chứa `lifecycle.Config`
+    (section `app.lifecycle`). `app.optional_retry` thành
+    `app.lifecycle.optional_retry`; các timeout đặt được trong `config.yaml`
+    (một mục của Đợt 2).
+  - `app` từ 7 file còn 4. `lifecycle` từ 10 file còn 7, mỗi file một chức
+    năng: `run.go`, `retry.go`, `shutdown.go`... `Module` và các
+    interface đi kèm chỉ khai báo một lần.
+  - Test dùng API public chuyển sang `app/test`.
+
+- [x] e. `app.Config` chứa `lifecycle.Config`; bỏ `banner.Config` và
+      `app.WithBanner` (banner chỉ in khi stdout là terminal); bỏ alias
+      `app.State`.
+- [ ] f. `os.go`: kiểm tra hệ điều hành, terminal và màu; `logger` và `banner`
+      dùng chung.
+
+`banner.Render` (105 dòng) làm cùng mục banner ở Đợt 4.
+
+Xong khi: test hành vi của `app` pass và giữ nguyên, chỉ chuyển chỗ các test gọi
+thẳng hàm nội bộ.
+
+### 1.2 Transport
+
+Vai trò: `transport/http`, `transport/fiber`, `transport/grpc` nhận request từ
+ngoài. Interface chung mà service nhận là `chassis.Transport`, đã có sẵn; không
+tạo interface public thứ hai.
+
+- [x] `transport/internal/netserver`: đọc section config, mở port, trình tự
+      Serve và Shutdown. Mỗi transport chỉ viết `Backend` (`4897959`).
+- [x] `transport/internal/requestid`: một context key chung cho cả ba
+      (`4897959`).
+- [x] `WithConfig` và `WithoutAccessLog` cho Fiber và gRPC; `WithAddr` luôn
+      thắng `WithConfig` (`e0caf6a`).
+- [ ] Gom nốt phần còn lặp ở cả ba server: các field `name`, `addr`,
+      `addrSet`, `cfgSet`, `noLog` và đoạn chọn config, địa chỉ trong `New` và
+      `Init`. Chuyển vào `netserver`; hàm option public chỉ còn là lớp mỏng.
+- Giữ riêng: middleware, route health và cách drain, vì mỗi giao thức khác
+  nhau thật.
+- Giữ nguyên khác biệt hiện có: gRPC không lấy `app.addr` làm địa chỉ dự phòng.
+
+Xong khi: API public không đổi, test của ba transport và `admin` pass, quy tắc
+chọn địa chỉ chỉ nằm ở một chỗ.
+
+### 1.3 Logs
+
+Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác).
+
+- [x] Log trong handler tự có `request_id` khi truyền context của request; key
+      trùng thì chỉ ghi một lần (`b3206f9`).
+- [ ] Console gọn: `format: console` mặc định chỉ hiện context field cơ bản,
+      có option hiện tất cả. File luôn ghi đủ. `json` và `text` trên stdout
+      cũng ghi đủ, vì log agent (Fluentd, Fluent Bit) đọc từ đó.
+- [ ] Thống nhất tên field: `app` dùng `took`, còn transport và `sqldb` dùng
+      `duration`; log của `app` ghi `env`, còn style guide ghi `environment`.
+- [ ] (TODO) Viết `docs/logging.md`: sự kiện nào phải log, level nào, field
+      chuẩn nào. `.agents/context/go-style.md` trỏ tới file này.
+
+**Cần chốt:**
+
+1. Field cơ bản trên console. Đề xuất: chỉ `request_id`.
+2. Tên field thời lượng. Đề xuất: `duration`.
+3. Tên field môi trường. Đề xuất: `environment`, giống config và style guide.
+
+Đổi tên field (2, 3) làm hỏng query hoặc dashboard đang lọc theo tên cũ, nên
+phải ghi vào CHANGELOG.
+
+Xong khi: có test cho từng format (console gọn, json đủ, file đủ) và không còn
+hai tên cho cùng một field.
+
+### 1.4 Tài liệu
+
+- [x] `docs/architecture.html`: bỏ `shutdown_timeout` vì chưa có config key
+      này (file chưa commit).
+- [ ] `docs/architecture.html`: thêm `transport/internal/{netserver,requestid}`
+      và cách console hiện field sau mục 1.3.
+- [ ] `docs/TODO.md`: sửa đường dẫn banner (`app/internal/banner`), đánh dấu
+      mục đã xong.
+- [ ] `CHANGELOG.md`: ghi các thay đổi người dùng thấy được của 1.1 đến 1.3.
+
+### 1.5 Kiểm tra và chốt
+
+- [ ] `make check`.
+- [ ] `make dev-up`, `make test-integration`, `make dev-down`.
+- [ ] Review toàn bộ diff của Đợt 1.
+- [ ] Commit khi được yêu cầu.
+
+Bốn commit `a0512fc`, `4897959`, `b3206f9`, `e0caf6a` đã tạo trước khi có quy
+tắc không tự commit; hiện chỉ ở local, chưa push.
+
+### 1.6 Cấu trúc folder chung
+
+Rule ở `.agents/context/architecture.md`, mục "Module folder layout": mỗi module
+có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.go`.
+`app` theo rule ở 1.1, ba transport ở 1.2, `logger` ở 1.3. Còn lại:
+
+- [ ] `Config` hoặc `Option` đang nằm trong file chính: `admin`, `worker`,
+      `scheduler`, `observability`, `database/{sqldb,redb}`,
+      `messaging/{mqtt,redisstream}`,
+      `resilience/{bulkhead,circuitbreaker,ratelimit,retry}`.
+- [ ] File chính khác tên folder: `sqldb` và `redb` (`manager.go`), `mqtt`
+      (`client.go`), `redisstream` (`consumer.go`), `circuitbreaker`
+      (`breaker.go`).
+- [ ] Đổi `config/options.go` thành `option.go`.
+
+## Đợt 2: config và vòng đời
+
+- [ ] (TODO) `app.WithConfigOptions(...)`: truyền option của `config` vào
+      bootstrap của `app.New` mà vẫn giữ `--config`.
+- [ ] Biến môi trường ghi đè config: `config.WithEnv` đã có nhưng bootstrap
+      của `app.New` chưa bật.
+- [x] Timeout khởi động, tắt và health đặt được trong `config.yaml`, section
+      `app.lifecycle` (làm ở 1.1 bước d).
+- [ ] Drain delay: readiness báo không sẵn sàng, chờ một khoảng rồi mới đóng
+      server, để load balancer kịp ngừng gửi request.
+- [ ] Port mặc định của gRPC (`:9090`) trùng với admin (`127.0.0.1:9090`).
+- [ ] Cập nhật ADR 0006: `Init` lần hai chỉ cảnh báo chứ không trả lỗi, và
+      secret reference đã có. Thay đổi về vòng đời cần ADR trước khi code
+      (xem CONTRIBUTING).
+
+**Cần chốt:**
+
+1. Drain delay mặc định. Đề xuất: 5s, đặt 0 được khi dev.
+2. Port mặc định của gRPC. Đề xuất: `:50051`. Service đang dựa vào `:9090` sẽ
+   phải đổi theo.
+3. Prefix của biến môi trường. Đề xuất: `APP`, như ví dụ trong ADR 0006.
+
+## Đợt 3: monitoring
+
+- [ ] (TODO) Chạy `promtool check rules` với
+      `observability/monitoring/alerts.yaml`.
+- [ ] (TODO) Nạp thử `observability/monitoring` vào Prometheus và Grafana thật
+      bằng Docker, kiểm tra có dữ liệu.
+
+## Đợt 4: việc còn lại của TODO
+
+- [ ] (TODO) Banner khởi động đẹp hơn, tách `banner.Render`.
+- [ ] (TODO) `config.WithSource`: nguồn config ngoài (Vault, Consul, etcd).
+- [ ] (TODO) Hot reload. Đề xuất: chỉ cho lúc dev (chạy lại khi code đổi), vì
+      ADR 0006 đã quyết định không reload config lúc chạy.
+
+## Để sau
+
+- (TODO) Xoay vòng secret lúc chạy: cần ADR riêng.
+- Gửi log thẳng tới Fluentd: viết adapter ở module riêng trên `logger.AddSink`.
+  Chưa gấp, vì Fluentd đọc được stdout hoặc file log.
+- Gom phần giống nhau của `database/sqldb` và `database/redb`: chờ có adapter
+  thứ ba mới rõ phần nào thật sự chung.
+
+### Bootstrap nằm ở server (tạm hoãn 2026-12-16)
+
+Ý tưởng: `chassis.New()` chạy đầu tiên trong
+`main`: nạp config, cài logger, tạo app. Sau đó service thêm module và
+transport vào.
+
+```go
+s, err := chassis.New()           // --config, config, logger, app
+if err != nil { ... }
+err = s.Register(db)              // bắt buộc
+err = s.RegisterOptional(cache)   // tùy chọn
+err = s.Serve(api, admin)         // transport; api là transport chính
+```
+
+- Code bootstrap nằm ở `internal/bootstrap` (gốc repo), chỉ `chassis` gọi.
+- `app.New()` chỉ tạo app, không đọc file, không cài logger, không có cờ
+  `--config`.
+- Lệnh `migrate` của hai example chạy sau `chassis.New()`, không cần `Serve`.
+- `chassis.New` nhận option của config, nên thay `app.WithConfigOptions` ở
+  Đợt 2.
+- Đổi API: `chassis.New(a, transports...)` không còn. Cập nhật README,
+  AGENTS.md, CHANGELOG và các example.
+- Không dùng `init()`: đã thử, `flag.Parse()` trong `init()` làm `go test` lỗi
+  (`flag provided but not defined: -test.testlogfile`) và service có cờ riêng
+  không chạy được.

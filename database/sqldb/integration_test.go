@@ -95,7 +95,7 @@ func TestIntegrationQueryThroughApp(t *testing.T) {
 		t.Run(d.driver, func(t *testing.T) {
 			dsn := integrationDSN(t, d)
 			m := NewManager(WithSection("sql-"+d.driver), WithConfig(integrationConfig(d.driver, dsn)))
-			a := app.New(app.WithName("orders"), app.WithBanner(false))
+			a := app.New(app.WithName("orders"))
 			if err := a.Register(m); err != nil {
 				t.Fatal(err)
 			}

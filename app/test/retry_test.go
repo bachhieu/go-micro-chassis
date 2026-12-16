@@ -1,4 +1,4 @@
-package app
+package app_test
 
 import (
 	"context"
@@ -9,7 +9,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
+	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
 )
 
 // flakyModule fails Init until it has been called failures+1 times (never
@@ -54,7 +56,7 @@ func (m *flakyModule) Check(context.Context) error { return nil }
 func TestOptionalInitIsRetriedUntilItSucceeds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newFlaky(2)
-		a := newTestApp(WithOptionalRetry(time.Second, 4*time.Second))
+		a := newTestApp(app.WithOptionalRetry(time.Second, 4*time.Second))
 		if err := a.RegisterOptional(m); err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +103,7 @@ func TestOptionalInitIsRetriedUntilItSucceeds(t *testing.T) {
 func TestWithoutOptionalRetryKeepsTheModuleDegraded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newFlaky(1)
-		a := newTestApp(WithoutOptionalRetry())
+		a := newTestApp(app.WithoutOptionalRetry())
 		if err := a.RegisterOptional(m); err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +127,7 @@ func TestWithoutOptionalRetryKeepsTheModuleDegraded(t *testing.T) {
 func TestShutdownStopsTheInitRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newFlaky(-1) // never succeeds
-		a := newTestApp(WithOptionalRetry(time.Second, time.Second))
+		a := newTestApp(app.WithOptionalRetry(time.Second, time.Second))
 		if err := a.RegisterOptional(m); err != nil {
 			t.Fatal(err)
 		}
@@ -151,32 +153,36 @@ func TestShutdownStopsTheInitRetries(t *testing.T) {
 	})
 }
 
-func TestRetryConfigLayers(t *testing.T) {
-	t.Parallel()
+// brokenStart recovers in Init and then fails Start.
+type brokenStart struct{ *flakyModule }
 
-	off, on := false, true
-	tests := []struct {
-		name        string
-		code, cfg   RetryConfig
-		wantEnabled bool
-		wantInitial time.Duration
-		wantMax     time.Duration
-	}{
-		{name: "defaults", wantEnabled: true, wantInitial: DefaultRetryInitial, wantMax: DefaultRetryMax},
-		{name: "code only", code: RetryConfig{Initial: 2 * time.Second}, wantEnabled: true, wantInitial: 2 * time.Second, wantMax: DefaultRetryMax},
-		{name: "config wins", code: RetryConfig{Enabled: &off, Max: time.Minute}, cfg: RetryConfig{Enabled: &on, Max: 5 * time.Second}, wantEnabled: true, wantInitial: DefaultRetryInitial, wantMax: 5 * time.Second},
-		{name: "config turns it off", cfg: RetryConfig{Enabled: &off}, wantEnabled: false, wantInitial: DefaultRetryInitial, wantMax: DefaultRetryMax},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			base := RetryConfig{Initial: DefaultRetryInitial, Max: DefaultRetryMax}
-			// The config section reaches New through Config.Merge.
-			fromCfg := Config{}.Merge(Config{OptionalRetry: tt.cfg}).OptionalRetry
-			got := base.merge(tt.code).merge(fromCfg)
-			if got.enabled() != tt.wantEnabled || got.Initial != tt.wantInitial || got.Max != tt.wantMax {
-				t.Errorf("got enabled=%v initial=%v max=%v", got.enabled(), got.Initial, got.Max)
-			}
-		})
-	}
+func (m brokenStart) Start(context.Context, func()) error { return errors.New("subscribe refused") }
+
+func TestRecoveredModuleThatFailsToStartStaysDegraded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := brokenStart{newFlaky(1)}
+		a := newTestApp(app.WithOptionalRetry(time.Second, time.Second))
+		if err := a.RegisterOptional(m); err != nil {
+			t.Fatal(err)
+		}
+		res := runApp(context.Background(), a)
+		waitRunning(t, a)
+
+		time.Sleep(time.Second) // the retry succeeds, Start fails
+		synctest.Wait()
+		if got := a.Degraded(); m.inits.Load() != 2 || !slices.Equal(got, []string{"cache"}) {
+			t.Errorf("Init called %d times, Degraded = %v, want 2 and [cache]", m.inits.Load(), got)
+		}
+		if a.State() != lifecycle.StateRunning {
+			t.Errorf("state = %s, want running", a.State())
+		}
+
+		_ = a.Shutdown(context.Background())
+		if err := result(t, res); err != nil {
+			t.Fatal(err)
+		}
+		if m.stops.Load() != 1 {
+			t.Errorf("Stop called %d times, want 1: Init had succeeded", m.stops.Load())
+		}
+	})
 }

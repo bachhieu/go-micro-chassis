@@ -1,6 +1,8 @@
 package banner
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -74,5 +76,26 @@ func TestRenderBannerBoxIsAligned(t *testing.T) {
 				t.Errorf("box width %d, want >= %d:\n%s", width, minBoxWidth, out)
 			}
 		})
+	}
+}
+
+func TestFileIsNotATerminal(t *testing.T) {
+	t.Parallel()
+
+	f, err := os.Create(filepath.Join(t.TempDir(), "out.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Error("isTerminal(file) = true: the banner would be printed into log files")
+	}
+}
+
+func TestRenderColor(t *testing.T) {
+	t.Parallel()
+
+	if out := Render(Info{Name: "orders"}, true); !strings.Contains(out, "\x1b[") {
+		t.Errorf("no color codes:\n%s", out)
 	}
 }

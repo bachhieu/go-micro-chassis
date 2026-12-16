@@ -29,7 +29,7 @@ func main() {
 		log.Error(context.Background(), "install", "err", err)
 		return
 	}
-	a := app.New(app.WithName("orders"), app.WithBanner(false))
+	a := app.New(app.WithName("orders"))
 	_ = a.RegisterOptional(rc) // a cache: the app runs degraded without it
 
 	ctx, cancel := context.WithCancel(context.Background())

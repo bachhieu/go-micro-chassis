@@ -52,7 +52,7 @@ dev-down: ## Stop the compose.yaml containers and delete their data
 
 .PHONY: cover
 cover: ## Run tests with coverage report
-	go test -coverprofile=coverage.out ./...
+	go test -coverpkg=./... -coverprofile=coverage.out ./...
 	go tool cover -func=coverage.out
 
 .PHONY: bench

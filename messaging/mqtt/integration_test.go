@@ -41,7 +41,7 @@ func prefix() string { return "chassis/it/" + messaging.NewID()[:8] }
 // start runs client in an app and returns its stop function.
 func start(t *testing.T, c *mqtt.Client) func() error {
 	t.Helper()
-	a := app.New(app.WithName("it"), app.WithBanner(false))
+	a := app.New(app.WithName("it"))
 	if err := a.Register(c); err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ func TestModuleMetrics(t *testing.T) {
 
 	m := chassistest.NewMetrics(t)
 	cache := chassistest.NewFakeModule("cache", chassistest.WithInitError(errors.New("redis down")))
-	a := app.New(app.WithLogger(logger.Nop()), app.WithBanner(false), app.WithMeterProvider(m.Provider))
+	a := app.New(app.WithLogger(logger.Nop()), app.WithMeterProvider(m.Provider))
 	_ = a.Register(chassistest.NewFakeModule("db"))
 	_ = a.RegisterOptional(cache)
 
@@ -51,7 +51,7 @@ func TestLifecycleMetrics(t *testing.T) {
 	t.Parallel()
 
 	m := chassistest.NewMetrics(t)
-	a := app.New(app.WithLogger(logger.Nop()), app.WithBanner(false), app.WithMeterProvider(m.Provider), app.WithoutOptionalRetry())
+	a := app.New(app.WithLogger(logger.Nop()), app.WithMeterProvider(m.Provider), app.WithoutOptionalRetry())
 	_ = a.Register(chassistest.NewFakeModule("db"))
 	_ = a.RegisterOptional(chassistest.NewFakeModule("cache", chassistest.WithInitError(errors.New("redis down"))))
 	if err := a.Register(chassistest.NewFakeModule("db")); err == nil {

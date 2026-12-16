@@ -69,7 +69,7 @@ func (f *fixture) run(cfg redisstream.Config, h messaging.Handler) func() error 
 	f.t.Helper()
 	c := redisstream.NewConsumer("events", h, redisstream.WithConfig(cfg),
 		redisstream.WithClient(f.client), redisstream.WithLogger(logger.Nop()))
-	a := app.New(app.WithName("it"), app.WithBanner(false))
+	a := app.New(app.WithName("it"))
 	if err := a.Register(c); err != nil {
 		f.t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestIntegrationReportsBacklog(t *testing.T) {
 		return nil
 	}, redisstream.WithConfig(cfg), redisstream.WithClient(f.client), redisstream.WithLogger(logger.Nop()),
 		redisstream.WithProcessorOptions(messaging.WithMeterProvider(metrics.Provider)))
-	a := app.New(app.WithName("it"), app.WithBanner(false))
+	a := app.New(app.WithName("it"))
 	if err := a.Register(c); err != nil {
 		t.Fatal(err)
 	}

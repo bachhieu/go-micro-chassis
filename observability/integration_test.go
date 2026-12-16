@@ -144,7 +144,7 @@ func TestIntegrationTracesReachTheCollector(t *testing.T) {
 		Tracing: observability.TracingConfig{Enabled: true, Protocol: "grpc", Endpoint: endpoint, SamplingRatio: 1},
 	}))
 	api := ordersAPI()
-	a := app.New(app.WithName(service), app.WithLogger(logger.Nop()), app.WithBanner(false))
+	a := app.New(app.WithName(service), app.WithLogger(logger.Nop()))
 	if err := a.Register(obs, transportModule{api}); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestIntegrationMetricsThroughAdmin(t *testing.T) {
 	service := "chassis-it-" + randomHex(t, 4)
 	obs := observability.New()
 	api := ordersAPI()
-	a := app.New(app.WithName(service), app.WithLogger(logger.Nop()), app.WithBanner(false))
+	a := app.New(app.WithName(service), app.WithLogger(logger.Nop()))
 	adm := admin.New(a,
 		admin.WithHandler("GET /metrics", obs.Handler()),
 		admin.WithConfig(admin.Config{Addr: "127.0.0.1:0"}),

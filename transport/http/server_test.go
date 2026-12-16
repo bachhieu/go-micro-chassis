@@ -327,7 +327,7 @@ func TestServeAddressInUse(t *testing.T) {
 func TestTwoServersOnOnePortFailStartup(t *testing.T) {
 	t.Parallel()
 
-	a := app.New(app.WithLogger(logger.Nop()), app.WithBanner(false))
+	a := app.New(app.WithLogger(logger.Nop()))
 	// Startup fails before anything binds, so Serve returns at once.
 	err := chassis.New(a,
 		New(nil, WithName("http-main"), WithAddr(":18080")),

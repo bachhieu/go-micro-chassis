@@ -35,6 +35,8 @@
 - Handlers stay thin; I/O belongs at the boundary.
 - One canonical representation per concept; no parallel ways to do the same thing.
 - Validate at boundaries and fail early.
+- Every module folder has the same files: `config.go`, `<module>.go`, and when
+  needed `option.go`, `interface.go` (see `.agents/context/architecture.md`).
 
 ## More context
 - Architecture: `.agents/context/architecture.md`

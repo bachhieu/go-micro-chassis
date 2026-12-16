@@ -104,8 +104,12 @@ If this file and the code disagree, stop and ask before "fixing" either.
 - Interfaces stay small (1–3 methods) and are defined by the consumer. Do not
   create one until there are two implementations or a real boundary to fake;
   "for testability" alone is not enough.
-- Exported identifiers get a doc comment starting with their name. Unexported
-  ones get a comment only when the *why* is not obvious.
+- Keep comments few. A function that reads clearly from its name, signature
+  and body gets no comment when unexported, and a one-line doc comment
+  starting with its name when exported (`revive` requires one).
+- Write more only for what the code cannot show: why, a constraint, ownership,
+  concurrency, or a contract the caller must follow. Never restate the code,
+  inside a function body either; prefer a better name to a comment.
 - Generics only for container/algorithm shapes. One instantiation in the repo
   means write the concrete type. Use the narrowest constraint that works.
 

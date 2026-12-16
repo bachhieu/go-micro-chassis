@@ -45,7 +45,7 @@ func uniqueKey(t *testing.T) string {
 
 func TestIntegrationSetGetThroughApp(t *testing.T) {
 	m := NewManager(WithConfig(integrationConfig(t)))
-	a := app.New(app.WithName("orders"), app.WithBanner(false))
+	a := app.New(app.WithName("orders"))
 	if err := a.RegisterOptional(m); err != nil {
 		t.Fatal(err)
 	}

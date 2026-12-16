@@ -25,6 +25,17 @@ app:
   addr: "" # main listen address; servers without addr fall back to it
   instance_id: "" # empty: pod name, else 16 random hex characters
 
+  lifecycle: # how the app runs its modules; wins over the options (app.WithStartupTimeout, ...)
+    startup_timeout: 30s # per module and step: Validate, Init, Start until ready
+    total_startup_timeout: 0s # whole startup; 0: no limit
+    shutdown_timeout: 30s # all modules together
+    health_timeout: 2s # per health check
+    health_cache_ttl: 3s # health results are reused; 0: no cache
+    optional_retry: # an optional module whose Init failed is retried
+      enabled: true
+      initial: 1s # first wait, doubled after each failure
+      max: 30s # longest wait
+
 # ---------------------------------------------------------------------------
 # log: logger.Config (section name logger.DefaultSection).
 # ---------------------------------------------------------------------------
