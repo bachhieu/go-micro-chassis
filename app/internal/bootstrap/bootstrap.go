@@ -11,8 +11,8 @@ import (
 	"sync"
 
 	"github.com/bachhieu/go-micro-chassis/config"
-	"github.com/bachhieu/go-micro-chassis/internal/platform"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/platform"
 )
 
 // configPath is the --config flag: the config file Run loads.

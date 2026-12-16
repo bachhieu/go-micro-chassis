@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/bachhieu/go-micro-chassis/internal/platform"
+	"github.com/bachhieu/go-micro-chassis/platform"
 )
 
 // logo is printed at the top of the banner, one color per line.

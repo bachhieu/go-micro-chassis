@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "none" when there is no limit.
 - `app.Instance` sets the soft memory limit of the Go runtime to 80% of the memory
   limit of the container (cgroup v1 or v2), unless `GOMEMLIMIT` is set.
+- Package `platform`: operating system, terminal and color detection, and the
+  memory limit of the container.
 - The app logs "module initialized" with how long Init took (`took`) for
   every module.
 - The app prints a separator line, such as "----- INIT -----", to stdout at

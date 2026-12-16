@@ -122,7 +122,7 @@ Các bước, mỗi bước dừng để review:
 - [x] e. `app.Config` chứa `lifecycle.Config`; bỏ `banner.Config` và
       `app.WithBanner` (banner chỉ in khi stdout là terminal); bỏ alias
       `app.State`.
-- [x] f. `internal/platform/os.go`: kiểm tra hệ điều hành, terminal và màu;
+- [x] f. `platform/os.go`: kiểm tra hệ điều hành, terminal và màu;
       `logger` và `banner` dùng chung.
 - [x] g. Bỏ field `log` của `App`: `lifecycle` và `metrics` tự ghi log.
 - [x] h. Một logger cho cả process: `logger.Info(...)`, `logger.SetDefault`;

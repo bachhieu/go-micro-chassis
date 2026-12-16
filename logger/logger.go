@@ -27,7 +27,7 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/config"
-	"github.com/bachhieu/go-micro-chassis/internal/platform"
+	"github.com/bachhieu/go-micro-chassis/platform"
 )
 
 // DefaultSection is the config section Init reads when no section is given.
