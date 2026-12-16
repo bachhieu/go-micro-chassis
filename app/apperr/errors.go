@@ -41,9 +41,6 @@ const (
 	CodeRuntimeFailed Code = "RUNTIME_FAILED"
 	CodePanic         Code = "PANIC"
 	CodeTimeout       Code = "TIMEOUT"
-	// CodeAddrConflict means two modules are configured to listen on the
-	// same port.
-	CodeAddrConflict Code = "ADDR_CONFLICT"
 )
 
 // Sentinel errors. Check them with errors.Is.
@@ -66,8 +63,6 @@ var (
 	ErrShutdownTimeout = errors.New("chassis: shutdown timeout")
 	// ErrPanic is the cause of every Error with CodePanic.
 	ErrPanic = errors.New("panic")
-	// ErrAddrConflict is the cause of every Error with CodeAddrConflict.
-	ErrAddrConflict = errors.New("address conflict")
 )
 
 // Error is a lifecycle failure with the module and phase it happened in.

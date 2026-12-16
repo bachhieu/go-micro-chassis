@@ -11,6 +11,9 @@ import (
 //
 // Contract:
 //
+//   - Validate checks the config of the module, before the Init of any module.
+//   - Check reports the health of a running module; the readiness probe uses
+//     it. A module without anything to validate or check returns nil.
 //   - Init prepares resources and dependencies. It must not start serving.
 //     If Init fails it releases what it acquired itself: Stop is not called
 //     for a module whose Init failed.
@@ -41,24 +44,12 @@ import (
 //
 //	Category() string
 //	Name() string
+//	Validate(ctx context.Context) error
 //	Init(ctx context.Context) error
 //	Start(ctx context.Context, ready func()) error
+//	Check(ctx context.Context) error
 //	Stop(ctx context.Context) error
 type Module = lifecycle.Module
-
-// Optional interfaces of a Module.
-type (
-	// Validator validates the config of the module before Init:
-	// Validate(ctx context.Context) error.
-	Validator = lifecycle.Validator
-	// HealthChecker reports the health of the module:
-	// Check(ctx context.Context) error.
-	HealthChecker = lifecycle.HealthChecker
-	// Listener is a module that listens on a network address, such as a
-	// server: ListenAddr() string. Startup fails when two modules would
-	// listen on the same port.
-	Listener = lifecycle.Listener
-)
 
 // Application is the lifecycle API of an App. Code that drives an app, such
 // as chassis.Service, depends on this interface so tests can pass a fake.

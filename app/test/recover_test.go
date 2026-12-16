@@ -21,9 +21,11 @@ type goroutineModule struct {
 	panic chan struct{}
 }
 
-func (m *goroutineModule) Name() string               { return "consumer" }
-func (*goroutineModule) Category() string             { return "test" }
-func (m *goroutineModule) Init(context.Context) error { return nil }
+func (m *goroutineModule) Name() string                 { return "consumer" }
+func (*goroutineModule) Category() string               { return "test" }
+func (*goroutineModule) Validate(context.Context) error { return nil }
+func (*goroutineModule) Check(context.Context) error    { return nil }
+func (m *goroutineModule) Init(context.Context) error   { return nil }
 
 func (m *goroutineModule) Start(_ context.Context, ready func()) error {
 	errc := make(chan error, 1)

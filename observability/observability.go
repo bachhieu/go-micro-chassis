@@ -99,6 +99,12 @@ func (p *Provider) Name() string { return p.name }
 // Category returns "observability".
 func (*Provider) Category() string { return "observability" }
 
+// Validate does nothing: Init reads and validates the config.
+func (*Provider) Validate(context.Context) error { return nil }
+
+// Check returns nil: it has no health check of its own.
+func (*Provider) Check(context.Context) error { return nil }
+
 // Handler serves the metrics in the Prometheus text format, for /metrics.
 func (p *Provider) Handler() http.Handler { return p.handler }
 

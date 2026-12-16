@@ -128,15 +128,3 @@ func TestPprof(t *testing.T) {
 		t.Errorf("GET /debug/pprof/ = %d, want the pprof index", code)
 	}
 }
-
-func TestDefaultAddrIsLocalhost(t *testing.T) {
-	t.Parallel()
-
-	s := admin.New(prober{ok: true}, admin.WithConfig(admin.Config{}), admin.WithLogger(logger.Nop()))
-	if err := s.Init(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.ListenAddr(); got != admin.DefaultAddr || !strings.HasPrefix(got, "127.0.0.1:") {
-		t.Errorf("ListenAddr = %q, want %q", got, admin.DefaultAddr)
-	}
-}

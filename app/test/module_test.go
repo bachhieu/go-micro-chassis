@@ -20,11 +20,7 @@ func (noopModule) Stop(context.Context) error                  { return nil }
 func (noopModule) Validate(context.Context) error              { return nil }
 func (noopModule) Check(context.Context) error                 { return nil }
 
-var (
-	_ app.Module        = noopModule{}
-	_ app.Validator     = noopModule{}
-	_ app.HealthChecker = noopModule{}
-)
+var _ app.Module = noopModule{}
 
 func TestNoopModuleLifecycle(t *testing.T) {
 	t.Parallel()

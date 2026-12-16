@@ -159,9 +159,7 @@ func (l *Lifecycle) Health(ctx context.Context) health.Report {
 }
 
 func (l *Lifecycle) addCheck(m *module) {
-	if hc, ok := m.impl.(HealthChecker); ok {
-		l.checks.Add(m.name, m.optional, hc.Check)
-	}
+	l.checks.Add(m.name, m.optional, m.impl.Check)
 }
 
 // State returns the state of the app.

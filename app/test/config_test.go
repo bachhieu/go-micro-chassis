@@ -17,8 +17,10 @@ type infoModule struct {
 	got map[string]app.Config
 }
 
-func (m *infoModule) Name() string   { return "info" }
-func (*infoModule) Category() string { return "test" }
+func (m *infoModule) Name() string                 { return "info" }
+func (*infoModule) Category() string               { return "test" }
+func (*infoModule) Validate(context.Context) error { return nil }
+func (*infoModule) Check(context.Context) error    { return nil }
 
 func (m *infoModule) record(ctx context.Context, phase string) {
 	info, _ := app.ConfigFromContext(ctx)

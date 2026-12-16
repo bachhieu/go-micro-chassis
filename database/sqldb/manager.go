@@ -20,8 +20,8 @@
 // A client is a *sql.DB, so database/sql tools (sqlc, sqlx, ...) work with
 // it. Each client names its driver: postgres (pgx) or mysql
 // (go-sql-driver/mysql); one service can mix both. Init opens and pings
-// every client and fails if one is unreachable; Stop closes them. The
-// manager is an app.HealthChecker that pings every client.
+// every client and fails if one is unreachable; Stop closes them. Check
+// pings every client.
 //
 // Every client is instrumented with OpenTelemetry (github.com/XSAM/otelsql):
 // a client span per query, exec, prepare and transaction, as a child of the
@@ -84,8 +84,8 @@ var (
 	ErrManagerAlreadyInstalled = errors.New("sqldb: client manager already installed")
 )
 
-// Manager opens, checks and closes named clients. It implements app.Module
-// and app.HealthChecker. Create it with NewManager or InstallClientManager.
+// Manager opens, checks and closes named clients. It implements
+// app.Module. Create it with NewManager or InstallClientManager.
 type Manager struct {
 	section string
 	cfg     Config
@@ -107,10 +107,7 @@ type Manager struct {
 	ready   bool              // guarded by mu
 }
 
-var (
-	_ app.Module        = (*Manager)(nil)
-	_ app.HealthChecker = (*Manager)(nil)
-)
+var _ app.Module = (*Manager)(nil)
 
 // Option configures a Manager.
 type Option func(*Manager)
@@ -192,6 +189,9 @@ func (m *Manager) Name() string { return m.section }
 
 // Category returns "database".
 func (*Manager) Category() string { return "database" }
+
+// Validate does nothing: Init reads and validates the config.
+func (*Manager) Validate(context.Context) error { return nil }
 
 // Init reads the config section, unless WithConfig was given, then opens
 // and pings every client and checks the WithMinSchemaVersion versions. If

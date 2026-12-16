@@ -19,8 +19,10 @@ import (
 // db holds a client and has no background work: Start returns nil at once.
 type db struct{ failInit bool }
 
-func (d *db) Name() string   { return "db" }
-func (*db) Category() string { return "database" }
+func (d *db) Name() string                 { return "db" }
+func (*db) Category() string               { return "database" }
+func (*db) Validate(context.Context) error { return nil }
+func (*db) Check(context.Context) error    { return nil }
 
 func (d *db) Init(ctx context.Context) error {
 
@@ -46,9 +48,11 @@ func (d *db) Stop(ctx context.Context) error {
 // worker ticks in the background until stopped.
 type worker struct{ stop chan struct{} }
 
-func (w *worker) Name() string               { return "worker" }
-func (*worker) Category() string             { return "worker" }
-func (w *worker) Init(context.Context) error { w.stop = make(chan struct{}); return nil }
+func (w *worker) Name() string                 { return "worker" }
+func (*worker) Category() string               { return "worker" }
+func (*worker) Validate(context.Context) error { return nil }
+func (*worker) Check(context.Context) error    { return nil }
+func (w *worker) Init(context.Context) error   { w.stop = make(chan struct{}); return nil }
 
 func (w *worker) Start(ctx context.Context, ready func()) error {
 	ready()

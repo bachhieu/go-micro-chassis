@@ -87,6 +87,10 @@ func (m transportModule) Name() string { return m.t.Name() }
 
 func (transportModule) Category() string { return "transport" }
 
+func (transportModule) Validate(context.Context) error { return nil }
+
+func (transportModule) Check(context.Context) error { return nil }
+
 // Init calls the transport's Init(ctx) error method, if it has one, to read
 // its config before any module starts.
 func (m transportModule) Init(ctx context.Context) error {
@@ -94,15 +98,6 @@ func (m transportModule) Init(ctx context.Context) error {
 		return i.Init(ctx) //nolint:wrapcheck // lifecycle wraps it in *apperr.Error
 	}
 	return nil
-}
-
-// ListenAddr forwards the transport's configured address, if it has one, so
-// App can detect two transports on one port (app.Listener).
-func (m transportModule) ListenAddr() string {
-	if l, ok := m.t.(app.Listener); ok {
-		return l.ListenAddr()
-	}
-	return ""
 }
 
 func (m transportModule) Start(ctx context.Context, ready func()) error {

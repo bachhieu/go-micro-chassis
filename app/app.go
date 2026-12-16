@@ -184,7 +184,7 @@ func (a *App) Live() bool {
 //
 //   - starting until every module is ready, draining once shutdown begins,
 //     unhealthy after Run returned;
-//   - while running, the checks of the modules that implement HealthChecker
+//   - while running, the Check of every module
 //     (run in parallel, 2s timeout, cached 3s by default) plus the optional
 //     modules that failed: unhealthy if a required module fails, degraded
 //     if only optional ones do.

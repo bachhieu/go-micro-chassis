@@ -269,10 +269,6 @@ func (b backend) Shutdown(ctx context.Context) error {
 // bound.
 func (s *Server) Addr() string { return s.net.Addr() }
 
-// ListenAddr returns the configured address, known after Init. App uses it
-// to fail startup when two servers share a port (app.Listener).
-func (s *Server) ListenAddr() string { return s.net.ListenAddr() }
-
 // App returns the fiber.App built by Init, or nil before Init.
 func (s *Server) App() *fiber.App {
 	s.mu.Lock()

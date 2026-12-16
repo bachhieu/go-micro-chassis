@@ -239,10 +239,6 @@ func (b backend) Shutdown(ctx context.Context) error {
 // bound. With port 0 it is the port picked by the system.
 func (s *Server) Addr() string { return s.net.Addr() }
 
-// ListenAddr returns the configured address, known after Init. App uses it
-// to fail startup when two servers share a port (app.Listener).
-func (s *Server) ListenAddr() string { return s.net.ListenAddr() }
-
 // routes is the handler served: health probes outside the middleware, so
 // they are neither traced nor access-logged, then the middleware around the
 // handler. Spans and the http.server.* metrics go to the global OTel

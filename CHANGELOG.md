@@ -117,10 +117,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`enabled`, `protocol` grpc|http, `endpoint`, `sampling_ratio`,
   parent-based), exports over OTLP, sets the W3C propagator and flushes
   spans on Stop.
-- Port conflict detection: modules that implement `app.Listener`
-  (`ListenAddr`) are compared after Init; two on one port fail startup with
-  `apperr.CodeAddrConflict` before anything binds (an optional one is
-  skipped). The http, fiber and grpc servers implement it.
 - Metrics through the OpenTelemetry API (no-op until an SDK is installed):
   `chassis.module.up`, `chassis.degraded.modules`, `chassis.worker.*`,
   `chassis.scheduler.*`; `WithMeterProvider` on app, worker and scheduler;
@@ -204,6 +200,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `app.Module` has a new method `Category() string`, such as
   "database". The banner groups the modules by it.
+- **Breaking:** `Validate` and `Check` are methods of `app.Module`;
+  `app.Validator` and `app.HealthChecker` are removed. A module without
+  anything to validate or check returns nil. The health report lists every
+  module that runs.
 - **Breaking:** the process has one logger. `logger.Debug/Info/Warn/Error`
   and `logger.With` write with it, and `logger.SetDefault` replaces it.
   `app.New` adds `service`, `version`, `env` and `instance` to every record of

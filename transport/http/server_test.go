@@ -19,9 +19,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -321,20 +319,6 @@ func TestServeAddressInUse(t *testing.T) {
 	}
 	if err := s.Serve(context.Background(), func() { t.Error("ready called") }); err == nil {
 		t.Fatal("Serve on a used port returned nil")
-	}
-}
-
-func TestTwoServersOnOnePortFailStartup(t *testing.T) {
-	t.Parallel()
-
-	a := app.New()
-	// Startup fails before anything binds, so Serve returns at once.
-	err := chassis.New(a,
-		New(nil, WithName("http-main"), WithAddr(":18080")),
-		New(nil, WithName("http-admin"), WithAddr("127.0.0.1:18080")),
-	).Serve()
-	if !errors.Is(err, apperr.ErrAddrConflict) {
-		t.Fatalf("Serve = %v, want an address conflict", err)
 	}
 }
 

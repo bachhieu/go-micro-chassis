@@ -118,6 +118,12 @@ func (p *Pool) Name() string { return p.name }
 // Category returns "worker".
 func (*Pool) Category() string { return "worker" }
 
+// Validate does nothing: Init reads and validates the config.
+func (*Pool) Validate(context.Context) error { return nil }
+
+// Check returns nil: it has no health check of its own.
+func (*Pool) Check(context.Context) error { return nil }
+
 // Init reads the config section workers.<name>, unless WithConfig was
 // given, and creates the queue: tasks can be submitted from now on and
 // run once Start runs.

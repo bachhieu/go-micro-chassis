@@ -180,6 +180,12 @@ func (s *Scheduler) Name() string { return s.name }
 // Category returns "scheduler".
 func (*Scheduler) Category() string { return "scheduler" }
 
+// Validate does nothing: Init reads and validates the config.
+func (*Scheduler) Validate(context.Context) error { return nil }
+
+// Check returns nil: it has no health check of its own.
+func (*Scheduler) Check(context.Context) error { return nil }
+
 // Init reads the config section schedulers.<name>, unless WithConfig was
 // given, applies the job overrides and parses every schedule.
 func (s *Scheduler) Init(context.Context) error {

@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"context"
 	"fmt"
-	"net"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
@@ -72,17 +71,12 @@ func (l *Lifecycle) Start(ctx context.Context) *apperr.Error {
 	return nil
 }
 
-// initAll validates and initializes the modules in order, then checks that
-// no two of them would listen on one port.
+// initAll validates and then initializes the modules in order.
 func (l *Lifecycle) initAll(ctx context.Context) *apperr.Error {
 	fmt.Println("-------------------- VALIDATE --------------------")
 	for _, m := range l.modules {
-		v, ok := m.impl.(Validator)
-		if !ok {
-			continue
-		}
 		begin := time.Now()
-		err := l.callWithTimeout(ctx, m, apperr.PhaseValidate, apperr.CodeValidateFailed, v.Validate)
+		err := l.callWithTimeout(ctx, m, apperr.PhaseValidate, apperr.CodeValidateFailed, m.impl.Validate)
 		m.startupTook += time.Since(begin)
 		if interrupted(err) {
 			return nil
@@ -118,53 +112,7 @@ func (l *Lifecycle) initAll(ctx context.Context) *apperr.Error {
 		logger.Info(ctx, "module initialized", "module", m.name, "took", took.Round(time.Microsecond))
 	}
 
-	// Two servers on one port: fail before anything binds. An optional
-	// module is skipped instead; it was initialized, so Stop still runs.
-	for {
-		m, err := l.addrConflict()
-		if err == nil {
-			return nil
-		}
-		if failure := l.fail(ctx, m, err); failure != nil {
-			return failure
-		}
-	}
-}
-
-// addrConflict returns the first module that would listen on the port of an
-// earlier one.
-func (l *Lifecycle) addrConflict() (*module, *apperr.Error) {
-	type bound struct{ module, host, port string } // host "": every interface
-	var seen []bound
-	for _, m := range l.modules {
-		ln, ok := m.impl.(Listener)
-		if !ok || m.state != moduleInitialized {
-			continue
-		}
-		addr := ln.ListenAddr()
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil || port == "" || port == "0" {
-			continue // unix socket, or no fixed port
-		}
-		switch host {
-		case "localhost":
-			host = "127.0.0.1"
-		case "0.0.0.0", "::":
-			host = ""
-		}
-		for _, b := range seen {
-			if b.port == port && (b.host == host || b.host == "" || host == "") {
-				return m, &apperr.Error{
-					Module: m.name,
-					Phase:  apperr.PhaseInit,
-					Code:   apperr.CodeAddrConflict,
-					Cause:  fmt.Errorf("%w: %s is already used by module %q", apperr.ErrAddrConflict, addr, b.module),
-				}
-			}
-		}
-		seen = append(seen, bound{m.name, host, port})
-	}
-	return nil, nil
+	return nil
 }
 
 // startAll starts the initialized modules in order, each once the previous

@@ -115,8 +115,9 @@ func newFake(t *testing.T, rec *recorder, name string) *fakeModule {
 	return f
 }
 
-func (f *fakeModule) Name() string   { return f.name }
-func (*fakeModule) Category() string { return "test" }
+func (f *fakeModule) Name() string              { return f.name }
+func (*fakeModule) Category() string            { return "test" }
+func (*fakeModule) Check(context.Context) error { return nil }
 
 func (f *fakeModule) Validate(context.Context) error {
 	f.rec.add("validate:%s", f.name)

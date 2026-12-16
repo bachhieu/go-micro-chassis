@@ -135,8 +135,7 @@ func (s *Server) Addr() string {
 	return s.ln.Addr().String()
 }
 
-// ListenAddr returns the configured address, known after Init
-// (app.Listener).
+// ListenAddr returns the configured address, "" before Init.
 func (s *Server) ListenAddr() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

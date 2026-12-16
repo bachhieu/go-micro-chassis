@@ -63,7 +63,7 @@ type subscription struct {
 }
 
 // Client is an MQTT connection. It implements app.Module and
-// app.HealthChecker, and messaging.Publisher.
+// messaging.Publisher.
 type Client struct {
 	name     string
 	cfg      Config
@@ -92,7 +92,6 @@ type Client struct {
 
 var (
 	_ app.Module          = (*Client)(nil)
-	_ app.HealthChecker   = (*Client)(nil)
 	_ messaging.Publisher = (*Client)(nil)
 )
 
@@ -149,6 +148,9 @@ func (c *Client) Name() string { return c.name }
 
 // Category returns "messaging".
 func (*Client) Category() string { return "messaging" }
+
+// Validate does nothing: Init reads and validates the config.
+func (*Client) Validate(context.Context) error { return nil }
 
 // Init reads the config section, unless WithConfig was given, and
 // connects to the broker within ConnectTimeout. It does not subscribe yet:

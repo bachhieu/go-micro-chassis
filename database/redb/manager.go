@@ -18,8 +18,8 @@
 //
 // A client is a go-redis redis.UniversalClient: a single node, cluster or
 // Sentinel client depending on its config. Init creates and pings every
-// client and fails if one is unreachable; Stop closes them. The manager is
-// an app.HealthChecker that pings every client.
+// client and fails if one is unreachable; Stop closes them. Check pings
+// every client.
 //
 // Every client is instrumented with OpenTelemetry
 // (github.com/redis/go-redis/extra/redisotel): a client span per command or
@@ -74,7 +74,7 @@ var (
 )
 
 // Manager creates, checks and closes named clients. It implements
-// app.Module and app.HealthChecker. Create it with NewManager or
+// app.Module. Create it with NewManager or
 // InstallClientManager.
 type Manager struct {
 	section string
@@ -93,10 +93,7 @@ type Manager struct {
 	ready   bool                             // guarded by mu
 }
 
-var (
-	_ app.Module        = (*Manager)(nil)
-	_ app.HealthChecker = (*Manager)(nil)
-)
+var _ app.Module = (*Manager)(nil)
 
 // Option configures a Manager.
 type Option func(*Manager)
@@ -153,6 +150,9 @@ func (m *Manager) Name() string { return m.section }
 
 // Category returns "database".
 func (*Manager) Category() string { return "database" }
+
+// Validate does nothing: Init reads and validates the config.
+func (*Manager) Validate(context.Context) error { return nil }
 
 // Init reads the config section, unless WithConfig was given, then creates
 // and pings every client. If one fails, it closes those already created.

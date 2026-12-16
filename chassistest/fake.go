@@ -11,8 +11,7 @@ import (
 
 // FakeModule is a module whose behavior is set by options: errors, delays
 // and panics in each phase, a health check result, a runtime crash. It
-// implements app.Module, app.Validator and app.HealthChecker, and records
-// its calls in the Recorder given with WithRecorder.
+// implements app.Module and records its calls in the Recorder given with WithRecorder.
 //
 // By default every phase succeeds and Start blocks, after ready, until
 // Stop, Crash or the cancellation of its context.
@@ -39,11 +38,7 @@ type FakeModule struct {
 	crash    chan error
 }
 
-var (
-	_ app.Module        = (*FakeModule)(nil)
-	_ app.Validator     = (*FakeModule)(nil)
-	_ app.HealthChecker = (*FakeModule)(nil)
-)
+var _ app.Module = (*FakeModule)(nil)
 
 // FakeOption configures a FakeModule.
 type FakeOption func(*FakeModule)

@@ -53,8 +53,7 @@ type Config struct {
 	Pprof bool `koanf:"pprof"`
 }
 
-// Server is the admin server. It implements chassis.Transport and
-// app.Listener.
+// Server is the admin server. It implements chassis.Transport.
 type Server struct {
 	name     string
 	prober   health.Prober
@@ -170,15 +169,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	return s.http.Shutdown(ctx) //nolint:wrapcheck // already names the server
-}
-
-// ListenAddr returns the configured address, known after Init
-// (app.Listener).
-func (s *Server) ListenAddr() string {
-	if s.http == nil {
-		return ""
-	}
-	return s.http.ListenAddr()
 }
 
 // Addr returns the bound address, or "" before Serve has bound.

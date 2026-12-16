@@ -56,7 +56,7 @@ import (
 const retryWait = time.Second
 
 // Consumer consumes a stream in a consumer group. It implements
-// app.Module and app.HealthChecker.
+// app.Module.
 type Consumer struct {
 	name     string
 	handler  messaging.Handler
@@ -77,10 +77,7 @@ type Consumer struct {
 	fetching chan struct{} // closed when Start returns
 }
 
-var (
-	_ app.Module        = (*Consumer)(nil)
-	_ app.HealthChecker = (*Consumer)(nil)
-)
+var _ app.Module = (*Consumer)(nil)
 
 // Option configures a Consumer.
 type Option func(*Consumer)
@@ -129,6 +126,9 @@ func (c *Consumer) Name() string { return c.name }
 
 // Category returns "messaging".
 func (*Consumer) Category() string { return "messaging" }
+
+// Validate does nothing: Init reads and validates the config.
+func (*Consumer) Validate(context.Context) error { return nil }
 
 // Init reads the config section, unless WithConfig was given, gets the
 // redb client and creates the stream and the group if they do not exist.

@@ -1,5 +1,5 @@
 // Command examples runs an App with a required and an optional module that
-// implement HealthChecker, and logs the health report the probes answer.
+// have a health check, and logs the health report the probes answer.
 //
 //	go run ./app/examples/health
 package main
@@ -23,6 +23,7 @@ type dep struct {
 
 func (d *dep) Name() string                        { return d.name }
 func (*dep) Category() string                      { return "dependency" }
+func (*dep) Validate(context.Context) error        { return nil }
 func (d *dep) Init(context.Context) error          { return nil }
 func (d *dep) Start(context.Context, func()) error { return nil }
 func (d *dep) Stop(context.Context) error          { return nil }

@@ -173,7 +173,9 @@ type bannerModule struct {
 
 func (m bannerModule) Name() string { return m.name }
 
-func (bannerModule) Category() string { return "database" }
+func (bannerModule) Category() string               { return "database" }
+func (bannerModule) Validate(context.Context) error { return nil }
+func (bannerModule) Check(context.Context) error    { return nil }
 
 func (m bannerModule) Init(context.Context) error {
 	if m.failInit {
