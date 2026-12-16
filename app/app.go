@@ -107,7 +107,7 @@ func (a *App) Run(ctx context.Context) error {
 	defer close(a.done)
 
 	begin := time.Now()
-	failure := a.lifecycle.Start(ctx, "app", a.config, "build", buildinfo.Read())
+	failure := a.lifecycle.Start(ctx)
 	if failure == nil && ctx.Err() == nil {
 		close(a.running)
 		banner.Print(a.bannerInfo(time.Since(begin)))
@@ -218,7 +218,7 @@ func (a *App) bannerInfo(startedIn time.Duration) banner.Info {
 	snapshot := a.lifecycle.Snapshot()
 	modules := make([]banner.Module, len(snapshot.Modules))
 	for i, m := range snapshot.Modules {
-		modules[i] = banner.Module{Name: m.Name, Optional: m.Optional, Degraded: slices.Contains(degraded, m.Name)}
+		modules[i] = banner.Module{Name: m.Name, Category: m.Category, Optional: m.Optional, Degraded: slices.Contains(degraded, m.Name)}
 	}
 	build := buildinfo.Read()
 	return banner.Info{
@@ -228,8 +228,14 @@ func (a *App) bannerInfo(startedIn time.Duration) banner.Info {
 		InstanceID:  a.config.InstanceID,
 		Datacenter:  a.config.Datacenter,
 		Addr:        a.config.Addr,
+		Hostname:    a.config.Hostname,
+		Node:        a.config.Node,
+		PodName:     a.config.PodName,
+		PodIP:       a.config.PodIP,
 		GoVersion:   build.GoVersion,
+		Chassis:     build.Chassis,
 		Commit:      build.ShortCommit(),
+		CommitTime:  build.Time,
 		Modules:     modules,
 		StartedIn:   startedIn,
 	}

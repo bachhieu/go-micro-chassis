@@ -37,15 +37,13 @@ func (l *Lifecycle) Cancel() bool {
 
 // Start validates, initializes and starts the modules, then moves the app to
 // StateRunning. It returns the failure of a required module, or nil when
-// the app runs or when ctx was cancelled. attrs describe the app in the
-// "app starting" record.
-func (l *Lifecycle) Start(ctx context.Context, attrs ...any) *apperr.Error {
+// the app runs or when ctx was cancelled.
+func (l *Lifecycle) Start(ctx context.Context) *apperr.Error {
 	begin := time.Now()
 	names := make([]string, len(l.modules))
 	for i, m := range l.modules {
 		names[i] = m.name
 	}
-	logger.Info(ctx, "app starting", append(attrs, "modules", names)...)
 
 	base := context.WithoutCancel(ctx) // modules stop through Stop, not ctx
 	for _, m := range l.modules {
@@ -77,6 +75,7 @@ func (l *Lifecycle) Start(ctx context.Context, attrs ...any) *apperr.Error {
 // initAll validates and initializes the modules in order, then checks that
 // no two of them would listen on one port.
 func (l *Lifecycle) initAll(ctx context.Context) *apperr.Error {
+	fmt.Println("-------------------- VALIDATE --------------------")
 	for _, m := range l.modules {
 		v, ok := m.impl.(Validator)
 		if !ok {
@@ -95,13 +94,15 @@ func (l *Lifecycle) initAll(ctx context.Context) *apperr.Error {
 		}
 	}
 
+	fmt.Println("---------------------- INIT ----------------------")
 	for _, m := range l.modules {
 		if m.state != moduleCreated {
 			continue
 		}
 		begin := time.Now()
 		err := l.callWithTimeout(ctx, m, apperr.PhaseInit, apperr.CodeInitFailed, m.impl.Init)
-		m.startupTook += time.Since(begin)
+		took := time.Since(begin)
+		m.startupTook += took
 		if interrupted(err) {
 			return nil
 		}
@@ -114,6 +115,7 @@ func (l *Lifecycle) initAll(ctx context.Context) *apperr.Error {
 		}
 		m.initialized = true
 		l.setModuleState(m, moduleInitialized)
+		logger.Info(ctx, "module initialized", "module", m.name, "took", took.Round(time.Microsecond))
 	}
 
 	// Two servers on one port: fail before anything binds. An optional
@@ -168,6 +170,7 @@ func (l *Lifecycle) addrConflict() (*module, *apperr.Error) {
 // startAll starts the initialized modules in order, each once the previous
 // one is ready.
 func (l *Lifecycle) startAll(ctx context.Context) *apperr.Error {
+	fmt.Println("--------------------- READY ----------------------")
 	l.exits = make(chan *module, len(l.modules))
 	for _, m := range l.modules {
 		if m.state != moduleInitialized {

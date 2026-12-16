@@ -190,6 +190,9 @@ func NewManager(opts ...Option) *Manager {
 // Name returns the config section of the manager.
 func (m *Manager) Name() string { return m.section }
 
+// Category returns "database".
+func (*Manager) Category() string { return "database" }
+
 // Init reads the config section, unless WithConfig was given, then opens
 // and pings every client and checks the WithMinSchemaVersion versions. If
 // one fails, it closes the clients already opened.

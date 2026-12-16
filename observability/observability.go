@@ -96,6 +96,9 @@ func New(opts ...Option) *Provider {
 // Name returns "observability".
 func (p *Provider) Name() string { return p.name }
 
+// Category returns "observability".
+func (*Provider) Category() string { return "observability" }
+
 // Handler serves the metrics in the Prometheus text format, for /metrics.
 func (p *Provider) Handler() http.Handler { return p.handler }
 

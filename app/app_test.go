@@ -173,6 +173,8 @@ type bannerModule struct {
 
 func (m bannerModule) Name() string { return m.name }
 
+func (bannerModule) Category() string { return "database" }
+
 func (m bannerModule) Init(context.Context) error {
 	if m.failInit {
 		return errors.New("down")
@@ -200,7 +202,7 @@ func TestBannerInfo(t *testing.T) {
 	if err := a.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"orders", "2.0.0", a.Config().InstanceID, "PID", "GOMAXPROCS", "db", "cache (degraded)", "Started in"} {
+	for _, want := range []string{"orders", "2.0.0", a.Config().InstanceID, "PID", "GOMAXPROCS", "database", "db, cache (degraded)", "Started in"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("banner missing %q:\n%s", want, got)
 		}

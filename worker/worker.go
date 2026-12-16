@@ -115,6 +115,9 @@ func New(name string, opts ...Option) *Pool {
 // Name returns the pool name.
 func (p *Pool) Name() string { return p.name }
 
+// Category returns "worker".
+func (*Pool) Category() string { return "worker" }
+
 // Init reads the config section workers.<name>, unless WithConfig was
 // given, and creates the queue: tasks can be submitted from now on and
 // run once Start runs.

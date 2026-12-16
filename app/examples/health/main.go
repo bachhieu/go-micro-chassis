@@ -22,6 +22,7 @@ type dep struct {
 }
 
 func (d *dep) Name() string                        { return d.name }
+func (*dep) Category() string                      { return "dependency" }
 func (d *dep) Init(context.Context) error          { return nil }
 func (d *dep) Start(context.Context, func()) error { return nil }
 func (d *dep) Stop(context.Context) error          { return nil }

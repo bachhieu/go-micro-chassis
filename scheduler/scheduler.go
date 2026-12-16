@@ -177,6 +177,9 @@ func (s *Scheduler) Add(name, schedule string, fn Job, opts ...JobOption) error 
 // Name returns the scheduler name.
 func (s *Scheduler) Name() string { return s.name }
 
+// Category returns "scheduler".
+func (*Scheduler) Category() string { return "scheduler" }
+
 // Init reads the config section schedulers.<name>, unless WithConfig was
 // given, applies the job overrides and parses every schedule.
 func (s *Scheduler) Init(context.Context) error {

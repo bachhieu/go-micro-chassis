@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The app logs "module initialized" with how long Init took (`took`) for
+  every module.
+- The app prints a separator line, such as "----- INIT -----", to stdout at
+  each startup step: validate, init and ready.
 - `transport/fiber` and `transport/grpc`: options `WithConfig` and
   `WithoutAccessLog`, as `transport/http` has. `WithAddr` wins over
   `WithConfig` whatever their order, on all three.
@@ -198,11 +202,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `app.Module` has a new method `Category() string`, such as
+  "database". The banner groups the modules by it.
 - **Breaking:** the process has one logger. `logger.Debug/Info/Warn/Error`
   and `logger.With` write with it, and `logger.SetDefault` replaces it.
   `app.New` adds `service`, `version`, `env` and `instance` to every record of
   the process, not only to those of the app. `app.WithLogger` and the logger
   parameter of `health.NewChecker` are removed.
+- The `app starting` record has only the modules. The banner shows the app
+  config and build fields it had: host, node, pod, chassis version, commit time.
 - **Breaking:** remove `app.Config.Merge`.
 - **Breaking:** remove `app.WithMeterProvider`: the app metrics go to the global
   meter provider.

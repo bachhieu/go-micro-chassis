@@ -85,6 +85,8 @@ type transportModule struct{ t Transport }
 
 func (m transportModule) Name() string { return m.t.Name() }
 
+func (transportModule) Category() string { return "transport" }
+
 // Init calls the transport's Init(ctx) error method, if it has one, to read
 // its config before any module starts.
 func (m transportModule) Init(ctx context.Context) error {

@@ -69,6 +69,7 @@ func (t *fakeTransport) Shutdown(context.Context) error {
 type dbModule struct{ log *callLog }
 
 func (dbModule) Name() string                          { return "db" }
+func (dbModule) Category() string                      { return "database" }
 func (m dbModule) Init(context.Context) error          { m.log.add("db.init"); return nil }
 func (m dbModule) Start(context.Context, func()) error { m.log.add("db.start"); return nil }
 func (m dbModule) Stop(context.Context) error          { m.log.add("db.stop"); return nil }
@@ -178,6 +179,7 @@ func TestServeErrors(t *testing.T) {
 type namedModule string
 
 func (m namedModule) Name() string                      { return string(m) }
+func (namedModule) Category() string                    { return "test" }
 func (namedModule) Init(context.Context) error          { return nil }
 func (namedModule) Start(context.Context, func()) error { return nil }
 func (namedModule) Stop(context.Context) error          { return nil }

@@ -106,6 +106,9 @@ func (f *FakeModule) record(event string) {
 // Name returns the module name.
 func (f *FakeModule) Name() string { return f.name }
 
+// Category returns "fake".
+func (*FakeModule) Category() string { return "fake" }
+
 // Validate records the call and returns the WithValidateError error.
 func (f *FakeModule) Validate(context.Context) error {
 	f.record(EventValidate)

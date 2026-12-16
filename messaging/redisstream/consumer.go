@@ -127,6 +127,9 @@ func NewConsumer(name string, handler messaging.Handler, opts ...Option) *Consum
 // Name returns the consumer name.
 func (c *Consumer) Name() string { return c.name }
 
+// Category returns "messaging".
+func (*Consumer) Category() string { return "messaging" }
+
 // Init reads the config section, unless WithConfig was given, gets the
 // redb client and creates the stream and the group if they do not exist.
 func (c *Consumer) Init(ctx context.Context) error {

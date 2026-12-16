@@ -1,6 +1,7 @@
 package banner
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +24,10 @@ func TestRenderBannerBoxIsAligned(t *testing.T) {
 	}{
 		"full": {
 			info: Info{Name: "orders", Version: "1.0.0", Environment: "dev", Datacenter: "hn1", Addr: ":8080", InstanceID: "abc",
+				Hostname: "host-a", Node: "node-1", PodName: "orders-7d9", PodIP: "10.1.2.3",
+				Chassis: "v0.5.0", CommitTime: time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC),
 				Modules: modules("", "db", "opt-cache")},
-			want: []string{"orders · 1.0.0 · dev", "Datacenter", "hn1", "Addr", ":8080", "db, opt-cache (optional)"},
+			want: []string{"orders · 1.0.0 · dev", "Datacenter", "hn1", "Addr", ":8080", "host-a", "node-1", "orders-7d9", "10.1.2.3", "v0.5.0", "2026-12-16 08:00:00", "db, opt-cache (optional)"},
 		},
 		"minimal": {
 			info: Info{InstanceID: "abc"},
@@ -82,5 +85,29 @@ func TestRenderColor(t *testing.T) {
 
 	if out := Render(Info{Name: "orders"}, true); !strings.Contains(out, "\x1b[") {
 		t.Errorf("no color codes:\n%s", out)
+	}
+}
+
+func TestRenderGroupsModulesByCategory(t *testing.T) {
+	t.Parallel()
+
+	out := Render(Info{Modules: []Module{
+		{Name: "sqldb", Category: "database"},
+		{Name: "emails", Category: "worker"},
+		{Name: "redb", Category: "database", Optional: true},
+		{Name: "mine"},
+	}}, false)
+	var got []string
+	for _, l := range strings.Split(out, "\n") {
+		l = strings.Join(strings.Fields(strings.Trim(strings.TrimSpace(l), "│")), " ")
+		for _, c := range []string{"database ", "worker ", "other "} {
+			if strings.HasPrefix(l, c) {
+				got = append(got, l)
+			}
+		}
+	}
+	want := []string{"database sqldb, redb (optional)", "worker emails", "other mine"}
+	if !slices.Equal(got, want) {
+		t.Errorf("modules = %q, want %q:\n%s", got, want, out)
 	}
 }

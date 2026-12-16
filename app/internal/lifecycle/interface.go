@@ -4,6 +4,10 @@ import "context"
 
 // Module is the unit of lifecycle. app.Module documents the contract.
 type Module interface {
+	// Category returns what kind of module it is, such as "database". The
+	// banner groups the modules by category.
+	Category() string
+
 	// Name returns a unique, stable module name such as "http-main".
 	Name() string
 

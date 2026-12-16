@@ -26,6 +26,7 @@ func listen(name, addr string) *listenModule {
 }
 
 func (m *listenModule) Name() string               { return m.name }
+func (*listenModule) Category() string             { return "test" }
 func (m *listenModule) ListenAddr() string         { return m.addr }
 func (m *listenModule) Init(context.Context) error { return nil }
 func (m *listenModule) Start(_ context.Context, ready func()) error {

@@ -2,6 +2,7 @@
 package banner
 
 import (
+	"cmp"
 	"os"
 	"runtime"
 	"strconv"
@@ -34,6 +35,7 @@ const (
 // Module is a registered module as the banner shows it.
 type Module struct {
 	Name     string
+	Category string // "" is shown as "other"
 	Optional bool
 	Degraded bool
 }
@@ -42,7 +44,10 @@ type Module struct {
 type Info struct {
 	Name, Version, Environment   string
 	InstanceID, Datacenter, Addr string
-	GoVersion, Commit            string
+	Hostname, Node               string
+	PodName, PodIP               string
+	GoVersion, Chassis, Commit   string
+	CommitTime                   time.Time
 	Modules                      []Module
 	StartedIn                    time.Duration
 }
@@ -111,7 +116,8 @@ func plain(s string) line { return line{{s, styleCyan}} }
 //	│  PID       39728             GOMAXPROCS  20         │
 //	│  Go        go1.26.12         Commit      2284c25e1f0a   │
 //	│  Started in  1ms                                    │
-//	│  Modules   db, worker, cache (optional)             │
+//	│  database  sqldb, redb (optional)                   │
+//	│  worker    emails                                   │
 //	╰─────────────────────────────────────────────────────╯
 //	 ● Ready · Press Ctrl+C to stop
 func Render(info Info, color bool) string {
@@ -135,10 +141,18 @@ func Render(info Info, color bool) string {
 	add("Instance", info.InstanceID)
 	add("Datacenter", info.Datacenter)
 	add("Addr", info.Addr)
+	add("Host", info.Hostname)
+	add("Node", info.Node)
+	add("Pod", info.PodName)
+	add("Pod IP", info.PodIP)
 	add("PID", strconv.Itoa(os.Getpid()))
 	add("GOMAXPROCS", strconv.Itoa(runtime.GOMAXPROCS(0)))
 	add("Go", info.GoVersion)
+	add("Chassis", info.Chassis)
 	add("Commit", info.Commit)
+	if !info.CommitTime.IsZero() {
+		add("Committed", info.CommitTime.Format(time.DateTime))
+	}
 	add("Started in", info.StartedIn.Round(time.Millisecond).String())
 
 	var left, right []field
@@ -163,11 +177,11 @@ func Render(info Info, color bool) string {
 		}
 		return n
 	}
-	modules := field{"Modules", moduleList(info.Modules)}
-	lw := max(labelW(left), utf8.RuneCountInString(modules.label))
+	modules := moduleFields(info.Modules)
+	lw := max(labelW(left), labelW(modules))
 	lv, rw, rv := valueW(left), labelW(right), valueW(right)
 
-	rows := make([]line, 0, len(left)+1)
+	rows := make([]line, 0, len(left)+len(modules))
 	for i, f := range left {
 		row := line{{"  ", ""}, {pad(f.label, lw), styleGray}, {"  ", ""}}
 		row = append(row, f.value...)
@@ -178,8 +192,10 @@ func Render(info Info, color bool) string {
 		}
 		rows = append(rows, row)
 	}
-	modRow := line{{"  ", ""}, {pad(modules.label, lw), styleGray}, {"  ", ""}}
-	rows = append(rows, append(modRow, modules.value...))
+	for _, f := range modules {
+		row := line{{"  ", ""}, {pad(f.label, lw), styleGray}, {"  ", ""}}
+		rows = append(rows, append(row, f.value...))
+	}
 
 	// Title on the top border.
 	title := line{{" ", ""}}
@@ -228,12 +244,31 @@ func pad(s string, n int) string {
 	return s
 }
 
+// moduleFields returns a field per category, in the order of their first
+// module.
+func moduleFields(modules []Module) []field {
+	if len(modules) == 0 {
+		return []field{{"Modules", plain("none")}}
+	}
+	var order []string
+	byCategory := map[string][]Module{}
+	for _, m := range modules {
+		c := cmp.Or(m.Category, "other")
+		if byCategory[c] == nil {
+			order = append(order, c)
+		}
+		byCategory[c] = append(byCategory[c], m)
+	}
+	fields := make([]field, len(order))
+	for i, c := range order {
+		fields[i] = field{c, moduleList(byCategory[c])}
+	}
+	return fields
+}
+
 // moduleList lists module names in registration order, marking optional and
 // degraded ones.
 func moduleList(modules []Module) line {
-	if len(modules) == 0 {
-		return plain("none")
-	}
 	var l line
 	for i, m := range modules {
 		if i > 0 {

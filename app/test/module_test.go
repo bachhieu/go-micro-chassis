@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/bachhieu/go-micro-chassis/app"
@@ -12,6 +13,7 @@ import (
 type noopModule struct{ name string }
 
 func (m noopModule) Name() string                              { return m.name }
+func (noopModule) Category() string                            { return "test" }
 func (noopModule) Init(context.Context) error                  { return nil }
 func (noopModule) Start(_ context.Context, ready func()) error { ready(); return nil }
 func (noopModule) Stop(context.Context) error                  { return nil }
@@ -45,4 +47,27 @@ func TestNoopModuleLifecycle(t *testing.T) {
 	if err := m.Stop(ctx); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
+}
+
+// Not parallel: it replaces the logger of the process.
+func TestInitDurationIsLogged(t *testing.T) {
+	svc := app.New()
+	logs := captureLogs(t)
+	if err := svc.Register(newFake(t, &recorder{}, "db")); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := runApp(ctx, svc)
+	waitRunning(t, svc)
+	cancel()
+	if err := result(t, done); err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, `msg="module initialized"`) && strings.Contains(line, "module=db took=") {
+			return
+		}
+	}
+	t.Errorf("init duration not logged: %s", logs.String())
 }

@@ -22,6 +22,7 @@ type goroutineModule struct {
 }
 
 func (m *goroutineModule) Name() string               { return "consumer" }
+func (*goroutineModule) Category() string             { return "test" }
 func (m *goroutineModule) Init(context.Context) error { return nil }
 
 func (m *goroutineModule) Start(_ context.Context, ready func()) error {

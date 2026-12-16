@@ -40,6 +40,8 @@ type transport interface {
 // transportModule runs a transport as an app module, as chassis.New does.
 type transportModule struct{ transport }
 
+func (transportModule) Category() string { return "transport" }
+
 func (m transportModule) Start(ctx context.Context, ready func()) error {
 	return m.Serve(ctx, ready) //nolint:wrapcheck // test adapter
 }

@@ -16,6 +16,7 @@ import (
 type mod string
 
 func (m mod) Name() string                      { return string(m) }
+func (mod) Category() string                    { return "test" }
 func (mod) Init(context.Context) error          { return nil }
 func (mod) Start(context.Context, func()) error { return nil }
 func (mod) Stop(context.Context) error          { return nil }

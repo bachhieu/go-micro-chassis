@@ -39,6 +39,7 @@ import (
 //
 // Its methods are:
 //
+//	Category() string
 //	Name() string
 //	Init(ctx context.Context) error
 //	Start(ctx context.Context, ready func()) error

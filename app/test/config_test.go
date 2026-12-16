@@ -17,7 +17,8 @@ type infoModule struct {
 	got map[string]app.Config
 }
 
-func (m *infoModule) Name() string { return "info" }
+func (m *infoModule) Name() string   { return "info" }
+func (*infoModule) Category() string { return "test" }
 
 func (m *infoModule) record(ctx context.Context, phase string) {
 	info, _ := app.ConfigFromContext(ctx)

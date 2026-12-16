@@ -53,6 +53,7 @@ type Snapshot struct {
 // Module is the state of one module.
 type Module struct {
 	Name     string
+	Category string // not a metric label
 	Optional bool
 	Up       bool
 	State    string

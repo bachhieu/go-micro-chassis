@@ -151,6 +151,9 @@ func NewManager(opts ...Option) *Manager {
 // Name returns the config section of the manager.
 func (m *Manager) Name() string { return m.section }
 
+// Category returns "database".
+func (*Manager) Category() string { return "database" }
+
 // Init reads the config section, unless WithConfig was given, then creates
 // and pings every client. If one fails, it closes those already created.
 func (m *Manager) Init(ctx context.Context) error {

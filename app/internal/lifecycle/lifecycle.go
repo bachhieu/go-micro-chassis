@@ -200,6 +200,7 @@ func (l *Lifecycle) Snapshot() metrics.Snapshot {
 	for i, m := range l.modules {
 		modules[i] = metrics.Module{
 			Name:     m.name,
+			Category: m.impl.Category(),
 			Optional: m.optional,
 			Up:       l.state == StateRunning && !slices.Contains(l.degraded, m.name),
 			State:    string(m.state),

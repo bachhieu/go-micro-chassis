@@ -28,7 +28,8 @@ func newFlaky(failures int) *flakyModule {
 	return &flakyModule{failures: failures, stopCh: make(chan struct{})}
 }
 
-func (m *flakyModule) Name() string { return "cache" }
+func (m *flakyModule) Name() string   { return "cache" }
+func (*flakyModule) Category() string { return "test" }
 
 func (m *flakyModule) Init(context.Context) error {
 	n := int(m.inits.Add(1))

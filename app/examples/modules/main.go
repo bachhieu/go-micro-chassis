@@ -19,9 +19,13 @@ import (
 // db holds a client and has no background work: Start returns nil at once.
 type db struct{ failInit bool }
 
-func (d *db) Name() string { return "db" }
+func (d *db) Name() string   { return "db" }
+func (*db) Category() string { return "database" }
 
 func (d *db) Init(ctx context.Context) error {
+
+	// time.Sleep(1000 * time.Millisecond) // simulate work
+
 	if info, ok := app.ConfigFromContext(ctx); ok {
 		logger.Info(ctx, "db init", "host", info.Hostname)
 	}
@@ -43,6 +47,7 @@ func (d *db) Stop(ctx context.Context) error {
 type worker struct{ stop chan struct{} }
 
 func (w *worker) Name() string               { return "worker" }
+func (*worker) Category() string             { return "worker" }
 func (w *worker) Init(context.Context) error { w.stop = make(chan struct{}); return nil }
 
 func (w *worker) Start(ctx context.Context, ready func()) error {
@@ -83,15 +88,14 @@ func main() {
 		logger.Error(context.Background(), "register", "err", err)
 		return
 	}
-	logger.Info(context.Background(), "metadata", "info", svc.Config())
 	logger.Info(context.Background(), "run returned", "err", svc.Run(ctx))
+	time.Sleep(10 * time.Second)
 
 	// A required module fails in Init: started modules are rolled back and
 	// Run returns the error with module and phase.
 	failing := app.New()
 	_ = failing.Register(&worker{}, &db{failInit: true})
 	err := failing.Run(context.Background())
-
 	var ce *apperr.Error
 	if errors.As(err, &ce) {
 		logger.Info(context.Background(), "run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)

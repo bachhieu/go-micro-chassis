@@ -147,6 +147,9 @@ func New(name string, opts ...Option) *Client {
 // Name returns the client name.
 func (c *Client) Name() string { return c.name }
 
+// Category returns "messaging".
+func (*Client) Category() string { return "messaging" }
+
 // Init reads the config section, unless WithConfig was given, and
 // connects to the broker within ConnectTimeout. It does not subscribe yet:
 // messages flow once Start runs.
