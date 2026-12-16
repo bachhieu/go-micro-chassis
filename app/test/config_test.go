@@ -1,4 +1,4 @@
-package app
+package app_test
 
 import (
 	"bytes"
@@ -7,12 +7,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/bachhieu/go-micro-chassis/app"
 )
 
 // infoModule records the metadata found in the context of each phase.
 type infoModule struct {
 	mu  sync.Mutex
-	got map[string]Config
+	got map[string]app.Config
 }
 
 func (m *infoModule) Name() string                 { return "info" }
@@ -21,7 +23,7 @@ func (*infoModule) Validate(context.Context) error { return nil }
 func (*infoModule) Check(context.Context) error    { return nil }
 
 func (m *infoModule) record(ctx context.Context, phase string) {
-	info, _ := ConfigFromContext(ctx)
+	info, _ := app.ConfigFromContext(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.got[phase] = info
@@ -36,11 +38,11 @@ func (m *infoModule) Stop(ctx context.Context) error { m.record(ctx, "stop"); re
 func TestModulesGetConfigInContext(t *testing.T) {
 	t.Parallel()
 
-	a := newApp([]Option{WithName("svc"), WithVersion("1.2.3")})
+	a := newTestApp(app.WithName("svc"), app.WithVersion("1.2.3"))
 	if a.Config().Name != "svc" || a.Config().Version != "1.2.3" || a.Config().InstanceID == "" {
 		t.Fatalf("Config = %+v", a.Config())
 	}
-	m := &infoModule{got: map[string]Config{}}
+	m := &infoModule{got: map[string]app.Config{}}
 	_ = a.Register(m)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -60,11 +62,11 @@ func TestModulesGetConfigInContext(t *testing.T) {
 func TestContext(t *testing.T) {
 	t.Parallel()
 
-	if _, ok := ConfigFromContext(context.Background()); ok {
+	if _, ok := app.ConfigFromContext(context.Background()); ok {
 		t.Error("ConfigFromContext on empty ctx: ok = true")
 	}
-	info := Config{Name: "svc", InstanceID: "abc"}
-	got, ok := ConfigFromContext(ContextWithConfig(context.Background(), info))
+	info := app.Config{Name: "svc", InstanceID: "abc"}
+	got, ok := app.ConfigFromContext(app.ContextWithConfig(context.Background(), info))
 	if !ok || got != info {
 		t.Errorf("ConfigFromContext = %+v, %v", got, ok)
 	}
@@ -74,7 +76,7 @@ func TestLogging(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	info := Config{Name: "svc", Version: "1.0.0", PodIP: "10.1.2.3", InstanceID: "abc"}
+	info := app.Config{Name: "svc", Version: "1.0.0", PodIP: "10.1.2.3", InstanceID: "abc"}
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	log.With(info.Attrs()...).Info("hello", "meta", info)
 

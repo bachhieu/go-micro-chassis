@@ -1,4 +1,4 @@
-package app
+package app_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
 )
@@ -57,7 +58,7 @@ func (m *flakyModule) Check(context.Context) error { return nil }
 func TestOptionalInitIsRetriedUntilItSucceeds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newFlaky(2)
-		a := newApp([]Option{WithOptionalRetry(time.Second, 4*time.Second)})
+		a := newTestApp(app.WithOptionalRetry(time.Second, 4*time.Second))
 		if err := a.RegisterOptional(m); err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +105,7 @@ func TestOptionalInitIsRetriedUntilItSucceeds(t *testing.T) {
 func TestWithoutOptionalRetryKeepsTheModuleDegraded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newFlaky(1)
-		a := newApp([]Option{WithoutOptionalRetry()})
+		a := newTestApp(app.WithoutOptionalRetry())
 		if err := a.RegisterOptional(m); err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +129,7 @@ func TestWithoutOptionalRetryKeepsTheModuleDegraded(t *testing.T) {
 func TestShutdownStopsTheInitRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newFlaky(-1) // never succeeds
-		a := newApp([]Option{WithOptionalRetry(time.Second, time.Second)})
+		a := newTestApp(app.WithOptionalRetry(time.Second, time.Second))
 		if err := a.RegisterOptional(m); err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +163,7 @@ func (m brokenStart) Start(context.Context, func()) error { return errors.New("s
 func TestRecoveredModuleThatFailsToStartStaysDegraded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := brokenStart{newFlaky(1)}
-		a := newApp([]Option{WithOptionalRetry(time.Second, time.Second)})
+		a := newTestApp(app.WithOptionalRetry(time.Second, time.Second))
 		if err := a.RegisterOptional(m); err != nil {
 			t.Fatal(err)
 		}

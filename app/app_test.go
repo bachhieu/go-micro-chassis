@@ -1,4 +1,4 @@
-// Tests that need unexported parts of app. The others are in package app_test.
+// Tests that need unexported parts of app. The others are in app/test.
 
 package app
 

@@ -53,6 +53,7 @@ app/
   app.go         App, New, Register, Run, Shutdown, trạng thái, health, Recover
   option.go      các option
   interface.go   Module (alias của lifecycle), Application
+  test/          test chỉ dùng API public
 app/internal/lifecycle/   section "app.lifecycle"; chạy module: lifecycle.go
                           (đăng ký, trạng thái, health), module.go, run.go,
                           retry.go, shutdown.go
@@ -143,8 +144,8 @@ Các bước, mỗi bước dừng để review:
 - [x] q. Bỏ `Listener`, `ListenAddr` và phần kiểm tra trùng port.
 - [x] r. In vạch ngăn VALIDATE, INIT, READY và log thời gian Init từng module.
 - [x] s. Mỗi process chỉ có một app: `app.Instance` thay `app.New`, gọi lại thì
-      trả về app cũ. `app` không có hàm riêng cho test: test của `app` nằm cạnh
-      code (bỏ `app/test`), test của module khác gọi thẳng module hoặc chạy
+      trả về app cũ. `app` không có hàm riêng cho test: `app/test` tự đặt lại
+      app chung trước mỗi test, test của module khác gọi thẳng module hoặc chạy
       `app.Instance` một lần.
 
 `banner.Render` (105 dòng) làm cùng mục banner ở Đợt 4.
