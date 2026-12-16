@@ -1,13 +1,18 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
+	"os"
 
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
+	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // ConfigSection is the config section the app reads Config from.
@@ -45,58 +50,36 @@ type Config struct {
 	InstanceID string `koanf:"instance_id"`
 
 	// Lifecycle holds the timeouts, health checks and retries of the modules.
-	// It is not part of the identity: Merge, Attrs and LogValue leave it out.
+	// It is not part of the identity: Attrs and LogValue leave it out.
 	Lifecycle lifecycle.Config `koanf:"lifecycle"`
 }
 
-// Merge returns c with every empty field filled from other. Fields set in c
-// win.
-func (c Config) Merge(other Config) Config {
-	fill := func(dst *string, src string) {
-		if *dst == "" {
-			*dst = src
-		}
-	}
-	fill(&c.Name, other.Name)
-	fill(&c.Version, other.Version)
-	fill(&c.Environment, other.Environment)
-	fill(&c.Datacenter, other.Datacenter)
-	fill(&c.Node, other.Node)
-	fill(&c.Hostname, other.Hostname)
-	fill(&c.PodName, other.PodName)
-	fill(&c.PodIP, other.PodIP)
-	fill(&c.Addr, other.Addr)
-	fill(&c.InstanceID, other.InstanceID)
-	return c
+// DefaultConfig returns the config of an app that sets nothing.
+func DefaultConfig() Config {
+	return Config{Lifecycle: lifecycle.DefaultConfig()}
 }
 
-// Env variables read by configFromEnv, in order of preference. The POD_* and
-// NODE_NAME names are the usual Kubernetes Downward API names; the K8S_*
-// names are kept for existing deployments.
-var (
-	envPodName = []string{"POD_NAME", "K8S_POD_NAME"}
-	envPodIP   = []string{"POD_IP", "K8S_POD_IP"}
-	envNode    = []string{"NODE_NAME", "K8S_NODE_NAME", "K8S_NODE_IP"}
-)
+// load sets c to the defaults, then to what the config section says. What is
+// still empty comes from the Kubernetes Downward API variables (the K8S_*
+// names are for existing deployments), the build info and the OS. InstanceID is
+// the pod name, or else a random ID.
+func (c *Config) load() error {
+	*c = DefaultConfig()
+	if err := config.UnmarshalKey(ConfigSection, c); err != nil {
+		return fmt.Errorf("app: %w", err)
+	}
 
-// configFromEnv reads the pod and node fields set by the Kubernetes Downward API:
-// PodName from POD_NAME (or K8S_POD_NAME), PodIP from POD_IP (or
-// K8S_POD_IP) and Node from NODE_NAME (or K8S_NODE_NAME, K8S_NODE_IP).
-// getenv is usually os.Getenv.
-func configFromEnv(getenv func(string) string) Config {
-	first := func(keys []string) string {
-		for _, k := range keys {
-			if v := getenv(k); v != "" {
-				return v
-			}
-		}
-		return ""
+	c.PodName = cmp.Or(c.PodName, os.Getenv("POD_NAME"), os.Getenv("K8S_POD_NAME"))
+	c.PodIP = cmp.Or(c.PodIP, os.Getenv("POD_IP"), os.Getenv("K8S_POD_IP"))
+	c.Node = cmp.Or(c.Node, os.Getenv("NODE_NAME"), os.Getenv("K8S_NODE_NAME"), os.Getenv("K8S_NODE_IP"))
+	c.Version = cmp.Or(c.Version, buildinfo.Read().ModuleVersion()) // go install module@v1.2.3
+	if c.Hostname == "" {
+		c.Hostname, _ = os.Hostname() // best effort: empty if unknown
 	}
-	return Config{
-		PodName: first(envPodName),
-		PodIP:   first(envPodIP),
-		Node:    first(envNode),
-	}
+	c.InstanceID = cmp.Or(c.InstanceID, c.PodName, randomID())
+
+	logger.SetAttrs(c.Attrs()...)
+	return nil
 }
 
 // Attrs returns the fields that identify the instance in every log record:
@@ -147,26 +130,6 @@ func ContextWithConfig(ctx context.Context, c Config) context.Context {
 func ConfigFromContext(ctx context.Context) (Config, bool) {
 	c, ok := ctx.Value(configKey{}).(Config)
 	return c, ok
-}
-
-// resolve fills what is still empty from the Kubernetes Downward API
-// variables (configFromEnv), the build info and the OS host name. InstanceID
-// is the pod name, or else a random ID.
-func (c Config) resolve(getenv func(string) string, hostname func() (string, error)) Config {
-	c = c.Merge(configFromEnv(getenv))
-	if c.Version == "" {
-		c.Version = buildinfo.Read().ModuleVersion() // go install module@v1.2.3
-	}
-	if c.Hostname == "" {
-		c.Hostname, _ = hostname() // best effort: empty if unknown
-	}
-	if c.InstanceID == "" {
-		c.InstanceID = c.PodName
-	}
-	if c.InstanceID == "" {
-		c.InstanceID = randomID()
-	}
-	return c
 }
 
 func randomID() string {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // stopGrace is how long stop still waits for a module after cancelling its
@@ -14,11 +15,12 @@ const stopGrace = time.Second
 
 // Stop stops the modules and ends the run. failure is the one Start or Wait
 // returned, if any. Stop returns it with the failures of the modules to
-// stop, as an *AggregateError, or nil when there is none.
+// stop, as an *AggregateError, or nil when there is none. It closes the log
+// file after the last record.
 func (l *Lifecycle) Stop(ctx context.Context, failure *apperr.Error) error {
 	started := l.State() == StateRunning
 	l.setState(StateStopping)
-	l.log.Info(ctx, "app stopping")
+	logger.Info(ctx, "app stopping")
 	errs := l.stopAll(context.WithoutCancel(ctx))
 
 	if failure != nil {
@@ -34,13 +36,12 @@ func (l *Lifecycle) Stop(ctx context.Context, failure *apperr.Error) error {
 	state := StateStopped
 	if len(errs) > 0 {
 		err, state = &apperr.AggregateError{Errors: errs}, StateFailed
-		l.log.Error(ctx, "app stopped with errors", "errors", len(errs))
+		logger.Error(ctx, "app stopped with errors", "errors", len(errs))
 	} else {
-		l.log.Info(ctx, "app stopped")
+		logger.Info(ctx, "app stopped")
 	}
-	if l.closeLog != nil {
-		l.closeLog()
-	}
+	l.metrics.Stop()
+	logger.Close()
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -74,12 +75,12 @@ func (l *Lifecycle) stopAll(base context.Context) []*apperr.Error {
 			if !failed {
 				l.setModuleState(m, moduleStopped)
 			}
-			l.log.Info(ctx, "module stopped", "module", m.name, "took", took.Round(time.Microsecond))
+			logger.Info(ctx, "module stopped", "module", m.name, "took", took.Round(time.Microsecond))
 			continue
 		}
 		l.setModuleState(m, moduleFailed)
 		if m.optional {
-			l.log.Warn(ctx, "optional module failed to stop", "err", err)
+			logger.Warn(ctx, "optional module failed to stop", "err", err)
 			continue
 		}
 		l.logFailure(ctx, err)
@@ -126,7 +127,7 @@ func (l *Lifecycle) stop(ctx context.Context, m *module) *apperr.Error {
 		if !waitBoth(grace.Done()) {
 			return &apperr.Error{Module: m.name, Phase: apperr.PhaseStop, Code: apperr.CodeTimeout, Cause: apperr.ErrShutdownTimeout}
 		}
-		l.log.Warn(ctx, "module stopped after the shutdown deadline", "module", m.name)
+		logger.Warn(ctx, "module stopped after the shutdown deadline", "module", m.name)
 	}
 	if stopErr != nil {
 		return stopErr

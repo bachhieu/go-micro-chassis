@@ -1,18 +1,15 @@
 // Package logger configures the service logger and defines Logger, the one
 // API code logs with.
 //
-// Init builds the logger from config and installs it as slog.Default().
-// Code logs through a Logger: the one injected into it (app.WithLogger,
-// transport options) or, where none is, logger.Default(), which writes with
-// slog.Default().
+// The process has one logger, slog.Default(). Init builds it from config, and
+// the package functions (Info, With, ...) write with it.
 //
 //	config.MustInit(config.WithFile("configs/service.yaml"))
-//	close := logger.MustInit("log") // reads the "log" section, sets slog.Default
-//	defer close()
+//	logger.MustInit("log") // reads the "log" section, sets slog.Default
+//	defer logger.Close()
 //
-//	log := logger.Default()
 //	ctx = logger.WithAttrs(ctx, "request_id", rid)
-//	log.Info(ctx, "order created", "order_id", id) // has request_id
+//	logger.Info(ctx, "order created", "order_id", id) // has request_id
 //
 // Logs always go to stdout as json, text or console (colored levels when
 // stdout is a terminal); a rotating file can be added.
@@ -21,7 +18,6 @@
 package logger
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -31,6 +27,7 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/internal/platform"
 )
 
 // DefaultSection is the config section Init reads when no section is given.
@@ -100,7 +97,8 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	case "text":
 		h = slog.NewTextHandler(o.stdout, handlerOpts)
 	case "console":
-		color := isTerminal(o.stdout)
+		f, ok := o.stdout.(*os.File)
+		color := ok && platform.HasColor(f)
 		if o.color != nil {
 			color = *o.color
 		}
@@ -150,50 +148,48 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 }
 
 // Init reads a config section from the package config instance, builds the
-// logger and installs it with slog.SetDefault. The section is optional and
+// logger and installs it with SetDefault. The section is optional and
 // defaults to DefaultSection ("log"):
 //
 //	logger.Init()          // section "log"
 //	logger.Init("logging") // section "logging"
 //
 // Missing keys fall back to DefaultConfig. Every record carries the chassis
-// version (chassis), when the binary has it. The returned function closes
-// the log file; defer it in main. Use New for a logger with options.
-func Init(section ...string) (closeFn func() error, err error) {
+// version (chassis), when the binary has it. Call Close at the end of main,
+// unless an app does it. Use New for a logger with options.
+func Init(section ...string) error {
 	key, err := sectionKey(section)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	cfg := DefaultConfig()
 	if err := config.UnmarshalKey(key, &cfg); err != nil {
-		return nil, fmt.Errorf("logger: %w", err)
+		return fmt.Errorf("logger: %w", err)
 	}
 
 	l, closeFn, err := NewSlog(cfg)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if v := buildinfo.Read().Chassis; v != "" {
 		l = l.With("chassis", v)
 	}
-	slog.SetDefault(l)
-	return closeFn, nil
+	Close() // the file of a previous Init
+	SetDefault(l)
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	global.close = closeFn
+	return nil
 }
 
-// MustInit is like Init but panics on error. The returned function closes the
-// log file and ignores close errors:
+// MustInit is like Init but panics on error:
 //
-//	defer logger.MustInit()()          // section "log"
-//	defer logger.MustInit("logging")() // section "logging"
-func MustInit(section ...string) (closeFn func()) {
-	c, err := Init(section...)
-	if err != nil {
+//	logger.MustInit()          // section "log"
+//	logger.MustInit("logging") // section "logging"
+//	defer logger.Close()
+func MustInit(section ...string) {
+	if err := Init(section...); err != nil {
 		panic(err)
-	}
-	return func() {
-		if err := c(); err != nil && !errors.Is(err, os.ErrClosed) {
-			fmt.Fprintf(os.Stderr, "logger: close: %v\n", err)
-		}
 	}
 }
 

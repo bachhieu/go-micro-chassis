@@ -6,23 +6,19 @@ package main
 
 import (
 	"context"
-	"log/slog"
-	"os"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func main() {
-	log := logger.FromSlog(slog.New(slog.NewTextHandler(os.Stdout, nil)))
-
-	a := app.New(app.WithName("notification-service"), app.WithVersion("1.4.2"), app.WithLogger(log))
+	a := app.New(app.WithName("notification-service"), app.WithVersion("1.4.2"))
 	cfg := a.Config()
-	log.Info(context.Background(), "config", "app", cfg)
+	logger.Info(context.Background(), "config", "app", cfg)
 
 	// The app puts Config in the context of every module call.
 	ctx := app.ContextWithConfig(context.Background(), cfg)
 	if got, ok := app.ConfigFromContext(ctx); ok {
-		log.With(got.Attrs()...).Info(ctx, "module log line")
+		logger.Info(ctx, "module log line", "pod", got.PodName)
 	}
 }

@@ -20,10 +20,9 @@ var configPath = flag.String("config", "config.yaml", "path of the config file")
 // once guards the config and logger setup done by Run.
 var once sync.Once
 
-// Run loads the config and configures the logger, once, unless the
-// config is already initialized. It returns the function that closes the log
-// file to the first caller only.
-func Run() (closeLog func()) {
+// Run loads the config and configures the logger, once, unless the config is
+// already initialized.
+func Run() {
 	once.Do(func() {
 		if config.Cfg() != nil {
 			return
@@ -35,12 +34,11 @@ func Run() (closeLog func()) {
 		} else {
 			config.MustInit()
 		}
-		closeLog = logger.MustInit()
+		logger.MustInit()
 		if file == "" {
-			logger.Default().Info(context.Background(), "no config file, running on defaults", "path", *configPath)
+			logger.Info(context.Background(), "no config file, running on defaults", "path", *configPath)
 		}
 	})
-	return closeLog
 }
 
 // configFile returns the config file Run loads: the --config flag when set,

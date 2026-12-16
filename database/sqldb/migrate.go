@@ -218,7 +218,7 @@ func (g *Migrator) Up(ctx context.Context) ([]Migration, error) {
 		if err := g.apply(ctx, conn, mg); err != nil {
 			return done, fmt.Errorf("migrate: %d_%s: %w", mg.Version, mg.Name, err)
 		}
-		g.manager.log.Info(ctx, "migration applied", "version", mg.Version, "name", mg.Name, "duration", time.Since(start))
+		g.manager.log.Info(ctx, "migration applied", "migration_version", mg.Version, "name", mg.Name, "duration", time.Since(start))
 		done = append(done, mg)
 	}
 	return done, nil

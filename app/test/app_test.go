@@ -18,7 +18,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
@@ -175,7 +174,7 @@ func (f *fakeModule) Stop(context.Context) error {
 }
 
 func newTestApp(opts ...app.Option) *app.App {
-	return app.New(append([]app.Option{app.WithLogger(logger.Nop())}, opts...)...)
+	return app.New(opts...)
 }
 
 // runApp starts Run in a goroutine and returns a channel with its result.

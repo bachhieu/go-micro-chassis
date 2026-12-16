@@ -56,18 +56,6 @@ func TestModulesGetConfigInContext(t *testing.T) {
 	}
 }
 
-func TestMerge(t *testing.T) {
-	t.Parallel()
-
-	got := app.Config{Name: "svc", Version: ""}.Merge(app.Config{
-		Name: "other", Version: "1.0.0", Environment: "prod", Addr: ":8080", InstanceID: "abc",
-	})
-	want := app.Config{Name: "svc", Version: "1.0.0", Environment: "prod", Addr: ":8080", InstanceID: "abc"}
-	if got != want {
-		t.Errorf("Merge = %+v, want %+v", got, want)
-	}
-}
-
 func TestContext(t *testing.T) {
 	t.Parallel()
 

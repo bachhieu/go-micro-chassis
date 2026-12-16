@@ -18,7 +18,8 @@ import (
 
 func main() {
 	config.MustInit(config.WithFile("worker/examples/config.yaml"))
-	defer logger.MustInit()()
+	logger.MustInit()
+	defer logger.Close()
 	a := app.New()
 	pool := worker.New("emails") // reads workers.emails
 	_ = a.Register(pool)

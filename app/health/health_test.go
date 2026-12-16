@@ -11,14 +11,12 @@ import (
 	"time"
 
 	"go.uber.org/goleak"
-
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 func newTestChecker(timeout, ttl time.Duration) *Checker {
-	return NewChecker(timeout, ttl, logger.Nop())
+	return NewChecker(timeout, ttl)
 }
 
 func TestAggregate(t *testing.T) {

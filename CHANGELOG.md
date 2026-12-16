@@ -61,13 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alerting rules (golden signals, chassis lifecycle, background work,
   dependencies, Go runtime).
 - `app.lifecycle` config section: the startup, shutdown and health timeouts of
-  the app can be set in the config file, next to `optional_retry`. It wins
-  over the options (`app.WithStartupTimeout`, ...).
+  the app can be set in the config file, next to `optional_retry`. The
+  options (`app.WithStartupTimeout`, ...) win over it.
 - Optional modules whose Init failed are retried while the app runs
   (backoff 1s doubling to 30s): once Init succeeds the module is started,
   leaves `Degraded` and gets its health check. `WithOptionalRetry`,
   `WithoutOptionalRetry` and the `app.lifecycle.optional_retry` config section
-  (`enabled`, `initial`, `max`, winning over the options). Init of an
+  (`enabled`, `initial`, `max`; the options win over it). Init of an
   optional module must be safe to call again after it failed.
 - `examples/chassis-demo` (own Go module): a service using every part of
   the chassis (observability, sqldb, redb, worker, scheduler, admin, http)
@@ -198,6 +198,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the process has one logger. `logger.Debug/Info/Warn/Error`
+  and `logger.With` write with it, and `logger.SetDefault` replaces it.
+  `app.New` adds `service`, `version`, `env` and `instance` to every record of
+  the process, not only to those of the app. `app.WithLogger` and the logger
+  parameter of `health.NewChecker` are removed.
+- **Breaking:** remove `app.Config.Merge`.
+- **Breaking:** remove `app.WithMeterProvider`: the app metrics go to the global
+  meter provider.
+- **Breaking:** `app.New` panics when the `app` config section is invalid, as
+  it does for a config file it cannot load. `Run` returned the error before.
+- **Breaking:** `logger.Init` and `logger.MustInit` no longer return a close
+  function: call `logger.Close`. The app calls it when `Run` returns, also for
+  a log file that `main` opened.
+- **Breaking:** the `migration applied` record of `sqldb` has the migration in
+  `migration_version`; `version` is the service version.
+- Colors of the console log format and of the banner: on Windows, ANSI codes
+  are turned on in the console first, and colors are off where that fails.
+  `TERM=dumb` turns colors off, as `NO_COLOR` does.
 - A logger derived from `logger.Default()` with `With` keeps writing with
   the `slog.Default()` of each call, instead of the one at `With` time, so
   a handler installed later (OTLP log export) gets the app's records too.
@@ -247,7 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   else only the keys in `extend`.
 - Logger: `log.sampling` keeps one in N records of listed messages (warn
   and above always kept); `logger.WithTrace` adds `trace_id` / `span_id`.
-  `app.New` closes the log file it opened when `Run` returns.
+  The log file is closed when `Run` returns.
 
 - `transport/grpc` (own module, package `grpcserver`): gRPC server as a
   `chassis.Transport`; config section `grpc` (addr, reflection); request

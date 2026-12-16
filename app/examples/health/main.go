@@ -29,7 +29,8 @@ func (d *dep) Check(context.Context) error         { return d.err }
 
 func main() {
 	config.MustInit(config.WithFile("app/examples/service.yaml"))
-	defer logger.MustInit()()
+	logger.MustInit()
+	defer logger.Close()
 
 	svc := app.New()
 	_ = svc.Register(&dep{name: "db"})                                           // required
@@ -44,10 +45,10 @@ func main() {
 
 	report := svc.Health(ctx)
 	body, _ := json.Marshal(report) // what /readyz answers: no error messages
-	logger.Default().Info(context.Background(), "health", "status", report.Status, "ready", svc.Ready(), "json", string(body))
+	logger.Info(context.Background(), "health", "status", report.Status, "ready", svc.Ready(), "json", string(body))
 
 	cancel()
 	if err := <-done; err != nil {
-		logger.Default().Error(context.Background(), "run", "err", err)
+		logger.Error(context.Background(), "run", "err", err)
 	}
 }

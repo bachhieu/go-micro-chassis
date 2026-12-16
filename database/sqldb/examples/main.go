@@ -67,7 +67,7 @@ func migrate(ctx context.Context, args []string) error {
 	case "status":
 		status, err := g.Status(ctx)
 		for _, s := range status {
-			log.Info(ctx, "migration", "version", s.Version, "name", s.Name, "applied", s.Applied)
+			log.Info(ctx, "migration", "migration_version", s.Version, "name", s.Name, "applied", s.Applied)
 		}
 		return err
 	default:

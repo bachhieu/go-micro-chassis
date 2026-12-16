@@ -1,7 +1,7 @@
 // Package metrics reports the chassis.* metrics of an app: the state of its
 // modules, the lifecycle durations and the health checks. The app describes
 // its modules with a Snapshot, so this package knows nothing of how they run.
-// The metrics and their labels are documented on app.WithMeterProvider.
+// The metrics and their labels are documented on MeterName.
 package metrics
 
 import (
@@ -19,7 +19,30 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/app/health"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
+
+// MeterName is the instrumentation scope of the app metrics. They go to the
+// global provider (otel.GetMeterProvider), a no-op until an SDK, such as the
+// observability module, installs one.
+//
+// The metrics are reported from the moment every module is ready until Run
+// returns. Counts and durations of the startup are kept until then, so
+// nothing is lost when a module (observability) installs the SDK in Init.
+// As named by the Prometheus exporter:
+//
+//	chassis_module_up{module, criticality}             1 while the module runs, else 0
+//	chassis_module_state{module, criticality, state}   1 for the current state, else 0
+//	chassis_lifecycle_transitions_total{module, from, to}
+//	chassis_startup_duration_seconds{module}           Validate + Init + Start until ready
+//	chassis_shutdown_duration_seconds{module}          Stop
+//	chassis_degraded_modules                           number of failed optional modules
+//	chassis_registration_errors_total{reason}          duplicate, after_run, invalid
+//	chassis_health_check_status{check, optional}       1 healthy, else 0; set when Health runs
+//	chassis_version{version}                           1; the chassis module version
+//
+// Module states: created, initialized, running, stopping, stopped, failed.
+const MeterName = "github.com/bachhieu/go-micro-chassis/app"
 
 // Snapshot is the state of the app when the metrics are collected.
 type Snapshot struct {
@@ -50,9 +73,6 @@ var durationBuckets = []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5
 // when a module installs the SDK in its Init; Stop durations and health
 // results recorded outside Start and Stop are dropped.
 type Metrics struct {
-	scope    string
-	provider metric.MeterProvider // nil: the global one at the time of Start
-
 	mu          sync.Mutex
 	transitions map[transition]int64
 	regErrors   map[string]int64         // by reason
@@ -73,12 +93,10 @@ type instruments struct {
 	health            metric.Int64Gauge
 }
 
-// New returns the metrics of the instrumentation scope. They go to
-// provider; nil means the global provider at the time of Start.
-func New(scope string, provider metric.MeterProvider) *Metrics {
+// New returns the metrics of an app. They go to the global provider at the
+// time of Start.
+func New() *Metrics {
 	return &Metrics{
-		scope:       scope,
-		provider:    provider,
 		transitions: make(map[transition]int64),
 		regErrors:   make(map[string]int64),
 		startups:    make(map[string]time.Duration),
@@ -86,15 +104,17 @@ func New(scope string, provider metric.MeterProvider) *Metrics {
 }
 
 // Start creates the instruments, records the startup durations and reports
-// until Stop. read describes the app at each collection. states lists every
-// state a module can be in: each is reported, as 0 when it is not the
-// current one.
-func (m *Metrics) Start(ctx context.Context, states []string, read func() Snapshot) error {
-	mp := m.provider
-	if mp == nil {
-		mp = otel.GetMeterProvider()
+// until Stop. A failure is logged and only disables the metrics. read
+// describes the app at each collection. states lists every state a module can
+// be in: each is reported, as 0 when it is not the current one.
+func (m *Metrics) Start(ctx context.Context, states []string, read func() Snapshot) {
+	if err := m.start(ctx, states, read); err != nil {
+		logger.Warn(ctx, "app metrics disabled", "err", err)
 	}
-	meter := mp.Meter(m.scope)
+}
+
+func (m *Metrics) start(ctx context.Context, states []string, read func() Snapshot) error {
+	meter := otel.GetMeterProvider().Meter(MeterName)
 	in, err := newInstruments(meter)
 	if err != nil {
 		return fmt.Errorf("chassis: metric: %w", err)

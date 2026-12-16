@@ -316,11 +316,10 @@ func TestInitReadsConfigAndSetsDefault(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			closeFn, err := logger.Init(tt.section...)
-			if err != nil {
+			if err := logger.Init(tt.section...); err != nil {
 				t.Fatalf("Init: %v", err)
 			}
-			defer func() { _ = closeFn() }()
+			defer logger.Close()
 
 			ctx := context.Background()
 			if !slog.Default().Enabled(ctx, tt.level) || slog.Default().Enabled(ctx, tt.level-1) {
@@ -332,10 +331,10 @@ func TestInitReadsConfigAndSetsDefault(t *testing.T) {
 
 func TestInitErrors(t *testing.T) {
 	t.Cleanup(config.ReplaceCfg(nil))
-	if _, err := logger.Init(); err == nil {
+	if err := logger.Init(); err == nil {
 		t.Fatal("Init without config succeeded, want error")
 	}
-	if _, err := logger.Init("a", "b"); err == nil {
+	if err := logger.Init("a", "b"); err == nil {
 		t.Fatal("Init with two sections succeeded, want error")
 	}
 
@@ -344,7 +343,7 @@ func TestInitErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.ReplaceCfg(c)
-	if _, err := logger.Init(); err == nil {
+	if err := logger.Init(); err == nil {
 		t.Fatal("Init with invalid level succeeded, want error")
 	}
 
@@ -356,19 +355,38 @@ func TestInitErrors(t *testing.T) {
 	logger.MustInit()
 }
 
-func TestMustInitClose(t *testing.T) {
+func TestCloseClosesTheFileOfInit(t *testing.T) {
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	c, err := config.New()
+	dir := t.TempDir()
+	c, err := config.New(config.WithOverrides(map[string]any{
+		"log.file.enabled": true,
+		"log.file.path":    filepath.Join(dir, "app.log"),
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(config.ReplaceCfg(c))
 
-	closeFn := logger.MustInit("log")
-	closeFn()
-	closeFn()
+	logger.MustInit()
+	logger.Info(context.Background(), "one")
+	logger.Close()
+	logger.Close()
+	logger.Info(context.Background(), "two") // opens the file again
+	logger.Close()
+
+	got, err := os.ReadFile(filepath.Join(dir, "app.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got, []byte("one")) || !bytes.Contains(got, []byte("two")) {
+		t.Errorf("log file = %s, want both records", got)
+	}
+	// Windows refuses to remove an open file.
+	if err := os.Remove(filepath.Join(dir, "app.log")); err != nil {
+		t.Errorf("file still open after Close: %v", err)
+	}
 }
 
 func TestInitLoggerCarriesChassisVersionToSinks(t *testing.T) {
@@ -379,11 +397,10 @@ func TestInitLoggerCarriesChassisVersionToSinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(config.ReplaceCfg(c))
-	closeFn, err := logger.Init()
-	if err != nil {
+	if err := logger.Init(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = closeFn() })
+	t.Cleanup(logger.Close)
 
 	var sink bytes.Buffer
 	remove, err := logger.AddSink(slog.Default(), slog.NewJSONHandler(&sink, nil))

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // retryOptional retries Init of the optional modules that failed it, each in
@@ -54,7 +55,7 @@ func (l *Lifecycle) retryInit(ctx context.Context, m *module) bool {
 			return false
 		}
 		wait = min(wait*2, retry.Max)
-		l.log.Warn(ctx, "optional module init retry failed", "module", m.name, "attempt", attempt, "next_in", wait, "err", err)
+		logger.Warn(ctx, "optional module init retry failed", "module", m.name, "attempt", attempt, "next_in", wait, "err", err)
 	}
 }
 
@@ -67,7 +68,7 @@ func (l *Lifecycle) recoverModule(ctx context.Context, m *module) {
 	if err := l.start(ctx, m); err != nil {
 		if !interrupted(err) {
 			l.setModuleState(m, moduleFailed)
-			l.log.Warn(ctx, "optional module started after retry failed, app degraded", "err", err)
+			logger.Warn(ctx, "optional module started after retry failed, app degraded", "err", err)
 		}
 		return
 	}
@@ -76,5 +77,5 @@ func (l *Lifecycle) recoverModule(ctx context.Context, m *module) {
 	l.degraded = slices.DeleteFunc(l.degraded, func(name string) bool { return name == m.name })
 	l.mu.Unlock()
 	l.addCheck(m)
-	l.log.Info(ctx, "optional module recovered", "module", m.name)
+	logger.Info(ctx, "optional module recovered", "module", m.name)
 }

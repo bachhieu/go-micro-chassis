@@ -102,7 +102,6 @@ type check struct {
 type Checker struct {
 	timeout time.Duration
 	ttl     time.Duration
-	log     logger.Logger
 	now     func() time.Time
 
 	mu      sync.Mutex
@@ -122,15 +121,12 @@ const (
 
 // NewChecker returns a Checker without checks. Each check may take timeout
 // (DefaultTimeout if not positive); results are reused for ttl (0 disables
-// the cache). A nil log means logger.Default().
-func NewChecker(timeout, ttl time.Duration, log logger.Logger) *Checker {
+// the cache).
+func NewChecker(timeout, ttl time.Duration) *Checker {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	if log == nil {
-		log = logger.Default()
-	}
-	return &Checker{timeout: timeout, ttl: max(ttl, 0), log: log, now: time.Now}
+	return &Checker{timeout: timeout, ttl: max(ttl, 0), now: time.Now}
 }
 
 // Add registers a check. An optional check that fails degrades the app; a
@@ -229,7 +225,7 @@ func (c *Checker) runOne(ctx context.Context, ch check) Result {
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("timed out after %s: %w", c.timeout, err)
 		}
-		c.log.Warn(ctx, "health check failed", "check", ch.name, "optional", ch.optional, "err", err)
+		logger.Warn(ctx, "health check failed", "check", ch.name, "optional", ch.optional, "err", err)
 	}
 	return r
 }

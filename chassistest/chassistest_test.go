@@ -19,7 +19,7 @@ func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
 
 func newApp(t *testing.T, opts ...app.Option) *app.App {
 	t.Helper()
-	return app.New(append([]app.Option{app.WithLogger(logger.Nop())}, opts...)...)
+	return app.New(opts...)
 }
 
 func TestStartRunsAppAndStopShutsItDown(t *testing.T) {

@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// Logger is the logging interface the chassis calls: the app, health checks
-// and transports log through it. The default implementation writes with
-// log/slog (FromSlog); to use another backend, implement Logger, or wrap a
-// slog.Handler of that backend with FromSlog(slog.New(handler)).
+// Logger is a logger with fixed attributes, as With returns. It writes with
+// log/slog; to use another backend, install its slog.Handler with SetDefault.
 //
 // Every method takes the context of the work being logged, so attributes
 // stored in it (WithAttrs, the OpenTelemetry span) reach the record.

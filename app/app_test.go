@@ -13,18 +13,19 @@ import (
 
 	"go.uber.org/goleak"
 
-	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/internal/banner"
+	"github.com/bachhieu/go-micro-chassis/app/internal/bootstrap"
 	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
 	"github.com/bachhieu/go-micro-chassis/config"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
-// fromFile makes New read its sections from a config file with this content.
-func fromFile(t *testing.T, yaml string) Option {
+// useConfig makes a file with this content the config of the process until the
+// test ends. Tests that call it are not parallel.
+func useConfig(t *testing.T, yaml string) {
 	t.Helper()
+	bootstrap.Run() // once: later calls of New keep the config set here
 	file := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(file, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
@@ -33,38 +34,37 @@ func fromFile(t *testing.T, yaml string) Option {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func(o *options) { o.unmarshal = c.UnmarshalKey }
+	t.Cleanup(config.ReplaceCfg(c))
 }
 
-// The options win for the identity of the app, the file for the lifecycle.
-func TestConfigPrecedence(t *testing.T) {
-	t.Parallel()
-
-	a := New(WithLogger(logger.Nop()), WithName("from-option"), WithStartupTimeout(time.Minute),
-		fromFile(t, "app:\n  name: from-file\n  version: 1.0.0\n"))
-	if a.config.Name != "from-option" || a.config.Version != "1.0.0" {
-		t.Errorf("config = %+v", a.config)
+func TestOptionsWinOverFile(t *testing.T) {
+	useConfig(t, `
+app:
+  name: from-file
+  version: 1.0.0
+  lifecycle:
+    shutdown_timeout: 5s
+    health_timeout: 4s
+    optional_retry:
+      max: 7s
+`)
+	got := New(WithName("from-option"), WithShutdownTimeout(time.Minute), WithOptionalRetry(2*time.Second, 0)).Config()
+	if got.Name != "from-option" || got.Version != "1.0.0" {
+		t.Errorf("config = %+v", got)
 	}
-
-	load := func(yaml string, opts ...Option) lifecycle.Config {
-		return New(append(opts, WithLogger(logger.Nop()), fromFile(t, yaml))...).Config().Lifecycle
+	want := lifecycle.DefaultConfig()
+	want.ShutdownTimeout = time.Minute
+	want.HealthTimeout = 4 * time.Second
+	want.OptionalRetry = lifecycle.Retry{Enabled: true, Initial: 2 * time.Second, Max: 7 * time.Second}
+	if got.Lifecycle != want {
+		t.Errorf("lifecycle = %+v, want %+v", got.Lifecycle, want)
 	}
-	file := "app:\n  lifecycle:\n    shutdown_timeout: 5s\n    optional_retry:\n      max: 7s\n"
-	got := load(file, WithStartupTimeout(time.Minute), WithShutdownTimeout(time.Minute), WithOptionalRetry(2*time.Second, time.Minute))
-	if got.StartupTimeout != time.Minute || got.ShutdownTimeout != 5*time.Second {
-		t.Errorf("timeouts = %+v", got)
-	}
-	if want := (lifecycle.Retry{Enabled: true, Initial: 2 * time.Second, Max: 7 * time.Second}); got.OptionalRetry != want {
-		t.Errorf("retry = %+v, want %+v", got.OptionalRetry, want)
-	}
-	if got := load("app:\n  lifecycle:\n    optional_retry:\n      enabled: true\n", WithoutOptionalRetry()); !got.OptionalRetry.Enabled {
-		t.Error("optional_retry.enabled in the file must win over WithoutOptionalRetry")
+	if New(WithoutOptionalRetry()).Config().Lifecycle.OptionalRetry.Enabled {
+		t.Error("WithoutOptionalRetry did not win over the file")
 	}
 }
 
-func TestRunFailsOnConfigError(t *testing.T) {
-	t.Parallel()
-
+func TestNewPanicsOnInvalidConfig(t *testing.T) {
 	tests := map[string]string{
 		"unknown app key":       "app:\n  unknown_key: orders\n",
 		"unknown lifecycle key": "app:\n  lifecycle:\n    unknown_key: 1s\n",
@@ -72,16 +72,14 @@ func TestRunFailsOnConfigError(t *testing.T) {
 	}
 	for name, yaml := range tests {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			a := New(WithLogger(logger.Nop()), fromFile(t, yaml))
-			_ = a.Register(bannerModule{name: "db"})
-			err := a.Run(context.Background())
-			if !errors.Is(err, &apperr.Error{Phase: apperr.PhaseValidate, Code: apperr.CodeValidateFailed}) {
-				t.Fatalf("Run = %v", err)
-			}
-			if a.State() != lifecycle.StateFailed || a.Started() {
-				t.Errorf("state = %v, started = %v", a.State(), a.Started())
-			}
+			useConfig(t, yaml)
+			defer func() {
+				err, _ := recover().(error)
+				if err == nil || !strings.Contains(err.Error(), "app") {
+					t.Errorf("New panicked with %v, want the config error", err)
+				}
+			}()
+			New()
 		})
 	}
 }
@@ -89,96 +87,81 @@ func TestRunFailsOnConfigError(t *testing.T) {
 func TestOptionsIgnoreInvalidValues(t *testing.T) {
 	t.Parallel()
 
-	o := newOptions([]Option{WithStartupTimeout(0), WithShutdownTimeout(-1), WithLogger(nil), WithHealthCacheTTL(-1)})
-	if want := lifecycle.DefaultConfig(); o.config.Lifecycle.StartupTimeout != want.StartupTimeout ||
-		o.config.Lifecycle.ShutdownTimeout != want.ShutdownTimeout || o.config.Lifecycle.HealthCacheTTL != want.HealthCacheTTL || o.log == nil {
-		t.Errorf("options = %+v", o)
+	cfg := DefaultConfig()
+	for _, opt := range []Option{WithStartupTimeout(0), WithShutdownTimeout(-1), WithHealthCacheTTL(-1)} {
+		opt(&cfg)
+	}
+	if cfg != DefaultConfig() {
+		t.Errorf("config = %+v, want the defaults", cfg)
 	}
 }
 
-func TestConfigResolve(t *testing.T) {
-	t.Parallel()
-
-	k8sEnv := map[string]string{"POD_NAME": "svc-7d9", "POD_IP": "10.1.2.3", "NODE_NAME": "node-1"}
-	host := func() (string, error) { return "host-a", nil }
-
+// Not parallel: it sets env variables.
+func TestConfigLoad(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Skip(err)
+	}
 	tests := map[string]struct {
-		opt     Config
-		section Config
-		env     map[string]string
-		want    Config
+		yaml string
+		env  map[string]string
+		want Config
 	}{
-		"options win over config": {
-			opt:     Config{Name: "from-option"},
-			section: Config{Name: "from-config", Version: "1.0.0", InstanceID: "fixed"},
-			want:    Config{Name: "from-option", Version: "1.0.0", Hostname: "host-a", InstanceID: "fixed"},
-		},
-		"config wins over env": {
-			section: Config{PodName: "from-config", InstanceID: "fixed"},
-			env:     k8sEnv,
-			want:    Config{PodName: "from-config", PodIP: "10.1.2.3", Node: "node-1", Hostname: "host-a", InstanceID: "fixed"},
+		"file wins over env": {
+			"{version: 1.0.0, pod_name: from-config, hostname: host-a, instance_id: fixed}",
+			map[string]string{"POD_NAME": "svc-7d9", "POD_IP": "10.1.2.3", "NODE_NAME": "node-1"},
+			Config{Version: "1.0.0", PodName: "from-config", PodIP: "10.1.2.3", Node: "node-1", Hostname: "host-a", InstanceID: "fixed"},
 		},
 		"instance is the pod name": {
-			env:  k8sEnv,
-			want: Config{PodName: "svc-7d9", PodIP: "10.1.2.3", Node: "node-1", Hostname: "host-a", InstanceID: "svc-7d9"},
+			"{version: 1.0.0}",
+			map[string]string{"POD_NAME": "svc-7d9"},
+			Config{Version: "1.0.0", PodName: "svc-7d9", Hostname: host, InstanceID: "svc-7d9"},
+		},
+		"K8S_ names": {
+			"{version: 1.0.0, hostname: host-a}",
+			map[string]string{"K8S_POD_NAME": "svc-7d9", "K8S_POD_IP": "10.1.2.3", "K8S_NODE_IP": "192.168.1.5"},
+			Config{Version: "1.0.0", PodName: "svc-7d9", PodIP: "10.1.2.3", Node: "192.168.1.5", Hostname: "host-a", InstanceID: "svc-7d9"},
+		},
+		"downward API names win": {
+			"{version: 1.0.0, hostname: host-a}",
+			map[string]string{"POD_NAME": "a", "K8S_POD_NAME": "b"},
+			Config{Version: "1.0.0", PodName: "a", Hostname: "host-a", InstanceID: "a"},
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			got := tt.opt.Merge(tt.section).resolve(func(k string) string { return tt.env[k] }, host)
+			useConfig(t, "app: "+tt.yaml+"\n")
+			setPodEnv(t, tt.env)
+			tt.want.Lifecycle = lifecycle.DefaultConfig()
+			var got Config
+			if err := got.load(); err != nil {
+				t.Fatal(err)
+			}
 			if got != tt.want {
 				t.Errorf("config = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
+
+	t.Run("random instance", func(t *testing.T) {
+		useConfig(t, "app: {}\n")
+		setPodEnv(t, nil)
+		var a, b Config
+		if err := errors.Join(a.load(), b.load()); err != nil {
+			t.Fatal(err)
+		}
+		if len(a.InstanceID) != 16 || a.InstanceID == b.InstanceID {
+			t.Errorf("instance IDs %q, %q: want 16 random hex chars", a.InstanceID, b.InstanceID)
+		}
+	})
 }
 
-func TestConfigResolveRandomInstance(t *testing.T) {
-	t.Parallel()
-
-	resolve := func() Config {
-		return Config{}.resolve(
-			func(string) string { return "" },
-			func() (string, error) { return "", errors.New("no hostname") })
-	}
-	a, b := resolve(), resolve()
-	if len(a.InstanceID) != 16 || a.InstanceID == b.InstanceID {
-		t.Errorf("instance IDs %q, %q: want 16 random hex chars", a.InstanceID, b.InstanceID)
-	}
-	if a.Hostname != "" {
-		t.Errorf("hostname = %q, want empty", a.Hostname)
-	}
-}
-
-func TestFromEnv(t *testing.T) {
-	t.Parallel()
-
-	tests := map[string]struct {
-		env  map[string]string
-		want Config
-	}{
-		"empty": {nil, Config{}},
-		"downward API names": {
-			map[string]string{"POD_NAME": "svc-7d9", "POD_IP": "10.1.2.3", "NODE_NAME": "node-1"},
-			Config{PodName: "svc-7d9", PodIP: "10.1.2.3", Node: "node-1"},
-		},
-		"K8S_ names": {
-			map[string]string{"K8S_POD_NAME": "svc-7d9", "K8S_POD_IP": "10.1.2.3", "K8S_NODE_IP": "192.168.1.5"},
-			Config{PodName: "svc-7d9", PodIP: "10.1.2.3", Node: "192.168.1.5"},
-		},
-		"downward API names win": {
-			map[string]string{"POD_NAME": "a", "K8S_POD_NAME": "b"},
-			Config{PodName: "a"},
-		},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			if got := configFromEnv(func(k string) string { return tt.env[k] }); got != tt.want {
-				t.Errorf("configFromEnv = %+v, want %+v", got, tt.want)
-			}
-		})
+// setPodEnv sets the pod variables to env until the test ends, and the others
+// to empty.
+func setPodEnv(t *testing.T, env map[string]string) {
+	t.Helper()
+	for _, k := range []string{"POD_NAME", "K8S_POD_NAME", "POD_IP", "K8S_POD_IP", "NODE_NAME", "K8S_NODE_NAME", "K8S_NODE_IP"} {
+		t.Setenv(k, env[k])
 	}
 }
 
@@ -203,7 +186,7 @@ func (bannerModule) Stop(context.Context) error          { return nil }
 func TestBannerInfo(t *testing.T) {
 	t.Parallel()
 
-	a := New(WithLogger(logger.Nop()), WithName("orders"), WithVersion("2.0.0"))
+	a := New(WithName("orders"), WithVersion("2.0.0"))
 	_ = a.Register(bannerModule{name: "db"})
 	_ = a.RegisterOptional(bannerModule{name: "cache", failInit: true})
 

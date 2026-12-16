@@ -5,20 +5,29 @@ import (
 	"errors"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-func TestModuleMetrics(t *testing.T) {
-	t.Parallel()
-
+// globalMetrics records the metrics of the global meter provider until the
+// test ends. Tests that call it are not parallel.
+func globalMetrics(t *testing.T) *chassistest.Metrics {
+	t.Helper()
 	m := chassistest.NewMetrics(t)
+	prev := otel.GetMeterProvider()
+	otel.SetMeterProvider(m.Provider)
+	t.Cleanup(func() { otel.SetMeterProvider(prev) })
+	return m
+}
+
+func TestModuleMetrics(t *testing.T) {
+	m := globalMetrics(t)
 	cache := chassistest.NewFakeModule("cache", chassistest.WithInitError(errors.New("redis down")))
-	a := app.New(app.WithLogger(logger.Nop()), app.WithMeterProvider(m.Provider))
+	a := app.New()
 	_ = a.Register(chassistest.NewFakeModule("db"))
 	_ = a.RegisterOptional(cache)
 
@@ -48,10 +57,8 @@ func TestModuleMetrics(t *testing.T) {
 }
 
 func TestLifecycleMetrics(t *testing.T) {
-	t.Parallel()
-
-	m := chassistest.NewMetrics(t)
-	a := app.New(app.WithLogger(logger.Nop()), app.WithMeterProvider(m.Provider), app.WithoutOptionalRetry())
+	m := globalMetrics(t)
+	a := app.New(app.WithoutOptionalRetry())
 	_ = a.Register(chassistest.NewFakeModule("db"))
 	_ = a.RegisterOptional(chassistest.NewFakeModule("cache", chassistest.WithInitError(errors.New("redis down"))))
 	if err := a.Register(chassistest.NewFakeModule("db")); err == nil {

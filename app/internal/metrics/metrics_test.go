@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
@@ -14,11 +15,20 @@ import (
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 )
 
-func TestMetrics(t *testing.T) {
-	t.Parallel()
+// globalMetrics records the metrics of the global meter provider until the
+// test ends. Tests that call it are not parallel.
+func globalMetrics(t *testing.T) *chassistest.Metrics {
+	t.Helper()
+	m := chassistest.NewMetrics(t)
+	prev := otel.GetMeterProvider()
+	otel.SetMeterProvider(m.Provider)
+	t.Cleanup(func() { otel.SetMeterProvider(prev) })
+	return m
+}
 
-	reader := chassistest.NewMetrics(t)
-	m := metrics.New("test", reader.Provider)
+func TestMetrics(t *testing.T) {
+	reader := globalMetrics(t)
+	m := metrics.New()
 	read := func() metrics.Snapshot {
 		return metrics.Snapshot{
 			Modules: []metrics.Module{
@@ -35,9 +45,7 @@ func TestMetrics(t *testing.T) {
 	m.CountRegistrationError(apperr.ErrRegistrationClosed)
 	m.CountRegistrationError(errors.New("no name"))
 	m.RecordStartup("db", time.Second)
-	if err := m.Start(context.Background(), []string{"running", "failed"}, read); err != nil {
-		t.Fatal(err)
-	}
+	m.Start(context.Background(), []string{"running", "failed"}, read)
 	ctx := context.Background()
 	m.RecordShutdown(ctx, "db", time.Second)
 	m.RecordHealth(ctx, []health.Result{{Name: "db", Status: health.StatusHealthy}})

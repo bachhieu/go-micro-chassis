@@ -18,7 +18,8 @@ import (
 
 func main() {
 	config.MustInit(config.WithFile("scheduler/examples/config.yaml"))
-	defer logger.MustInit()()
+	logger.MustInit()
+	defer logger.Close()
 	log := logger.Default()
 
 	s := scheduler.New("jobs") // reads schedulers.jobs

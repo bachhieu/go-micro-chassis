@@ -37,7 +37,8 @@ Kubernetes, a service mesh or an API gateway.
 func main() {
     // read file and env once; each module reads its own section
     config.MustInit(config.WithFile("configs/service.yaml"), config.WithEnv("APP"))
-    defer logger.MustInit()()
+    logger.MustInit()
+    defer logger.Close()
 
     a := app.New(
         app.WithName("notification-service"),

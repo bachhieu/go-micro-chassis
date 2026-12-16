@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // Begin closes the registration and lets Cancel call cancel, which must
@@ -36,17 +37,19 @@ func (l *Lifecycle) Cancel() bool {
 
 // Start validates, initializes and starts the modules, then moves the app to
 // StateRunning. It returns the failure of a required module, or nil when
-// the app runs or when ctx was cancelled.
-func (l *Lifecycle) Start(ctx context.Context) *apperr.Error {
+// the app runs or when ctx was cancelled. attrs describe the app in the
+// "app starting" record.
+func (l *Lifecycle) Start(ctx context.Context, attrs ...any) *apperr.Error {
 	begin := time.Now()
+	names := make([]string, len(l.modules))
+	for i, m := range l.modules {
+		names[i] = m.name
+	}
+	logger.Info(ctx, "app starting", append(attrs, "modules", names)...)
+
 	base := context.WithoutCancel(ctx) // modules stop through Stop, not ctx
 	for _, m := range l.modules {
 		m.ctx, m.cancel = context.WithCancel(base)
-	}
-	if l.cfgErr != nil {
-		err := &apperr.Error{Phase: apperr.PhaseValidate, Code: apperr.CodeValidateFailed, Cause: l.cfgErr}
-		l.logFailure(ctx, err)
-		return err
 	}
 
 	startCtx := ctx
@@ -64,7 +67,10 @@ func (l *Lifecycle) Start(ctx context.Context) *apperr.Error {
 	}
 
 	l.setState(StateRunning)
-	l.log.Info(ctx, "app running", "started_in", time.Since(begin).Round(time.Millisecond))
+	// After Init, so a metrics SDK installed by a module (observability) is
+	// the provider used.
+	l.metrics.Start(ctx, moduleStates(), l.Snapshot)
+	logger.Info(ctx, "app running", "started_in", time.Since(begin).Round(time.Millisecond))
 	return nil
 }
 
@@ -182,7 +188,7 @@ func (l *Lifecycle) startAll(ctx context.Context) *apperr.Error {
 		l.setModuleState(m, moduleRunning)
 		l.addCheck(m)
 		l.metrics.RecordStartup(m.name, m.startupTook)
-		l.log.Info(ctx, "module ready", "module", m.name, "took", m.startupTook.Round(time.Microsecond))
+		logger.Info(ctx, "module ready", "module", m.name, "took", m.startupTook.Round(time.Microsecond))
 	}
 	return nil
 }

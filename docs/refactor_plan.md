@@ -122,8 +122,19 @@ Các bước, mỗi bước dừng để review:
 - [x] e. `app.Config` chứa `lifecycle.Config`; bỏ `banner.Config` và
       `app.WithBanner` (banner chỉ in khi stdout là terminal); bỏ alias
       `app.State`.
-- [ ] f. `os.go`: kiểm tra hệ điều hành, terminal và màu; `logger` và `banner`
-      dùng chung.
+- [x] f. `internal/platform/os.go`: kiểm tra hệ điều hành, terminal và màu;
+      `logger` và `banner` dùng chung.
+- [x] g. Bỏ field `log` của `App`: `lifecycle` và `metrics` tự ghi log.
+- [x] h. Một logger cho cả process: `logger.Info(...)`, `logger.SetDefault`;
+      `app.New` gắn `service`, `version`, `env`, `instance` vào mọi dòng log.
+      Bỏ `app.WithLogger`.
+- [x] i. Bỏ field `metrics` của `App`: `lifecycle` chạy và dừng metrics.
+- [x] k. Thêm `logger.Close()`: `bootstrap.Run()` không trả về gì, `lifecycle`
+      đóng log khi app dừng.
+- [x] l. `Config` tự đọc env (`POD_NAME`, ...) trong `setDefaults`; bỏ
+      `Config.Merge`.
+- [x] m. Bỏ `cfgErr`: section `app` sai thì `New` panic, giống khi file config
+      hỏng.
 
 `banner.Render` (105 dòng) làm cùng mục banner ở Đợt 4.
 
@@ -156,6 +167,9 @@ chọn địa chỉ chỉ nằm ở một chỗ.
 
 Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác).
 
+- [ ] Bỏ `WithLogger` và field `log` ở các package còn lại, dùng logger chung:
+      ba transport làm cùng 1.2; `admin`, `worker`, `scheduler`, `sqldb`,
+      `redb`, `messaging`, `mqtt`, `redisstream`, `circuitbreaker` làm ở đây.
 - [x] Log trong handler tự có `request_id` khi truyền context của request; key
       trùng thì chỉ ghi một lần (`b3206f9`).
 - [ ] Console gọn: `format: console` mặc định chỉ hiện context field cơ bản,

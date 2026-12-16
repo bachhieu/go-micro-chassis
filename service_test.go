@@ -10,7 +10,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
@@ -75,7 +74,7 @@ func (m dbModule) Start(context.Context, func()) error { m.log.add("db.start"); 
 func (m dbModule) Stop(context.Context) error          { m.log.add("db.stop"); return nil }
 
 func newApp() *app.App {
-	return app.New(app.WithName("orders"), app.WithLogger(logger.Nop()))
+	return app.New(app.WithName("orders"))
 }
 
 // serveAsync runs serve in the background and waits until the app runs.

@@ -42,6 +42,6 @@ func check(addr string) {
 	defer conn.Close()
 	for _, service := range []string{"", grpcserver.LivenessService} {
 		resp, err := healthpb.NewHealthClient(conn).Check(context.Background(), &healthpb.HealthCheckRequest{Service: service})
-		logger.Default().Info(context.Background(), "health check", "service", service, "status", resp.GetStatus().String(), "err", err)
+		logger.Default().Info(context.Background(), "health check", "grpc_service", service, "status", resp.GetStatus().String(), "err", err)
 	}
 }

@@ -16,7 +16,8 @@ func main() {
 		config.WithFile("logger/examples/service.yaml"),
 		config.WithEnv("APP"), // e.g. APP_LOG__FORMAT=console
 	)
-	defer logger.MustInit()()
+	logger.MustInit()
+	defer logger.Close()
 
 	log := logger.Default()
 	ctx := context.Background()

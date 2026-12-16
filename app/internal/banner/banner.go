@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bachhieu/go-micro-chassis/internal/platform"
 )
 
 // logo is printed at the top of the banner, one color per line.
@@ -45,19 +47,12 @@ type Info struct {
 	StartedIn                    time.Duration
 }
 
-// Print writes the banner to stdout if it is a terminal, in color unless
-// NO_COLOR is set. Anywhere else it would break up the logs.
+// Print writes the banner to stdout if it is a terminal. Anywhere else it
+// would break up the logs.
 func Print(info Info) {
-	if !isTerminal(os.Stdout) {
-		return
+	if platform.IsTerminal(os.Stdout) {
+		_, _ = os.Stdout.WriteString(Render(info, platform.HasColor(os.Stdout)))
 	}
-	_, noColor := os.LookupEnv("NO_COLOR")
-	_, _ = os.Stdout.WriteString(Render(info, !noColor))
-}
-
-func isTerminal(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // minBoxWidth is the minimum inner width of the banner box: the box is at

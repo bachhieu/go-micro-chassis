@@ -11,8 +11,8 @@ import (
 )
 
 // Metrics records the metrics of a test in memory. Pass Provider to the
-// code under test (app.WithMeterProvider, worker.WithMeterProvider, ...)
-// and read the values with Value.
+// code under test (worker.WithMeterProvider, ...), or set it with
+// otel.SetMeterProvider for the app, and read the values with Value.
 type Metrics struct {
 	// Provider is the meter provider to pass to the code under test.
 	Provider metric.MeterProvider

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // moduleState is the state of one module, reported by the
@@ -23,8 +24,8 @@ const (
 	moduleFailed      moduleState = "failed"
 )
 
-// ModuleStates returns every state a module can have in a Snapshot.
-func ModuleStates() []string {
+// moduleStates returns every state a module can have in a Snapshot.
+func moduleStates() []string {
 	return []string{
 		string(moduleCreated), string(moduleInitialized), string(moduleRunning),
 		string(moduleStopping), string(moduleStopped), string(moduleFailed),
@@ -170,17 +171,17 @@ func (l *Lifecycle) fail(ctx context.Context, m *module, err *apperr.Error) *app
 	l.mu.Lock()
 	l.degraded = append(l.degraded, m.name)
 	l.mu.Unlock()
-	l.log.Warn(ctx, "optional module failed, app degraded", "err", err)
+	logger.Warn(ctx, "optional module failed, app degraded", "err", err)
 	if stack := stackOf(err); len(stack) > 0 {
-		l.log.Warn(ctx, "optional module panic stack", "module", m.name, "stack", string(stack))
+		logger.Warn(ctx, "optional module panic stack", "module", m.name, "stack", string(stack))
 	}
 	return nil
 }
 
 func (l *Lifecycle) logFailure(ctx context.Context, err *apperr.Error) {
-	l.log.Error(ctx, "module failed", "err", err)
+	logger.Error(ctx, "module failed", "err", err)
 	if stack := stackOf(err); len(stack) > 0 {
-		l.log.Error(ctx, "module panic stack", "module", err.Module, "stack", string(stack))
+		logger.Error(ctx, "module panic stack", "module", err.Module, "stack", string(stack))
 	}
 }
 

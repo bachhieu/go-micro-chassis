@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
-	"github.com/bachhieu/go-micro-chassis/app/internal/metrics"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // mod is a module that does nothing.
@@ -23,7 +21,7 @@ func (mod) Start(context.Context, func()) error { return nil }
 func (mod) Stop(context.Context) error          { return nil }
 
 func newLifecycle() *Lifecycle {
-	return New(DefaultConfig(), nil, logger.Nop(), nil, metrics.New("test", nil))
+	return New(DefaultConfig())
 }
 
 func names(l *Lifecycle) []string {

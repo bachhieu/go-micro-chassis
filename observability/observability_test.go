@@ -35,7 +35,7 @@ func scrape(t *testing.T, h http.Handler) string {
 func TestExportsChassisMetrics(t *testing.T) {
 	obs := observability.New()
 	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 1, QueueSize: 1, Drain: true}), worker.WithLogger(logger.Nop()))
-	a := app.New(app.WithName("orders"), app.WithLogger(logger.Nop()))
+	a := app.New(app.WithName("orders"))
 	_ = a.Register(obs, chassistest.NewFakeModule("db"), pool)
 	stop := chassistest.Start(t, a)
 
@@ -52,6 +52,8 @@ func TestExportsChassisMetrics(t *testing.T) {
 	}
 	for _, want := range []string{
 		`chassis_module_up{`,
+		`module="db"`,
+		`chassis_degraded_modules{`,
 		`chassis_worker_tasks_total{`,
 		`pool="emails",result="ok"} 1`,
 		`chassis_worker_task_duration_seconds_count{`,
@@ -62,31 +64,6 @@ func TestExportsChassisMetrics(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics miss %q", want)
 		}
-	}
-}
-
-func TestModuleUpWhileRunning(t *testing.T) {
-	t.Parallel()
-
-	obs := observability.New(observability.WithoutGlobal())
-	a := app.New(app.WithLogger(logger.Nop()))
-	_ = a.Register(obs)
-	stop := chassistest.Start(t, a)
-	defer func() { _ = stop() }()
-
-	// Without the global provider, the app needs the SDK provider itself;
-	// it exists only after Init, so build a second app on it.
-	b := app.New(app.WithLogger(logger.Nop()), app.WithMeterProvider(obs.MeterProvider()))
-	_ = b.Register(chassistest.NewFakeModule("db"))
-	stopB := chassistest.Start(t, b)
-	defer func() { _ = stopB() }()
-
-	body := scrape(t, obs.Handler())
-	if !strings.Contains(body, `chassis_module_up{`) || !strings.Contains(body, `module="db"`) {
-		t.Errorf("metrics miss chassis_module_up for db:\n%s", body)
-	}
-	if !strings.Contains(body, "chassis_degraded_modules{") {
-		t.Errorf("metrics miss chassis_degraded_modules")
 	}
 }
 
@@ -119,9 +96,8 @@ func TestTracingConfig(t *testing.T) {
 	}
 }
 
+// Not parallel: app.New, in other tests, replaces slog.Default.
 func TestLogsConfig(t *testing.T) {
-	t.Parallel()
-
 	tests := []struct {
 		name   string
 		logs   observability.LogsConfig

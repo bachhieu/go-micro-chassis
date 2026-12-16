@@ -13,7 +13,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -24,8 +23,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/internal/banner"
 	"github.com/bachhieu/go-micro-chassis/app/internal/bootstrap"
 	"github.com/bachhieu/go-micro-chassis/app/internal/lifecycle"
-	"github.com/bachhieu/go-micro-chassis/app/internal/metrics"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // App runs modules through Validate → Init → Start → (running) → Stop.
@@ -39,9 +36,7 @@ import (
 //
 // An App runs once. Create it with New.
 type App struct {
-	config    Config
-	log       logger.Logger
-	metrics   *metrics.Metrics
+	config    *Config
 	lifecycle *lifecycle.Lifecycle
 	running   chan struct{} // closed once every module is ready
 	done      chan struct{} // closed when Run has returned
@@ -55,27 +50,25 @@ var (
 // New creates an App. Register modules, then call Run.
 //
 // Unless the config is already initialized, New loads the file given by
-// --config and configures the logger from it. Without the flag, it loads
-// config.yaml if the file exists and runs on the defaults otherwise. It
-// panics if the file cannot be loaded. This happens once per process,
-// even when New is called concurrently; the App that did it closes the log
-// file when its Run returns.
+// --config and configures the logger of the process from it. Without the
+// flag, it loads config.yaml if the file exists and runs on the defaults
+// otherwise. This happens once per process, even when New is called
+// concurrently. The log file is closed when Run returns.
+//
+// New panics if the file cannot be loaded or its app section is invalid.
+//
+// From then on, every record of the process has the service, version, env and
+// instance of this App.
 func New(opts ...Option) *App {
-	closeLog := bootstrap.Run()
-	o := newOptions(opts)
+	bootstrap.Run()
+	cfg := new(Config)
+	if err := cfg.load(); err != nil {
+		panic(err)
+	}
 
-	file := o.config // the options it does not set
-	cfgErr := o.unmarshal(ConfigSection, &file)
-	cfg := o.config.Merge(file).resolve(os.Getenv, os.Hostname) // WithName and WithVersion win over the file
-	cfg.Lifecycle = file.Lifecycle                              // the file wins
-
-	log := o.log.With(cfg.Attrs()...)
-	m := metrics.New(MeterName, o.meterProvider)
 	return &App{
 		config:    cfg,
-		log:       log,
-		metrics:   m,
-		lifecycle: lifecycle.New(cfg.Lifecycle, cfgErr, log, closeLog, m),
+		lifecycle: lifecycle.New(cfg.Lifecycle),
 		running:   make(chan struct{}),
 		done:      make(chan struct{}),
 	}
@@ -106,32 +99,21 @@ func (a *App) RegisterOptional(modules ...Module) error {
 // config (ConfigFromContext), but are not cancelled with it; stopping
 // happens through Stop.
 func (a *App) Run(ctx context.Context) error {
-	ctx, cancel := context.WithCancel(ContextWithConfig(ctx, a.config)) // done: stop the app
+	ctx, cancel := context.WithCancel(ContextWithConfig(ctx, *a.config)) // done: stop the app
 	defer cancel()
 	if !a.lifecycle.Begin(cancel) {
 		return apperr.ErrAlreadyRunning
 	}
 	defer close(a.done)
-	defer a.metrics.Stop()
 
 	begin := time.Now()
-	a.log.Info(ctx, "app starting", "app", a.config, "build", buildinfo.Read(), "modules", a.moduleNames())
-	failure := a.lifecycle.Start(ctx)
+	failure := a.lifecycle.Start(ctx, "app", a.config, "build", buildinfo.Read())
 	if failure == nil && ctx.Err() == nil {
-		a.ready(ctx, time.Since(begin))
+		close(a.running)
+		banner.Print(a.bannerInfo(time.Since(begin)))
 		failure = a.lifecycle.Wait(ctx)
 	}
 	return a.lifecycle.Stop(ctx, failure)
-}
-
-func (a *App) ready(ctx context.Context, startedIn time.Duration) {
-	// After Init, so a metrics SDK installed by a module (observability) is
-	// the provider used.
-	if err := a.metrics.Start(ctx, lifecycle.ModuleStates(), a.lifecycle.Snapshot); err != nil {
-		a.log.Warn(ctx, "app metrics disabled", "err", err)
-	}
-	close(a.running)
-	banner.Print(a.bannerInfo(startedIn))
 }
 
 // Shutdown asks a running app to stop and waits until it has stopped, or
@@ -155,7 +137,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 
 // Config returns the app config of this service instance: the "app" section,
 // completed from the environment by New.
-func (a *App) Config() Config { return a.config }
+func (a *App) Config() Config { return *a.config }
 
 // State returns the current lifecycle state.
 func (a *App) State() lifecycle.State { return a.lifecycle.State() }
@@ -229,15 +211,6 @@ func (a *App) Started() bool {
 	default:
 		return false
 	}
-}
-
-func (a *App) moduleNames() []string {
-	modules := a.lifecycle.Snapshot().Modules
-	names := make([]string, len(modules))
-	for i, m := range modules {
-		names[i] = m.Name
-	}
-	return names
 }
 
 func (a *App) bannerInfo(startedIn time.Duration) banner.Info {

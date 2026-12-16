@@ -50,11 +50,10 @@ func (m *goroutineModule) Stop(context.Context) error {
 	return nil
 }
 
+// Not parallel: it replaces the logger of the process.
 func TestGoroutinePanicStopsAppWithStack(t *testing.T) {
-	t.Parallel()
-
-	var logs bytes.Buffer
-	svc := app.New(app.WithLogger(logger.FromSlog(slog.New(slog.NewTextHandler(&logs, nil)))))
+	svc := app.New(app.WithName("orders"))
+	logs := captureLogs(t)
 	m := &goroutineModule{stop: make(chan struct{}), panic: make(chan struct{})}
 	_ = svc.Register(m)
 
@@ -70,9 +69,22 @@ func TestGoroutinePanicStopsAppWithStack(t *testing.T) {
 	if !errors.Is(err, &apperr.Error{Code: apperr.CodePanic}) || !strings.Contains(err.Error(), "bad message") {
 		t.Errorf("panic not in error chain: %v", err)
 	}
+	if !strings.Contains(logs.String(), "service=orders") {
+		t.Errorf("records without the service: %s", logs.String())
+	}
 	if !strings.Contains(logs.String(), "module panic stack") || !strings.Contains(logs.String(), "recover_test.go") {
 		t.Errorf("stack not logged: %s", logs.String())
 	}
+}
+
+// captureLogs returns what the process logs until the test ends.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	var logs bytes.Buffer
+	logger.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	return &logs
 }
 
 func TestRecover(t *testing.T) {

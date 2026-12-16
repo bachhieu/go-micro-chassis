@@ -23,19 +23,19 @@ func (d *db) Name() string { return "db" }
 
 func (d *db) Init(ctx context.Context) error {
 	if info, ok := app.ConfigFromContext(ctx); ok {
-		logger.Default().Info(ctx, "db init", "instance", info.InstanceID)
+		logger.Info(ctx, "db init", "host", info.Hostname)
 	}
 	if d.failInit {
 		return errors.New("dial tcp 10.0.0.5:5432: connection refused")
 	}
-	logger.Default().Info(ctx, "db connected")
+	logger.Info(ctx, "db connected")
 	return nil
 }
 
 func (d *db) Start(context.Context, func()) error { return nil }
 
 func (d *db) Stop(ctx context.Context) error {
-	logger.Default().Info(ctx, "db closed")
+	logger.Info(ctx, "db closed")
 	return nil
 }
 
@@ -52,7 +52,7 @@ func (w *worker) Start(ctx context.Context, ready func()) error {
 	for {
 		select {
 		case <-t.C:
-			logger.Default().Info(ctx, "worker tick")
+			logger.Info(ctx, "worker tick")
 		case <-w.stop:
 			return nil
 		case <-ctx.Done():
@@ -71,7 +71,8 @@ func main() {
 		config.WithFile("app/examples/service.yaml"),
 		config.WithEnv("APP"), // e.g. APP_LOG__FORMAT=json
 	)
-	defer logger.MustInit()()
+	logger.MustInit()
+	defer logger.Close()
 
 	// In a service: ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
@@ -79,11 +80,11 @@ func main() {
 
 	svc := app.New()
 	if err := svc.Register(&db{}, &worker{}); err != nil {
-		logger.Default().Error(context.Background(), "register", "err", err)
+		logger.Error(context.Background(), "register", "err", err)
 		return
 	}
-	logger.Default().Info(context.Background(), "metadata", "info", svc.Config())
-	logger.Default().Info(context.Background(), "run returned", "err", svc.Run(ctx))
+	logger.Info(context.Background(), "metadata", "info", svc.Config())
+	logger.Info(context.Background(), "run returned", "err", svc.Run(ctx))
 
 	// A required module fails in Init: started modules are rolled back and
 	// Run returns the error with module and phase.
@@ -93,6 +94,6 @@ func main() {
 
 	var ce *apperr.Error
 	if errors.As(err, &ce) {
-		logger.Default().Info(context.Background(), "run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)
+		logger.Info(context.Background(), "run failed", "module", ce.Module, "phase", ce.Phase, "code", ce.Code, "cause", ce.Cause)
 	}
 }

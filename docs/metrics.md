@@ -53,7 +53,7 @@ built on it.
   rather than raising the limit.
 - **Review.** A PR that adds or changes a metric lists its labels and their
   possible values, and documents the metric in the doc comment of its
-  `WithMeterProvider` (as `app`, `worker`, `scheduler` and `messaging` do).
+  `WithMeterProvider` (as `worker`, `scheduler` and `messaging` do).
 
 ## Chassis metrics
 

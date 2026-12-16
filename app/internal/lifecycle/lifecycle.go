@@ -14,7 +14,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/app/internal/metrics"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 var (
@@ -71,12 +70,9 @@ func (s State) String() string {
 // Begin, Start, Wait and Stop from one goroutine, in this order. The other
 // methods are safe to call from any goroutine.
 type Lifecycle struct {
-	cfg      Config
-	cfgErr   error
-	log      logger.Logger
-	closeLog func() // may be nil
-	metrics  *metrics.Metrics
-	checks   *health.Checker // checks of the running modules
+	cfg     Config
+	metrics *metrics.Metrics
+	checks  *health.Checker // checks of the running modules
 
 	mu       sync.Mutex
 	state    State              // guarded by mu
@@ -88,18 +84,12 @@ type Lifecycle struct {
 	exits chan *module // modules whose Start has returned
 }
 
-// New returns a Lifecycle without modules. If the config of the app could not
-// be read, Start fails with cfgErr before it calls any module. closeLog, if
-// not nil, is called once everything has stopped and the last record is
-// logged.
-func New(cfg Config, cfgErr error, log logger.Logger, closeLog func(), m *metrics.Metrics) *Lifecycle {
+// New returns a Lifecycle without modules.
+func New(cfg Config) *Lifecycle {
 	return &Lifecycle{
-		cfg:      cfg,
-		cfgErr:   cfgErr,
-		log:      log,
-		closeLog: closeLog,
-		metrics:  m,
-		checks:   health.NewChecker(cfg.HealthTimeout, cfg.HealthCacheTTL, log),
+		cfg:     cfg,
+		metrics: metrics.New(),
+		checks:  health.NewChecker(cfg.HealthTimeout, cfg.HealthCacheTTL),
 	}
 }
 
