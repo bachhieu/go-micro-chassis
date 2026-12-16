@@ -9,7 +9,6 @@ require (
 	github.com/gofiber/contrib/v3/otel v1.4.0
 	github.com/gofiber/fiber/v3 v3.8.0
 	go.opentelemetry.io/otel v1.48.0
-	go.opentelemetry.io/otel/metric v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.uber.org/goleak v1.3.0
@@ -50,6 +49,7 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
+	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.61.0 // indirect

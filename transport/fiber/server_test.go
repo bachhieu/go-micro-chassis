@@ -16,6 +16,7 @@ import (
 
 	"go.uber.org/goleak"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -29,6 +30,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// The default handler of slog cannot be restored once replaced: start
+	// from another one, which also keeps the output quiet.
+	logger.SetDefault(slog.New(slog.DiscardHandler))
 	chassistest.VerifyTestMain(m,
 		// fasthttp keeps a process-wide date updater, and its worker pool
 		// cleaner exits only after its idle sleep once the server stops.
@@ -37,7 +41,32 @@ func TestMain(m *testing.M) {
 	)
 }
 
-var discard = logger.Nop()
+// useLogger makes l the logger of the process until the test ends. Tests that
+// call it are not parallel.
+func useLogger(t *testing.T, l *slog.Logger) {
+	t.Helper()
+	prev := slog.Default()
+	logger.SetDefault(l)
+	t.Cleanup(func() { logger.SetDefault(prev) })
+}
+
+// recordSpans records the spans of the global tracer provider, with
+// traceparent as propagator, until the test ends. Tests that call it are not
+// parallel.
+func recordSpans(t *testing.T) *tracetest.SpanRecorder {
+	t.Helper()
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	prevProvider, prevPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prevProvider)
+		otel.SetTextMapPropagator(prevPropagator)
+		_ = tp.Shutdown(context.Background())
+	})
+	return spans
+}
 
 type probes struct{ live, started, ready atomic.Bool }
 
@@ -115,7 +144,7 @@ func get(t *testing.T, url string, header http.Header) (int, http.Header, string
 }
 
 func newTestServer(routes func(*fiber.App), opts ...Option) *Server {
-	return New(routes, append([]Option{WithAddr("127.0.0.1:0"), WithLogger(discard)}, opts...)...)
+	return New(routes, append([]Option{WithAddr("127.0.0.1:0")}, opts...)...)
 }
 
 func TestServeAndRequestID(t *testing.T) {
@@ -202,14 +231,12 @@ func TestHealth(t *testing.T) {
 }
 
 func TestRecoverAndAccessLog(t *testing.T) {
-	t.Parallel()
-
 	logs := &lockedWriter{}
-	log := logger.FromSlog(slog.New(slog.NewTextHandler(logs, nil)))
+	useLogger(t, slog.New(slog.NewTextHandler(logs, nil)))
 	url := start(t, newTestServer(func(r *fiber.App) {
 		r.Get("/panic", func(fiber.Ctx) error { panic("boom") })
 		r.Get("/teapot", func(fiber.Ctx) error { return fiber.NewError(fiber.StatusTeapot, "short") })
-	}, WithLogger(log)))
+	}))
 
 	status, _, body := get(t, url+"/panic", nil)
 	if status != http.StatusInternalServerError || strings.Contains(body, "boom") {
@@ -293,11 +320,7 @@ func TestServeErrors(t *testing.T) {
 }
 
 func TestTracing(t *testing.T) {
-	t.Parallel()
-
-	spans := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
-	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	spans := recordSpans(t)
 
 	seen := make(chan string, 1)
 	url := start(t, newTestServer(func(r *fiber.App) {
@@ -305,7 +328,7 @@ func TestTracing(t *testing.T) {
 			seen <- oteltrace.SpanContextFromContext(c.Context()).TraceID().String()
 			return c.SendString("ok")
 		})
-	}, WithTracerProvider(tp), WithPropagator(propagation.TraceContext{})))
+	}))
 
 	const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
 	status, _, _ := get(t, url+"/orders", http.Header{"Traceparent": {"00-" + traceID + "-00f067aa0ba902b7-01"}})
@@ -322,15 +345,14 @@ func TestTracing(t *testing.T) {
 }
 
 func TestWithConfigAndWithoutAccessLog(t *testing.T) {
-	t.Parallel()
-
 	logs := &lockedWriter{}
+	useLogger(t, slog.New(slog.NewTextHandler(logs, nil)))
 	cfg := DefaultConfig()
 	cfg.Addr = ":1" // WithAddr wins, although it comes first
 	cfg.ReadTimeout = 7 * time.Second
 	s := newTestServer(func(r *fiber.App) {
 		r.Get("/panic", func(fiber.Ctx) error { panic("boom") })
-	}, WithLogger(logger.FromSlog(slog.New(slog.NewTextHandler(logs, nil)))), WithConfig(cfg), WithoutAccessLog())
+	}, WithConfig(cfg), WithoutAccessLog())
 	url := start(t, s)
 
 	if got := s.App().Config().ReadTimeout; got != cfg.ReadTimeout {

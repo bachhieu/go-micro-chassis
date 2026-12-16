@@ -14,19 +14,24 @@ import (
 
 	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	fiberserver "github.com/bachhieu/go-micro-chassis/transport/fiber"
 )
 
+var errOrderNotFound = contract.NotFound(404001, "order not found")
+
 func main() {
 	a := app.Instance(app.WithName("orders"))
 	srv := fiberserver.New(func(r *fiber.App) {
-		r.Get("/orders", func(c fiber.Ctx) error { return c.JSON([]fiber.Map{{"id": 1}}) })
+		r.Get("/orders", func(c fiber.Ctx) error { return fiberserver.OK(c, []fiber.Map{{"id": 1}}) })
+		r.Get("/orders/:id", func(fiber.Ctx) error { return errOrderNotFound })
 	}, fiberserver.WithAddr("127.0.0.1:0"), fiberserver.WithHealth(a))
 
 	// Stand-in for real clients and Ctrl+C so the example ends by itself.
 	time.AfterFunc(300*time.Millisecond, func() {
 		call("http://" + srv.Addr() + "/orders")
+		call("http://" + srv.Addr() + "/orders/2")
 		call("http://" + srv.Addr() + "/readyz")
 		_ = a.Shutdown(context.Background())
 	})

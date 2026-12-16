@@ -1,11 +1,12 @@
 // Package netserver is the part every server transport shares: the name,
-// the config section, the listen address, the listener and the Serve and
-// Shutdown sequence of chassis.Transport. A transport (transport/http,
+// the config section, the choice of the listen address, the listener and the
+// Serve and Shutdown sequence of chassis.Transport. A transport (transport/http,
 // transport/fiber, transport/grpc) implements Backend and hands its
 // chassis.Transport methods over to a Server.
 package netserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,18 +33,31 @@ type Server struct {
 	pkg  string // prefix of errors, e.g. "httpserver"
 	kind string // prefix of log messages, e.g. "http"
 	name string
-	log  logger.Logger
+
+	fixedAddr  string // set with SetAddr: it wins over the config
+	skipConfig bool   // the config section is not read
 
 	mu      sync.Mutex
 	backend Backend      // guarded by mu; nil until Use
-	addr    string       // guarded by mu: the configured address
+	addr    string       // guarded by mu: the address to listen on
 	ln      net.Listener // guarded by mu; nil until Serve has bound
 }
 
 // New returns the shared part of the server called name.
-func New(pkg, kind, name string, log logger.Logger) *Server {
-	return &Server{pkg: pkg, kind: kind, name: name, log: log}
+func New(pkg, kind, name string) *Server {
+	return &Server{pkg: pkg, kind: kind, name: name}
 }
+
+// SetName replaces the name, unless name is empty.
+func (s *Server) SetName(name string) {
+	s.name = cmp.Or(name, s.name)
+}
+
+// SetAddr sets the address that wins over the config.
+func (s *Server) SetAddr(addr string) { s.fixedAddr = addr }
+
+// SkipConfig makes LoadConfig read nothing: the caller has the whole config.
+func (s *Server) SkipConfig() { s.skipConfig = true }
 
 // Name returns the server name, also the key of its section under
 // app.ServersSection.
@@ -52,6 +66,9 @@ func (s *Server) Name() string { return s.name }
 // LoadConfig reads the config section of the server into cfg, a pointer to
 // a struct that holds the defaults. Without a config it keeps them.
 func (s *Server) LoadConfig(cfg any) error {
+	if s.skipConfig {
+		return nil
+	}
 	err := config.UnmarshalKey(app.ServersSection+"."+s.name, cfg)
 	if err != nil && !errors.Is(err, config.ErrNotInitialized) {
 		return s.wrap(err)
@@ -59,20 +76,20 @@ func (s *Server) LoadConfig(cfg any) error {
 	return nil
 }
 
-// AppAddr returns the address of the app config in ctx (app.addr), or
-// fallback when it is not set.
-func AppAddr(ctx context.Context, fallback string) string {
-	if c, ok := app.ConfigFromContext(ctx); ok && c.Addr != "" {
-		return c.Addr
-	}
-	return fallback
-}
-
-// SetAddr sets the address Serve listens on.
-func (s *Server) SetAddr(addr string) {
+// ChooseAddr sets the address Serve listens on and returns it: the one of
+// SetAddr, else configured, else the first fallback that is not empty.
+func (s *Server) ChooseAddr(configured string, fallbacks ...string) string {
+	addr := cmp.Or(s.fixedAddr, configured, cmp.Or(fallbacks...))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.addr = addr
+	return addr
+}
+
+// AppAddr returns the address of the app config in ctx (app.addr), or "".
+func AppAddr(ctx context.Context) string {
+	c, _ := app.ConfigFromContext(ctx)
+	return c.Addr
 }
 
 // Use sets the backend. Until then Shutdown does nothing.
@@ -101,7 +118,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	s.ln = ln
 	s.mu.Unlock()
 
-	s.log.Info(ctx, s.kind+" server listening", "server", s.name, "addr", ln.Addr().String())
+	logger.Info(ctx, s.kind+" server listening", "server", s.name, "addr", ln.Addr().String())
 	ready()
 	if err := backend.Serve(ctx, ln); err != nil {
 		return s.wrap(err)
@@ -117,7 +134,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if backend == nil {
 		return nil
 	}
-	s.log.Info(ctx, s.kind+" server draining", "server", s.name)
+	logger.Info(ctx, s.kind+" server draining", "server", s.name)
 	if err := backend.Shutdown(ctx); err != nil {
 		return s.wrap(err)
 	}
@@ -135,23 +152,16 @@ func (s *Server) Addr() string {
 	return s.ln.Addr().String()
 }
 
-// ListenAddr returns the configured address, "" before Init.
-func (s *Server) ListenAddr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.addr
-}
-
 func (s *Server) wrap(err error) error {
 	return fmt.Errorf("%s %s: %w", s.pkg, s.name, err)
 }
 
 // LogAccess logs the access record of a request: at error when it failed
 // on the server side, else at info.
-func LogAccess(ctx context.Context, log logger.Logger, failed bool, msg string, attrs ...any) {
+func LogAccess(ctx context.Context, failed bool, msg string, attrs ...any) {
 	if failed {
-		log.Error(ctx, msg, attrs...)
+		logger.Error(ctx, msg, attrs...)
 		return
 	}
-	log.Info(ctx, msg, attrs...)
+	logger.Info(ctx, msg, attrs...)
 }

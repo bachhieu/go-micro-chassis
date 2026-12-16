@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -26,9 +27,39 @@ import (
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
+func TestMain(m *testing.M) {
+	// The default handler of slog cannot be restored once replaced: start
+	// from another one, which also keeps the output quiet.
+	logger.SetDefault(slog.New(slog.DiscardHandler))
+	chassistest.VerifyTestMain(m)
+}
 
-var discard = logger.Nop()
+// useLogger makes l the logger of the process until the test ends. Tests that
+// call it are not parallel.
+func useLogger(t *testing.T, l *slog.Logger) {
+	t.Helper()
+	prev := slog.Default()
+	logger.SetDefault(l)
+	t.Cleanup(func() { logger.SetDefault(prev) })
+}
+
+// recordSpans records the spans of the global tracer provider, with
+// traceparent as propagator, until the test ends. Tests that call it are not
+// parallel.
+func recordSpans(t *testing.T) *tracetest.SpanRecorder {
+	t.Helper()
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	prevProvider, prevPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prevProvider)
+		otel.SetTextMapPropagator(prevPropagator)
+		_ = tp.Shutdown(context.Background())
+	})
+	return spans
+}
 
 type probes struct{ live, started, ready atomic.Bool }
 
@@ -93,7 +124,7 @@ func TestServeAndShutdown(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "hello "+RequestIDFrom(r.Context()))
 	})
-	url := start(t, New(h, WithAddr("127.0.0.1:0"), WithLogger(discard)))
+	url := start(t, New(h, WithAddr("127.0.0.1:0")))
 
 	status, header, body := get(t, url+"/", http.Header{RequestIDHeader: {"abc"}})
 	if status != http.StatusOK || body != "hello abc" || header.Get(RequestIDHeader) != "abc" {
@@ -115,7 +146,7 @@ func TestShutdownDrainsInFlight(t *testing.T) {
 		<-release
 		_, _ = io.WriteString(w, "done")
 	})
-	s := New(h, WithAddr("127.0.0.1:0"), WithLogger(discard))
+	s := New(h, WithAddr("127.0.0.1:0"))
 	url := start(t, s)
 
 	got := make(chan string, 1)
@@ -149,7 +180,7 @@ func TestShutdownDeadline(t *testing.T) {
 		close(entered)
 		<-r.Context().Done() // ends when the connection is closed
 	})
-	s := New(h, WithAddr("127.0.0.1:0"), WithLogger(discard))
+	s := New(h, WithAddr("127.0.0.1:0"))
 	url := start(t, s)
 	go func() {
 		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
@@ -171,7 +202,7 @@ func TestHealth(t *testing.T) {
 
 	p := &probes{}
 	p.live.Store(true)
-	url := start(t, New(http.NotFoundHandler(), WithAddr("127.0.0.1:0"), WithLogger(discard), WithHealth(p)))
+	url := start(t, New(http.NotFoundHandler(), WithAddr("127.0.0.1:0"), WithHealth(p)))
 
 	check := func(path string, want int) {
 		t.Helper()
@@ -196,11 +227,9 @@ func TestHealth(t *testing.T) {
 }
 
 func TestRecover(t *testing.T) {
-	t.Parallel()
-
 	var logs strings.Builder
-	log := logger.FromSlog(slog.New(slog.NewTextHandler(&logs, nil)))
-	h := RequestID(AccessLog(log, Recover(log, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	useLogger(t, slog.New(slog.NewTextHandler(&logs, nil)))
+	h := RequestID(AccessLog(Recover(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom")
 	}))))
 	rec := httptest.NewRecorder()
@@ -221,18 +250,17 @@ func TestRecover(t *testing.T) {
 }
 
 func TestRequestIDInEveryLog(t *testing.T) {
-	t.Parallel()
-
 	var logs bytes.Buffer
-	log, closeLog, err := logger.New(logger.DefaultConfig(), logger.WithStdout(&logs))
+	log, closeLog, err := logger.NewSlog(logger.DefaultConfig(), logger.WithStdout(&logs))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = closeLog() })
+	useLogger(t, log)
 
 	s := New(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		log.Info(r.Context(), "in handler")
-	}), WithLogger(log))
+		logger.Info(r.Context(), "in handler")
+	}))
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
 	req.Header.Set(RequestIDHeader, "abc")
 	s.routes().ServeHTTP(httptest.NewRecorder(), req)
@@ -313,7 +341,7 @@ func TestServeAddressInUse(t *testing.T) {
 	}
 	defer ln.Close()
 
-	s := New(nil, WithAddr(ln.Addr().String()), WithLogger(discard))
+	s := New(nil, WithAddr(ln.Addr().String()))
 	if err := s.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -323,24 +351,21 @@ func TestServeAddressInUse(t *testing.T) {
 }
 
 func TestTracing(t *testing.T) {
-	t.Parallel()
-
-	spans := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
-	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	spans := recordSpans(t)
 
 	var logs bytes.Buffer
 	cfg := logger.DefaultConfig()
 	cfg.Format = "json"
 	cfg.Context.Enable = true
-	log, closeLog, err := logger.New(cfg, logger.WithStdout(&logs))
+	log, closeLog, err := logger.NewSlog(cfg, logger.WithStdout(&logs))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = closeLog() })
+	useLogger(t, log)
 
 	s := New(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }),
-		WithName("http-main"), WithLogger(log), WithTracerProvider(tp), WithPropagator(propagation.TraceContext{}))
+		WithName("http-main"))
 	const parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orders", nil)
 	req.Header.Set("traceparent", parent)

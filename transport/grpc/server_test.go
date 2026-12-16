@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -26,9 +27,39 @@ import (
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
+func TestMain(m *testing.M) {
+	// The default handler of slog cannot be restored once replaced: start
+	// from another one, which also keeps the output quiet.
+	logger.SetDefault(slog.New(slog.DiscardHandler))
+	chassistest.VerifyTestMain(m)
+}
 
-var discard = logger.Nop()
+// useLogger makes l the logger of the process until the test ends. Tests that
+// call it are not parallel.
+func useLogger(t *testing.T, l *slog.Logger) {
+	t.Helper()
+	prev := slog.Default()
+	logger.SetDefault(l)
+	t.Cleanup(func() { logger.SetDefault(prev) })
+}
+
+// recordSpans records the spans of the global tracer provider, with
+// traceparent as propagator, until the test ends. Tests that call it are not
+// parallel.
+func recordSpans(t *testing.T) *tracetest.SpanRecorder {
+	t.Helper()
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	prevProvider, prevPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prevProvider)
+		otel.SetTextMapPropagator(prevPropagator)
+		_ = tp.Shutdown(context.Background())
+	})
+	return spans
+}
 
 type probes struct{ live, started, ready atomic.Bool }
 
@@ -43,8 +74,11 @@ func (p *probes) Health(context.Context) health.Report {
 }
 
 // testService is a hand-written service: Echo returns the request ID it
-// saw, Panic panics, Block waits until the client gives up.
-type testService struct{ entered chan struct{} }
+// saw, Panic panics, Fail returns err, Block waits until the client gives up.
+type testService struct {
+	entered chan struct{}
+	err     error // returned by Fail
+}
 
 func (s *testService) desc() *grpc.ServiceDesc {
 	handler := func(fn func(ctx context.Context) (*healthpb.HealthCheckResponse, error)) grpc.MethodHandler {
@@ -70,6 +104,9 @@ func (s *testService) desc() *grpc.ServiceDesc {
 			})},
 			{MethodName: "Panic", Handler: handler(func(context.Context) (*healthpb.HealthCheckResponse, error) {
 				panic("boom")
+			})},
+			{MethodName: "Fail", Handler: handler(func(context.Context) (*healthpb.HealthCheckResponse, error) {
+				return nil, s.err
 			})},
 			{MethodName: "Block", Handler: handler(func(ctx context.Context) (*healthpb.HealthCheckResponse, error) {
 				close(s.entered)
@@ -112,7 +149,7 @@ func start(t *testing.T, s *Server) *grpc.ClientConn {
 }
 
 func newTestServer(svc *testService, opts ...Option) *Server {
-	opts = append([]Option{WithAddr("127.0.0.1:0"), WithLogger(discard)}, opts...)
+	opts = append([]Option{WithAddr("127.0.0.1:0")}, opts...)
 	return New(func(s *grpc.Server) { s.RegisterService(svc.desc(), svc) }, opts...)
 }
 
@@ -147,11 +184,9 @@ func TestRequestID(t *testing.T) {
 }
 
 func TestRecover(t *testing.T) {
-	t.Parallel()
-
 	var logs strings.Builder
-	log := logger.FromSlog(slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
-	conn := start(t, newTestServer(&testService{}, WithLogger(log)))
+	useLogger(t, slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
+	conn := start(t, newTestServer(&testService{}))
 
 	err := invoke(context.Background(), conn, "Panic")
 	if status.Code(err) != codes.Internal || strings.Contains(err.Error(), "boom") {
@@ -245,14 +280,9 @@ func TestServeBeforeInit(t *testing.T) {
 }
 
 func TestTracing(t *testing.T) {
-	t.Parallel()
+	spans := recordSpans(t)
 
-	spans := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
-	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
-
-	conn := start(t, newTestServer(&testService{}, WithHealth(&probes{}),
-		WithTracerProvider(tp), WithPropagator(propagation.TraceContext{})))
+	conn := start(t, newTestServer(&testService{}, WithHealth(&probes{})))
 	ctx := metadata.AppendToOutgoingContext(context.Background(),
 		"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 	if err := invoke(ctx, conn, "Echo"); err != nil {
@@ -273,11 +303,9 @@ func TestTracing(t *testing.T) {
 }
 
 func TestWithConfigAndWithoutAccessLog(t *testing.T) {
-	t.Parallel()
-
 	var logs strings.Builder
-	log := logger.FromSlog(slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
-	s := newTestServer(&testService{}, WithLogger(log),
+	useLogger(t, slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
+	s := newTestServer(&testService{},
 		WithConfig(Config{Addr: ":1", Reflection: true}), // WithAddr wins, although it comes first
 		WithoutAccessLog())
 	conn := start(t, s)

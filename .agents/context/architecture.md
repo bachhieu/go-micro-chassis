@@ -105,13 +105,22 @@ and differ only in the technology.
   optional settings; required inputs are parameters.
 - Return concrete types, accept small interfaces defined by the consumer.
 - No reflection-based DI, no generic service locator (`Get[T]`).
-- No package-level mutable state, no `init()` side effects. Four exceptions:
+- No package-level mutable state, no `init()` side effects. Five exceptions:
   an adapter's default client manager (ADR 0003), the process config
-  (ADR 0006), the process logger (`logger`) and the App of the process
-  (`app.Instance`). The first two are thin
+  (ADR 0006), the process logger (`logger`), the App of the process
+  (`app.Instance`) and the error codes in use (`contract`, to refuse a code
+  declared twice). The first two are thin
   wrappers over an exported type, set once, and return errors (never panic)
   when used before initialization.
 - Every exported identifier has a doc comment starting with its name.
+
+## Responses and errors
+
+- Services answer with package `contract`. It never imports a transport: each
+  transport translates it (HTTP status, gRPC code), and `messaging` does not
+  retry a 4xx other than 429.
+- Declare errors as package variables. The caller sees the code and the
+  message; the cause (`Wrap`) is only logged.
 
 ## Config
 

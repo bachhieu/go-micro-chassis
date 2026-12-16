@@ -14,7 +14,8 @@
 // A handler error is retried in process with the consumer's retry policy
 // (resilience/retry). Return retry.Permanent(err) for an error that will
 // not go away, such as a payload that does not parse: the message goes to
-// the dead letter destination at once. A panic counts as permanent too.
+// the dead letter destination at once. A panic counts as permanent too,
+// and so does a contract.Error 4xx other than 429, such as contract.NotFound.
 //
 // # Shutdown
 //

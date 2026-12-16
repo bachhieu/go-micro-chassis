@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Package `contract`: the convention between a service and its callers,
+  whatever the transport. One response (`code`, `message`, `data`, `paging`),
+  errors declared once with a numeric code whose first three digits are the
+  HTTP status (`contract.NotFound(404001, "order not found")`), and paging by
+  page or by cursor.
+- `transport/http` and `transport/fiber`: `OK`, `Created`, `OKPage`,
+  `OKCursor`, `PageRequest` and `CursorRequest`; `httpserver.HandlerFunc` is a
+  handler that returns its error.
+- CORS on `transport/http` and `transport/fiber`, from `servers.<name>.cors`.
+  It is off without `allow_origins`.
 - The banner shows `GOMEMLIMIT`, the soft memory limit of the Go runtime, or
   "none" when there is no limit.
 - `app.Instance` sets the soft memory limit of the Go runtime to 80% of the memory
@@ -207,6 +217,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** a process has one App: `app.Instance` replaces `app.New` and
   returns the same App on every call. An App runs once, so a test binary can
   run one App.
+- **Breaking:** errors returned by handlers are answered by the convention of
+  `contract`. `transport/fiber` answers JSON instead of text, also for unknown
+  routes and panics; `transport/http` answers JSON for panics. An error that is
+  neither a `contract.Error` nor an error of the framework is answered as
+  "internal server error" and logged: before, fiber and gRPC sent its text to
+  the client. A gRPC handler that returns such an error now gives `Internal`
+  instead of `Unknown`.
+- **Breaking:** `messaging`: a message whose handler returns a
+  `contract.Error` 4xx is not retried, except 429: it goes to the dead letter
+  destination at once, or is dropped with an error log without one.
+- **Breaking:** `transport/http`, `transport/fiber` and `transport/grpc` log
+  with the logger of the process and use the global OpenTelemetry providers.
+  `WithLogger`, `WithTracerProvider`, `WithMeterProvider` and `WithPropagator`
+  are removed, and `AccessLog` and `Recover` of http and fiber no longer take
+  a logger.
+- **Breaking:** `transport/http`: `Serve` before `Init` returns an error, as
+  fiber and grpc do. `chassis.Service` always calls `Init`.
+- On the three transports, `WithAddr("")` is the same as no `WithAddr`: the
+  address of the config is used.
 - **Breaking:** `app.Module` has a new method `Category() string`, such as
   "database". The banner groups the modules by it.
 - **Breaking:** `Validate` and `Check` are methods of `app.Module`;

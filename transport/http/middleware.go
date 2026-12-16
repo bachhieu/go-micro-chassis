@@ -7,7 +7,9 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/cors"
 	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
 	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
@@ -33,7 +35,7 @@ func RequestID(next http.Handler) http.Handler {
 
 // AccessLog logs one line per request: method, path, status, bytes,
 // duration and request ID. It does not log headers, query or body.
-func AccessLog(log logger.Logger, next http.Handler) http.Handler {
+func AccessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		rw := &statusWriter{ResponseWriter: w}
@@ -43,7 +45,7 @@ func AccessLog(log logger.Logger, next http.Handler) http.Handler {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			netserver.LogAccess(ctx, log, status >= http.StatusInternalServerError, "http request",
+			netserver.LogAccess(ctx, status >= http.StatusInternalServerError, "http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", status),
@@ -59,7 +61,7 @@ func AccessLog(log logger.Logger, next http.Handler) http.Handler {
 // Recover turns a panic in next into a 500 response and logs it with its
 // stack. The stack is never sent to the client. http.ErrAbortHandler is
 // re-panicked, as net/http expects.
-func Recover(log logger.Logger, next http.Handler) http.Handler {
+func Recover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		defer func() {
@@ -70,15 +72,30 @@ func Recover(log logger.Logger, next http.Handler) http.Handler {
 			if rec == http.ErrAbortHandler { //nolint:errorlint // sentinel compared as net/http does
 				panic(rec)
 			}
-			log.Error(ctx, "http handler panic",
+			logger.Error(ctx, "http handler panic",
 				"panic", rec,
 				"stack", string(debug.Stack()),
 				"request_id", RequestIDFrom(ctx),
 			)
 			if sw, ok := w.(*statusWriter); !ok || sw.status == 0 {
-				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				_ = write(w, http.StatusInternalServerError, contract.Fail(contract.ErrInternal))
 			}
 		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// corsHeaders adds the headers of p and answers the preflight requests.
+func corsHeaders(p *cors.Policy, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		preflight := cors.IsPreflight(r.Method, r.Header.Get("Access-Control-Request-Method"))
+		for name, value := range p.Headers(r.Header.Get("Origin"), preflight) {
+			w.Header().Add(name, value)
+		}
+		if preflight {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

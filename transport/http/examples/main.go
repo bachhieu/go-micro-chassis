@@ -12,17 +12,19 @@ import (
 
 	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
+
+var errOrderNotFound = contract.NotFound(404001, "order not found")
 
 func main() {
 	a := app.Instance(app.WithName("orders"))
 
 	api := http.NewServeMux()
-	api.HandleFunc("GET /orders", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `[{"id":1}]`)
-	})
+	api.Handle("GET /orders", httpserver.HandlerFunc(listOrders))
+	api.Handle("GET /orders/{id}", httpserver.HandlerFunc(getOrder))
 	main := httpserver.New(api, httpserver.WithName("http-main"), httpserver.WithAddr("127.0.0.1:0"))
 	admin := httpserver.New(nil, httpserver.WithName("http-admin"), httpserver.WithAddr("127.0.0.1:0"),
 		httpserver.WithHealth(a))
@@ -30,12 +32,19 @@ func main() {
 	// Stand-in for real clients and Ctrl+C so the example ends by itself.
 	time.AfterFunc(300*time.Millisecond, func() {
 		call("http://" + main.Addr() + "/orders")
+		call("http://" + main.Addr() + "/orders/2")
 		call("http://" + admin.Addr() + "/readyz")
 		_ = a.Shutdown(context.Background())
 	})
 
 	logger.Default().Info(context.Background(), "serve returned", "err", chassis.New(a, main, admin).Serve())
 }
+
+func listOrders(w http.ResponseWriter, _ *http.Request) error {
+	return httpserver.OK(w, []map[string]int{{"id": 1}})
+}
+
+func getOrder(http.ResponseWriter, *http.Request) error { return errOrderNotFound }
 
 func call(url string) {
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)

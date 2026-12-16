@@ -94,7 +94,8 @@ func WithConfig(c Config) Option {
 	return func(s *Server) { s.cfg, s.cfgSet = c, true }
 }
 
-// WithLogger sets the logger. The default is logger.Default().
+// WithLogger sets the logger of the pprof warning. The HTTP server logs with
+// the logger of the process.
 func WithLogger(l logger.Logger) Option {
 	return func(s *Server) {
 		if l != nil {
@@ -150,7 +151,6 @@ func (s *Server) Init(ctx context.Context) error {
 		httpserver.WithConfig(httpCfg),
 		httpserver.WithHealth(s.prober),
 		httpserver.WithoutAccessLog(),
-		httpserver.WithLogger(s.log),
 	)
 	return s.http.Init(ctx) //nolint:wrapcheck // already names the server
 }

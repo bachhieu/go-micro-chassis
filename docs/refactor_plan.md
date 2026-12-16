@@ -22,7 +22,8 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 | Đợt | Nội dung | Trạng thái |
 |---|---|---|
 | 1.1 | App: tách file, rút gọn hàm dài | Chờ chốt |
-| 1.2 | Transport: gom phần lặp của http, fiber, grpc | Đang làm |
+| 1.2 | Transport: gom phần lặp của http, fiber, grpc | Chờ chốt |
+| 1.7 | Contract: response, mã lỗi, phân trang, CORS | Chờ chốt |
 | 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Đang làm |
 | 1.4 | Tài liệu khớp với code | Đang làm |
 | 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 (làm sau 1.6) | Chưa làm |
@@ -30,6 +31,50 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 | 2 | Config và vòng đời | Chưa làm |
 | 3 | Monitoring | Chưa làm |
 | 4 | Việc còn lại của TODO | Chưa làm |
+
+## Trạng thái từng folder
+
+Đối chiếu với code ngày 2026-12-16 (`9c414d2`). Cập nhật bảng khi xong một mục.
+
+**Đã refactor** (code và test xong, chờ chốt 1.1):
+
+| Folder | Ghi chú |
+|---|---|
+| `app` | Đủ `config.go`, `app.go`, `option.go`, `interface.go`, `test/` |
+| `app/internal/{lifecycle,metrics,bootstrap}` | Tách từ `app` |
+| `app/internal/banner` | Đã tách; còn rút gọn `banner.Render` ở Đợt 4 |
+| `app/{apperr,health,buildinfo}` | Giữ public, không đổi bố cục |
+| `platform` | Mới: hệ điều hành, terminal, memory limit của container |
+| `transport/internal/requestid` | Tách từ ba transport |
+| `transport/internal/netserver` | Tên, config, địa chỉ, mở port, Serve, Shutdown |
+
+**Đang dở:**
+
+| Folder | Đã xong | Còn lại |
+|---|---|---|
+| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file | Đổi tên `server.go` theo folder |
+| `logger` | Một logger cho cả process, `Close` | Console gọn, tên field (1.3); `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
+
+**Chưa refactor:**
+
+| Folder | Bỏ `WithLogger` (1.3) | Cấu trúc folder (1.6) |
+|---|---|---|
+| `admin` | Cần | Tách `Config`, `Option` khỏi `admin.go` |
+| `worker` | Cần | Tách `Option` khỏi `worker.go` |
+| `scheduler` | Cần | Tách `Option` khỏi `scheduler.go` |
+| `database/sqldb`, `database/redb` | Cần | Đổi tên `manager.go`, tách `Option` |
+| `messaging` | Cần | Tách `ProcessorOption` khỏi `processor.go` |
+| `messaging/mqtt` | Cần | Đổi tên `client.go`, tách `Option` |
+| `messaging/redisstream` | Cần | Đổi tên `consumer.go`, tách `Option` |
+| `resilience/circuitbreaker` | Cần | Đổi tên `breaker.go`, tách `Config`, `Option` |
+| `resilience/{bulkhead,ratelimit}` | Không có | Tách `Config` |
+| `resilience/retry` | Không có | Tách `Option` |
+| `observability` | Không có | Tách `Option` khỏi `observability.go`, `Config` khỏi `tracing.go` |
+| `config` | Không có | Đổi `options.go` thành `option.go` |
+
+**Không có việc trong plan:** `resilience/{timeout,singleflight}` (đã đúng cấu
+trúc), `chassistest`, `examples`, và package gốc (`service.go`, `transport.go`;
+ý tưởng đổi `chassis.New` nằm ở mục "Để sau").
 
 ## Đợt 1: refactor
 
@@ -165,15 +210,33 @@ tạo interface public thứ hai.
       (`4897959`).
 - [x] `WithConfig` và `WithoutAccessLog` cho Fiber và gRPC; `WithAddr` luôn
       thắng `WithConfig` (`e0caf6a`).
-- [ ] Gom nốt phần còn lặp ở cả ba server: các field `name`, `addr`,
-      `addrSet`, `cfgSet`, `noLog` và đoạn chọn config, địa chỉ trong `New` và
-      `Init`. Chuyển vào `netserver`; hàm option public chỉ còn là lớp mỏng.
+- [x] Tên, `WithAddr`, `WithConfig` và quy tắc chọn địa chỉ chuyển vào
+      `netserver` (`ChooseAddr`); hàm option public chỉ còn là lớp mỏng.
+      `noLog` ở lại từng server vì middleware của mỗi giao thức khác nhau.
+- [x] http dựng `http.Server` trong `Init`, như fiber và grpc.
+- [x] Bỏ `WithLogger`, `WithTracerProvider`, `WithMeterProvider`,
+      `WithPropagator`: dùng logger và provider chung của process.
+- [x] Tách `server.go` thành `config.go`, `option.go`, `server.go`, `health.go`.
+- Giữ nguyên port mặc định: http `:5000`, fiber `:8080`, grpc `:9090` (trùng
+  port với admin `127.0.0.1:9090`).
 - Giữ riêng: middleware, route health và cách drain, vì mỗi giao thức khác
   nhau thật.
 - Giữ nguyên khác biệt hiện có: gRPC không lấy `app.addr` làm địa chỉ dự phòng.
 
-Xong khi: API public không đổi, test của ba transport và `admin` pass, quy tắc
+Xong khi: test của ba transport và `admin` pass, quy tắc
 chọn địa chỉ chỉ nằm ở một chỗ.
+
+### 1.7 Contract (thêm ngày 2026-12-16)
+
+Vai trò: `contract` là quy ước chung giữa service và bên gọi, để service chỉ
+viết business logic. Không biết transport nào; mỗi transport tự dịch.
+
+- [x] Response (`code`, `message`, `data`, `paging`), mã lỗi số, hai kiểu phân
+      trang.
+- [x] Nối vào http, fiber (kèm CORS) và grpc.
+- [x] `messaging`: lỗi 4xx không gửi lại, trừ 429; lỗi 5xx vẫn gửi lại.
+- [ ] `examples/orders` dùng `contract`.
+- Để sau: mã hóa response cho web, app; mã hóa dữ liệu trong DB (package riêng).
 
 ### 1.3 Logs
 

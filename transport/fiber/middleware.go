@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/cors"
 	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
 	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
@@ -36,46 +37,56 @@ func RequestID(c fiber.Ctx) error {
 // duration and request ID. It does not log headers, query or body. An
 // error from the handler goes through the app's error handler first, so
 // the logged status is the one sent.
-func AccessLog(log logger.Logger) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		begin := time.Now()
-		err := c.Next()
-		if err != nil {
-			if herr := c.App().Config().ErrorHandler(c, err); herr != nil {
-				_ = c.SendStatus(fiber.StatusInternalServerError)
-			}
+func AccessLog(c fiber.Ctx) error {
+	begin := time.Now()
+	err := c.Next()
+	if err != nil {
+		if herr := c.App().Config().ErrorHandler(c, err); herr != nil {
+			_ = c.SendStatus(fiber.StatusInternalServerError)
 		}
-		status := c.Response().StatusCode()
-		ctx := c.Context()
-		netserver.LogAccess(ctx, log, status >= fiber.StatusInternalServerError, "http request",
-			slog.String("method", c.Method()),
-			slog.String("path", c.Path()),
-			slog.Int("status", status),
-			slog.Int("bytes", len(c.Response().Body())),
-			slog.Duration("duration", time.Since(begin)),
-			slog.String("request_id", RequestIDFrom(ctx)),
-		)
-		return nil
+	}
+	status := c.Response().StatusCode()
+	ctx := c.Context()
+	netserver.LogAccess(ctx, status >= fiber.StatusInternalServerError, "http request",
+		slog.String("method", c.Method()),
+		slog.String("path", c.Path()),
+		slog.Int("status", status),
+		slog.Int("bytes", len(c.Response().Body())),
+		slog.Duration("duration", time.Since(begin)),
+		slog.String("request_id", RequestIDFrom(ctx)),
+	)
+	return nil
+}
+
+// corsHeaders adds the headers of p and answers the preflight requests.
+func corsHeaders(p *cors.Policy) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		preflight := cors.IsPreflight(c.Method(), c.Get("Access-Control-Request-Method"))
+		for name, value := range p.Headers(c.Get("Origin"), preflight) {
+			c.Append(name, value)
+		}
+		if preflight {
+			return c.SendStatus(fiber.StatusNoContent) //nolint:wrapcheck // handled by ErrorHandler
+		}
+		return c.Next() //nolint:wrapcheck // middleware passes the chain error through
 	}
 }
 
 // Recover turns a panic in the next handlers into a 500 and logs it with
 // its stack. The stack is never sent to the client.
-func Recover(log logger.Logger) fiber.Handler {
-	return func(c fiber.Ctx) (err error) {
-		defer func() {
-			rec := recover()
-			if rec == nil {
-				return
-			}
-			ctx := c.Context()
-			log.Error(ctx, "http handler panic",
-				"panic", rec,
-				"stack", string(debug.Stack()),
-				"request_id", RequestIDFrom(ctx),
-			)
-			err = fiber.ErrInternalServerError
-		}()
-		return c.Next()
-	}
+func Recover(c fiber.Ctx) (err error) {
+	defer func() {
+		rec := recover()
+		if rec == nil {
+			return
+		}
+		ctx := c.Context()
+		logger.Error(ctx, "http handler panic",
+			"panic", rec,
+			"stack", string(debug.Stack()),
+			"request_id", RequestIDFrom(ctx),
+		)
+		err = fiber.ErrInternalServerError
+	}()
+	return c.Next() //nolint:wrapcheck // middleware passes the chain error through
 }

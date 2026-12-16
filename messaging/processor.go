@@ -17,6 +17,7 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/resilience/retry"
 )
@@ -248,8 +249,8 @@ func (p *Processor) Process(ctx context.Context, msg *Message) (Outcome, error) 
 	return outcome, err
 }
 
-// call runs the handler once, with the handler timeout, and turns a panic
-// into a permanent error.
+// call runs the handler once, with the handler timeout, and marks the errors
+// that another attempt cannot fix as permanent.
 func (p *Processor) call(ctx context.Context, msg *Message) (err error) {
 	if p.cfg.HandlerTimeout > 0 {
 		var cancel context.CancelFunc
@@ -257,12 +258,23 @@ func (p *Processor) call(ctx context.Context, msg *Message) (err error) {
 		defer cancel()
 	}
 	defer func() {
-		if errors.Is(err, apperr.ErrPanic) {
+		if isPermanent(err) {
 			err = retry.Permanent(err)
 		}
 	}()
 	defer app.Recover(&err)
 	return p.handler(ctx, msg)
+}
+
+// isPermanent reports whether another attempt would fail the same way: after
+// a panic, or when the message itself is at fault (a contract.Error 4xx).
+// KindTooManyRequests only asks to come back later.
+func isPermanent(err error) bool {
+	if errors.Is(err, apperr.ErrPanic) {
+		return true
+	}
+	var e *contract.Error
+	return errors.As(err, &e) && e.Kind() < contract.KindInternal && e.Kind() != contract.KindTooManyRequests
 }
 
 // DeadLetterMessage returns the copy of msg to write to the dead letter

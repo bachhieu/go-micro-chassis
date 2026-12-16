@@ -6,21 +6,24 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // The http.route label is the route template, never the raw path: one
 // series per route, not per order ID (docs/metrics.md).
+// It sets the global meter provider: not parallel.
 func TestRequestMetricsUseRouteTemplate(t *testing.T) {
-	t.Parallel()
-
 	m := chassistest.NewMetrics(t)
+	prev := otel.GetMeterProvider()
+	otel.SetMeterProvider(m.Provider)
+	t.Cleanup(func() { otel.SetMeterProvider(prev) })
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /orders/{id}", func(http.ResponseWriter, *http.Request) {})
-	h := New(mux, WithMeterProvider(m.Provider), WithLogger(logger.Nop()), WithoutAccessLog()).routes()
+	h := New(mux, WithoutAccessLog()).routes()
 	for _, path := range []string{"/orders/41", "/orders/42"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 	}

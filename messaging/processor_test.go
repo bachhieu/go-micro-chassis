@@ -3,6 +3,7 @@ package messaging_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bachhieu/go-micro-chassis/chassistest"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/messaging"
 	"github.com/bachhieu/go-micro-chassis/resilience/retry"
@@ -60,6 +62,9 @@ func TestProcessOutcomes(t *testing.T) {
 		{"exhausted to dead letter", "orders.dlq", func(int) error { return errTransient }, messaging.DeadLetter, 3},
 		{"exhausted without dead letter", "", func(int) error { return errTransient }, messaging.Drop, 3},
 		{"permanent not retried", "orders.dlq", func(int) error { return retry.Permanent(errBad) }, messaging.DeadLetter, 1},
+		{"contract 4xx not retried", "orders.dlq", func(int) error { return fmt.Errorf("handle: %w", contract.ErrNotFound) }, messaging.DeadLetter, 1},
+		{"contract 429 retried", "orders.dlq", func(int) error { return contract.ErrTooManyRequests }, messaging.DeadLetter, 3},
+		{"contract 5xx retried", "orders.dlq", func(int) error { return contract.ErrUnavailable }, messaging.DeadLetter, 3},
 		{"panic not retried", "orders.dlq", func(int) error { panic("boom") }, messaging.DeadLetter, 1},
 	}
 	for _, tc := range cases {

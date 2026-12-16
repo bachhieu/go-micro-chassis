@@ -132,7 +132,7 @@ func ordersAPI() *httpserver.Server {
 	mux.HandleFunc("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, r.PathValue("id"))
 	})
-	return httpserver.New(mux, httpserver.WithName("api"), httpserver.WithAddr("127.0.0.1:0"), httpserver.WithLogger(logger.Nop()))
+	return httpserver.New(mux, httpserver.WithName("api"), httpserver.WithAddr("127.0.0.1:0"))
 }
 
 // jaegerTrace is the part of the Jaeger query API answer the test reads.

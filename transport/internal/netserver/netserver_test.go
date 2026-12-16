@@ -9,7 +9,6 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
@@ -40,8 +39,8 @@ func TestServeUntilShutdown(t *testing.T) {
 	for name, want := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s := New("testserver", "test", "main", logger.Nop())
-			s.SetAddr("127.0.0.1:0")
+			s := New("testserver", "test", "main")
+			s.ChooseAddr("127.0.0.1:0")
 			s.Use(fakeBackend{stop: make(chan struct{}), err: want})
 
 			ready := make(chan struct{})
@@ -66,7 +65,7 @@ func TestServeUntilShutdown(t *testing.T) {
 func TestWithoutBackend(t *testing.T) {
 	t.Parallel()
 
-	s := New("testserver", "test", "main", logger.Nop())
+	s := New("testserver", "test", "main")
 	if err := s.Serve(context.Background(), func() { t.Error("ready called") }); err == nil {
 		t.Error("Serve before Init returned nil")
 	}
@@ -75,14 +74,28 @@ func TestWithoutBackend(t *testing.T) {
 	}
 }
 
-func TestAppAddr(t *testing.T) {
+func TestChooseAddr(t *testing.T) {
 	t.Parallel()
 
-	if got := AppAddr(context.Background(), ":1"); got != ":1" {
-		t.Errorf("AppAddr without an app = %q, want the fallback", got)
+	withApp := app.ContextWithConfig(context.Background(), app.Config{Addr: ":3"})
+	tests := map[string]struct {
+		fixed, configured string
+		ctx               context.Context
+		want              string
+	}{
+		"SetAddr wins":  {fixed: ":1", configured: ":2", ctx: withApp, want: ":1"},
+		"then config":   {configured: ":2", ctx: withApp, want: ":2"},
+		"then app.addr": {ctx: withApp, want: ":3"},
+		"then default":  {ctx: context.Background(), want: ":4"},
 	}
-	ctx := app.ContextWithConfig(context.Background(), app.Config{Addr: ":2"})
-	if got := AppAddr(ctx, ":1"); got != ":2" {
-		t.Errorf("AppAddr = %q, want app.addr", got)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New("testserver", "test", "main")
+			s.SetAddr(tt.fixed)
+			if got := s.ChooseAddr(tt.configured, AppAddr(tt.ctx), ":4"); got != tt.want {
+				t.Errorf("ChooseAddr = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
