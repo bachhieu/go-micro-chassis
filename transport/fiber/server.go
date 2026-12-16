@@ -18,7 +18,6 @@ package fiberserver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -30,10 +29,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
-	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
 )
 
 // DefaultAddr is the listen address when neither the config section, an
@@ -76,12 +74,11 @@ type Server struct {
 	health  health.Prober
 	log     logger.Logger
 	fcfg    func(*fiber.Config)
+	otel    []fiberotel.Option
+	net     *netserver.Server // name, address, listener, Serve and Shutdown
 
-	mu   sync.Mutex
-	app  *fiber.App
-	ln   net.Listener
-	run  bool // Serve has started serving
-	otel []fiberotel.Option
+	mu  sync.Mutex
+	app *fiber.App // guarded by mu; nil before Init
 }
 
 // Option configures a Server.
@@ -155,29 +152,27 @@ func New(routes func(*fiber.App), opts ...Option) *Server {
 	for _, opt := range opts {
 		opt(s)
 	}
+	s.net = netserver.New("fiberserver", "fiber", s.name, s.log)
+	s.net.SetAddr(s.cfg.Addr)
 	return s
 }
 
 // Name returns the server name.
-func (s *Server) Name() string { return s.name }
+func (s *Server) Name() string { return s.net.Name() }
 
 // Init reads the config section named after the server, builds the
 // fiber.App with the health routes, the middleware and then the routes.
 // The address falls back to app.addr from ctx, then DefaultAddr.
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
-	if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
-		return fmt.Errorf("fiberserver %s: %w", s.name, err)
+	if err := s.net.LoadConfig(&cfg); err != nil {
+		return err //nolint:wrapcheck // already names the server
 	}
 	if s.addrSet {
 		cfg.Addr = s.cfg.Addr
 	}
 	if cfg.Addr == "" {
-		if ac, ok := app.ConfigFromContext(ctx); ok && ac.Addr != "" {
-			cfg.Addr = ac.Addr
-		} else {
-			cfg.Addr = DefaultAddr
-		}
+		cfg.Addr = netserver.AppAddr(ctx, DefaultAddr)
 	}
 
 	fc := fiber.Config{
@@ -203,77 +198,52 @@ func (s *Server) Init(ctx context.Context) error {
 		s.routes(fa)
 	}
 
-	s.mu.Lock()
 	s.cfg = cfg
+	s.mu.Lock()
 	s.app = fa
 	s.mu.Unlock()
+	s.net.SetAddr(cfg.Addr)
 	return nil
 }
 
 // Serve listens on the configured address, calls ready and serves until
 // Shutdown. It returns nil after Shutdown, or the error that stopped it.
 func (s *Server) Serve(ctx context.Context, ready func()) error {
-	s.mu.Lock()
-	fa, addr := s.app, s.cfg.Addr
-	s.mu.Unlock()
-	if fa == nil {
-		return fmt.Errorf("fiberserver %s: Serve called before Init", s.name)
+	if fa := s.App(); fa != nil {
+		s.net.Use(backend{fa})
 	}
-
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", addr)
-	if err != nil {
-		return fmt.Errorf("fiberserver %s: %w", s.name, err)
-	}
-	s.mu.Lock()
-	s.ln = ln
-	s.run = true
-	s.mu.Unlock()
-
-	s.log.Info(ctx, "fiber server listening", "server", s.name, "addr", ln.Addr().String())
-	ready()
-	// ctx is cancelled only to abort hard (shutdown deadline passed):
-	// GracefulContext then shuts the server down without waiting.
-	if err := fa.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true, GracefulContext: ctx}); err != nil {
-		return fmt.Errorf("fiberserver %s: %w", s.name, err)
-	}
-	return nil
+	return s.net.Serve(ctx, ready) //nolint:wrapcheck // already names the server
 }
 
 // Shutdown stops accepting connections and waits for in-flight requests
 // until ctx is done.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.mu.Lock()
-	fa, run := s.app, s.run
-	s.mu.Unlock()
-	if fa == nil || !run {
-		return nil
-	}
-	s.log.Info(ctx, "fiber server draining", "server", s.name)
-	if err := fa.ShutdownWithContext(ctx); err != nil && !errors.Is(err, fiber.ErrNotRunning) {
-		return fmt.Errorf("fiberserver %s: %w", s.name, err)
+	return s.net.Shutdown(ctx) //nolint:wrapcheck // already names the server
+}
+
+// backend is the Fiber part of the server.
+type backend struct{ app *fiber.App }
+
+// Serve relies on GracefulContext for the hard abort: once ctx is done, it
+// shuts the server down without waiting.
+func (b backend) Serve(ctx context.Context, ln net.Listener) error {
+	return b.app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true, GracefulContext: ctx}) //nolint:wrapcheck // netserver names the server
+}
+
+func (b backend) Shutdown(ctx context.Context) error {
+	if err := b.app.ShutdownWithContext(ctx); !errors.Is(err, fiber.ErrNotRunning) {
+		return err //nolint:wrapcheck // netserver names the server
 	}
 	return nil
 }
 
 // Addr returns the address the server listens on, or "" before Serve has
 // bound.
-func (s *Server) Addr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ln == nil {
-		return ""
-	}
-	return s.ln.Addr().String()
-}
+func (s *Server) Addr() string { return s.net.Addr() }
 
 // ListenAddr returns the configured address, known after Init. App uses it
 // to fail startup when two servers share a port (app.Listener).
-func (s *Server) ListenAddr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cfg.Addr
-}
+func (s *Server) ListenAddr() string { return s.net.ListenAddr() }
 
 // App returns the fiber.App built by Init, or nil before Init.
 func (s *Server) App() *fiber.App {

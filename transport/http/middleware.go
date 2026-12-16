@@ -2,44 +2,32 @@ package httpserver
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
 
 // RequestIDHeader is the header that carries the request ID.
 const RequestIDHeader = "X-Request-ID"
 
-type requestIDKey struct{}
-
 // RequestIDFrom returns the request ID stored in ctx by RequestID, or "".
 func RequestIDFrom(ctx context.Context) string {
-	id, _ := ctx.Value(requestIDKey{}).(string)
-	return id
+	return requestid.From(ctx)
 }
 
 // RequestID keeps the X-Request-ID of the request, or makes a new one,
 // stores it in the request context and sets it on the response.
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.Header.Get(RequestIDHeader)
-		if id == "" || len(id) > 128 {
-			id = newRequestID()
-		}
+		ctx, id := requestid.Ensure(r.Context(), r.Header.Get(RequestIDHeader))
 		w.Header().Set(RequestIDHeader, id)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
-}
-
-func newRequestID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
 }
 
 // AccessLog logs one line per request: method, path, status, bytes,
@@ -54,11 +42,7 @@ func AccessLog(log logger.Logger, next http.Handler) http.Handler {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			level := slog.LevelInfo
-			if status >= http.StatusInternalServerError {
-				level = slog.LevelError
-			}
-			logAt(ctx, log, level, "http request",
+			netserver.LogAccess(ctx, log, status >= http.StatusInternalServerError, "http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", status),
@@ -123,12 +107,3 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-// logAt logs at info, or error when level is error or above.
-func logAt(ctx context.Context, log logger.Logger, level slog.Level, msg string, attrs ...any) {
-	if level >= slog.LevelError {
-		log.Error(ctx, msg, attrs...)
-		return
-	}
-	log.Info(ctx, msg, attrs...)
-}

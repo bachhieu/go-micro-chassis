@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"sync"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/filters"
@@ -31,10 +30,9 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 
-	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
 )
 
 // DefaultAddr is the listen address when neither the config section nor an
@@ -60,10 +58,8 @@ type Server struct {
 	log      logger.Logger
 	srvOpts  []grpc.ServerOption
 	otel     []otelgrpc.Option
-
-	mu  sync.Mutex
-	srv *grpc.Server
-	ln  net.Listener
+	net      *netserver.Server // name, address, listener, Serve and Shutdown
+	srv      *grpc.Server      // built by Init
 }
 
 // Option configures a Server.
@@ -137,18 +133,20 @@ func New(register func(*grpc.Server), opts ...Option) *Server {
 	for _, opt := range opts {
 		opt(s)
 	}
+	s.net = netserver.New("grpcserver", "grpc", s.name, s.log)
+	s.net.SetAddr(s.cfg.Addr)
 	return s
 }
 
 // Name returns the server name.
-func (s *Server) Name() string { return s.name }
+func (s *Server) Name() string { return s.net.Name() }
 
 // Init reads the config section named after the server and builds the
 // grpc.Server with its services.
 func (s *Server) Init(context.Context) error {
 	cfg := s.cfg
-	if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
-		return fmt.Errorf("grpcserver %s: %w", s.name, err)
+	if err := s.net.LoadConfig(&cfg); err != nil {
+		return err //nolint:wrapcheck // already names the server
 	}
 	if s.addrSet {
 		cfg.Addr = s.cfg.Addr
@@ -177,88 +175,60 @@ func (s *Server) Init(context.Context) error {
 		reflection.Register(srv)
 	}
 
-	s.mu.Lock()
-	s.cfg = cfg
-	s.srv = srv
-	s.mu.Unlock()
+	s.cfg, s.srv = cfg, srv
+	s.net.SetAddr(cfg.Addr)
+	s.net.Use(backend{srv})
 	return nil
 }
 
 // Serve listens on the configured address, calls ready and serves until
 // Shutdown. It returns nil after Shutdown, or the error that stopped it.
 func (s *Server) Serve(ctx context.Context, ready func()) error {
-	s.mu.Lock()
-	srv, addr := s.srv, s.cfg.Addr
-	s.mu.Unlock()
-	if srv == nil {
-		return fmt.Errorf("grpcserver %s: Serve called before Init", s.name)
-	}
-
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", addr)
-	if err != nil {
-		return fmt.Errorf("grpcserver %s: %w", s.name, err)
-	}
-	s.mu.Lock()
-	s.ln = ln
-	s.mu.Unlock()
-
-	// ctx is cancelled only to abort hard (shutdown deadline passed).
-	stop := context.AfterFunc(ctx, srv.Stop)
-	defer stop()
-
-	s.log.Info(ctx, "grpc server listening", "server", s.name, "addr", ln.Addr().String())
-	ready()
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-		return fmt.Errorf("grpcserver %s: %w", s.name, err)
-	}
-	return nil
+	return s.net.Serve(ctx, ready) //nolint:wrapcheck // already names the server
 }
 
 // Shutdown stops accepting calls and waits for running ones (GracefulStop).
 // When ctx is done first, for example because a stream stays open, it
 // stops hard and returns the ctx error.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.mu.Lock()
-	srv := s.srv
-	s.mu.Unlock()
-	if srv == nil {
-		return nil
+	return s.net.Shutdown(ctx) //nolint:wrapcheck // already names the server
+}
+
+// backend is the gRPC part of the server.
+type backend struct{ srv *grpc.Server }
+
+func (b backend) Serve(ctx context.Context, ln net.Listener) error {
+	stop := context.AfterFunc(ctx, b.srv.Stop)
+	defer stop()
+	if err := b.srv.Serve(ln); !errors.Is(err, grpc.ErrServerStopped) {
+		return err //nolint:wrapcheck // netserver names the server
 	}
-	s.log.Info(ctx, "grpc server draining", "server", s.name)
+	return nil
+}
+
+func (b backend) Shutdown(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() {
-		srv.GracefulStop()
+		b.srv.GracefulStop()
 		close(done)
 	}()
 	select {
 	case <-done:
 		return nil
 	case <-ctx.Done():
-		srv.Stop()
+		b.srv.Stop()
 		<-done
-		return fmt.Errorf("grpcserver %s: graceful stop: %w", s.name, ctx.Err())
+		return fmt.Errorf("graceful stop: %w", ctx.Err())
 	}
 }
 
 // Addr returns the address the server listens on, or "" before Serve has
 // bound.
-func (s *Server) Addr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ln == nil {
-		return ""
-	}
-	return s.ln.Addr().String()
-}
+func (s *Server) Addr() string { return s.net.Addr() }
 
 // ListenAddr returns the configured address, known after Init. App uses it
 // to fail startup when two servers share a port (app.Listener).
-func (s *Server) ListenAddr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cfg.Addr
-}
+func (s *Server) ListenAddr() string { return s.net.ListenAddr() }
 
 // healthServer answers grpc.health.v1 from a Prober.
 type healthServer struct {

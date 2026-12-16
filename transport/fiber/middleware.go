@@ -2,8 +2,6 @@ package fiberserver
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log/slog"
 	"runtime/debug"
 	"time"
@@ -11,31 +9,25 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
 
 // RequestIDHeader is the header that carries the request ID.
 const RequestIDHeader = "X-Request-ID"
 
-type requestIDKey struct{}
-
 // RequestIDFrom returns the request ID stored in ctx (c.Context()) by
 // RequestID, or "".
 func RequestIDFrom(ctx context.Context) string {
-	id, _ := ctx.Value(requestIDKey{}).(string)
-	return id
+	return requestid.From(ctx)
 }
 
 // RequestID keeps the X-Request-ID of the request, or makes a new one,
 // stores it in the request context and sets it on the response.
 func RequestID(c fiber.Ctx) error {
-	id := c.Get(RequestIDHeader)
-	if id == "" || len(id) > 128 {
-		var b [16]byte
-		_, _ = rand.Read(b[:])
-		id = hex.EncodeToString(b[:])
-	}
+	ctx, id := requestid.Ensure(c.Context(), c.Get(RequestIDHeader))
 	c.Set(RequestIDHeader, id)
-	c.SetContext(context.WithValue(c.Context(), requestIDKey{}, id))
+	c.SetContext(ctx)
 	return c.Next() //nolint:wrapcheck // middleware passes the chain error through
 }
 
@@ -53,12 +45,8 @@ func AccessLog(log logger.Logger) fiber.Handler {
 			}
 		}
 		status := c.Response().StatusCode()
-		level := slog.LevelInfo
-		if status >= fiber.StatusInternalServerError {
-			level = slog.LevelError
-		}
 		ctx := c.Context()
-		logAt(ctx, log, level, "http request",
+		netserver.LogAccess(ctx, log, status >= fiber.StatusInternalServerError, "http request",
 			slog.String("method", c.Method()),
 			slog.String("path", c.Path()),
 			slog.Int("status", status),
@@ -89,13 +77,4 @@ func Recover(log logger.Logger) fiber.Handler {
 		}()
 		return c.Next()
 	}
-}
-
-// logAt logs at info, or error when level is error or above.
-func logAt(ctx context.Context, log logger.Logger, level slog.Level, msg string, attrs ...any) {
-	if level >= slog.LevelError {
-		log.Error(ctx, msg, attrs...)
-		return
-	}
-	log.Info(ctx, msg, attrs...)
 }

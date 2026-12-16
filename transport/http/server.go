@@ -15,10 +15,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -26,10 +24,9 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
 )
 
 // DefaultAddr is the listen address when neither the config section, an
@@ -74,10 +71,7 @@ type Server struct {
 	otel    []otelhttp.Option
 	health  health.Prober
 	log     logger.Logger
-
-	mu  sync.Mutex
-	srv *http.Server
-	ln  net.Listener
+	net     *netserver.Server // name, address, listener, Serve and Shutdown
 }
 
 // Option configures a Server.
@@ -163,11 +157,13 @@ func New(handler http.Handler, opts ...Option) *Server {
 	for _, opt := range opts {
 		opt(s)
 	}
+	s.net = netserver.New("httpserver", "http", s.name, s.log)
+	s.net.SetAddr(s.cfg.Addr)
 	return s
 }
 
 // Name returns the server name.
-func (s *Server) Name() string { return s.name }
+func (s *Server) Name() string { return s.net.Name() }
 
 // Init reads the config section named after the server. Without a config,
 // or without the section, it keeps the defaults. The address falls back to
@@ -175,23 +171,18 @@ func (s *Server) Name() string { return s.name }
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
 	if !s.cfgSet {
-		if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
-			return fmt.Errorf("httpserver %s: %w", s.name, err)
+		if err := s.net.LoadConfig(&cfg); err != nil {
+			return err //nolint:wrapcheck // already names the server
 		}
 	}
 	if s.addrSet {
 		cfg.Addr = s.cfg.Addr
 	}
 	if cfg.Addr == "" {
-		if ac, ok := app.ConfigFromContext(ctx); ok && ac.Addr != "" {
-			cfg.Addr = ac.Addr
-		} else {
-			cfg.Addr = DefaultAddr
-		}
+		cfg.Addr = netserver.AppAddr(ctx, DefaultAddr)
 	}
-	s.mu.Lock()
 	s.cfg = cfg
-	s.mu.Unlock()
+	s.net.SetAddr(cfg.Addr)
 	return nil
 }
 
@@ -199,80 +190,54 @@ func (s *Server) Init(ctx context.Context) error {
 // Shutdown. It returns nil after Shutdown, or the error that stopped it
 // (address in use, ...).
 func (s *Server) Serve(ctx context.Context, ready func()) error {
-	s.mu.Lock()
-	cfg := s.cfg
-	if cfg.Addr == "" {
-		cfg.Addr = DefaultAddr
+	if s.net.ListenAddr() == "" {
+		s.net.SetAddr(DefaultAddr)
 	}
-	srv := &http.Server{
-		Addr:              cfg.Addr,
+	s.net.Use(backend{&http.Server{
 		Handler:           s.routes(),
-		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
-		ReadTimeout:       cfg.ReadTimeout,
-		WriteTimeout:      cfg.WriteTimeout,
-		IdleTimeout:       cfg.IdleTimeout,
+		ReadHeaderTimeout: s.cfg.ReadHeaderTimeout,
+		ReadTimeout:       s.cfg.ReadTimeout,
+		WriteTimeout:      s.cfg.WriteTimeout,
+		IdleTimeout:       s.cfg.IdleTimeout,
 		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
 		ErrorLog:          logger.NewStdLog(s.log),
-	}
-	s.srv = srv
-	s.mu.Unlock()
-
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
-	if err != nil {
-		return fmt.Errorf("httpserver %s: %w", s.name, err)
-	}
-	s.mu.Lock()
-	s.ln = ln
-	s.mu.Unlock()
-
-	// ctx is cancelled only to abort hard (shutdown deadline passed).
-	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
-	defer stop()
-
-	s.log.Info(ctx, "http server listening", "server", s.name, "addr", ln.Addr().String())
-	ready()
-	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("httpserver %s: %w", s.name, err)
-	}
-	return nil
+	}})
+	return s.net.Serve(ctx, ready) //nolint:wrapcheck // already names the server
 }
 
 // Shutdown stops accepting connections and waits for in-flight requests
 // until ctx is done, then closes the remaining connections.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.mu.Lock()
-	srv := s.srv
-	s.mu.Unlock()
-	if srv == nil {
-		return nil
-	}
-	s.log.Info(ctx, "http server draining", "server", s.name)
-	if err := srv.Shutdown(ctx); err != nil {
-		_ = srv.Close()
-		return fmt.Errorf("httpserver %s: %w", s.name, err)
+	return s.net.Shutdown(ctx) //nolint:wrapcheck // already names the server
+}
+
+// backend is the net/http part of the server.
+type backend struct{ srv *http.Server }
+
+func (b backend) Serve(ctx context.Context, ln net.Listener) error {
+	stop := context.AfterFunc(ctx, func() { _ = b.srv.Close() })
+	defer stop()
+	if err := b.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err //nolint:wrapcheck // netserver names the server
 	}
 	return nil
 }
 
+func (b backend) Shutdown(ctx context.Context) error {
+	err := b.srv.Shutdown(ctx)
+	if err != nil {
+		_ = b.srv.Close()
+	}
+	return err //nolint:wrapcheck // netserver names the server
+}
+
 // Addr returns the address the server listens on, or "" before Serve has
 // bound. With port 0 it is the port picked by the system.
-func (s *Server) Addr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ln == nil {
-		return ""
-	}
-	return s.ln.Addr().String()
-}
+func (s *Server) Addr() string { return s.net.Addr() }
 
 // ListenAddr returns the configured address, known after Init. App uses it
 // to fail startup when two servers share a port (app.Listener).
-func (s *Server) ListenAddr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cfg.Addr
-}
+func (s *Server) ListenAddr() string { return s.net.ListenAddr() }
 
 // routes is the handler served: health probes outside the middleware, so
 // they are neither traced nor access-logged, then the middleware around the

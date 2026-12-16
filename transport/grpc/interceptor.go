@@ -2,8 +2,6 @@ package grpcserver
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log/slog"
 	"runtime/debug"
 	"strings"
@@ -15,35 +13,28 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
+	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
 
 // RequestIDKey is the metadata key that carries the request ID.
 const RequestIDKey = "x-request-id"
 
-type requestIDCtxKey struct{}
-
 // RequestIDFrom returns the request ID of the call in ctx, or "".
 func RequestIDFrom(ctx context.Context) string {
-	id, _ := ctx.Value(requestIDCtxKey{}).(string)
-	return id
+	return requestid.From(ctx)
 }
 
 // withRequestID keeps the x-request-id of the call, or makes a new one,
 // stores it in ctx and sends it back as header metadata.
 func withRequestID(ctx context.Context) context.Context {
-	var id string
-	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if v := md.Get(RequestIDKey); len(v) > 0 && v[0] != "" && len(v[0]) <= 128 {
-			id = v[0]
-		}
+	var incoming string
+	if v := metadata.ValueFromIncomingContext(ctx, RequestIDKey); len(v) > 0 {
+		incoming = v[0]
 	}
-	if id == "" {
-		var b [16]byte
-		_, _ = rand.Read(b[:])
-		id = hex.EncodeToString(b[:])
-	}
+	ctx, id := requestid.Ensure(ctx, incoming)
 	_ = grpc.SetHeader(ctx, metadata.Pairs(RequestIDKey, id))
-	return context.WithValue(ctx, requestIDCtxKey{}, id)
+	return ctx
 }
 
 func unaryRequestID(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
@@ -71,12 +62,8 @@ func logCall(ctx context.Context, log logger.Logger, method string, begin time.T
 		return
 	}
 	code := status.Code(err)
-	level := slog.LevelInfo
-	switch code {
-	case codes.Internal, codes.Unknown, codes.DataLoss, codes.Unavailable:
-		level = slog.LevelError
-	}
-	logAt(ctx, log, level, "grpc call",
+	failed := code == codes.Internal || code == codes.Unknown || code == codes.DataLoss || code == codes.Unavailable
+	netserver.LogAccess(ctx, log, failed, "grpc call",
 		slog.String("method", method),
 		slog.String("code", code.String()),
 		slog.Duration("duration", time.Since(begin)),
@@ -138,13 +125,4 @@ func streamRecover(log logger.Logger) grpc.StreamServerInterceptor {
 
 func statusNotFound(service string) error {
 	return status.Errorf(codes.NotFound, "unknown service %q", service)
-}
-
-// logAt logs at info, or error when level is error or above.
-func logAt(ctx context.Context, log logger.Logger, level slog.Level, msg string, attrs ...any) {
-	if level >= slog.LevelError {
-		log.Error(ctx, msg, attrs...)
-		return
-	}
-	log.Info(ctx, msg, attrs...)
 }
