@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // maxLen bounds an ID sent by a client: it is copied to every log record.
@@ -20,7 +22,8 @@ func From(ctx context.Context) string {
 }
 
 // Ensure returns ctx holding the request ID, and the ID: incoming, or a new
-// one when incoming is empty or too long.
+// one when incoming is empty or too long. Every record logged with the
+// returned ctx carries it as request_id (logger.WithAttrs).
 func Ensure(ctx context.Context, incoming string) (context.Context, string) {
 	id := incoming
 	if id == "" || len(id) > maxLen {
@@ -28,5 +31,6 @@ func Ensure(ctx context.Context, incoming string) (context.Context, string) {
 		_, _ = rand.Read(b[:])
 		id = hex.EncodeToString(b[:])
 	}
-	return context.WithValue(ctx, ctxKey{}, id), id
+	ctx = context.WithValue(ctx, ctxKey{}, id)
+	return logger.WithAttrs(ctx, "request_id", id), id
 }

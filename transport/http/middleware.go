@@ -21,7 +21,8 @@ func RequestIDFrom(ctx context.Context) string {
 }
 
 // RequestID keeps the X-Request-ID of the request, or makes a new one,
-// stores it in the request context and sets it on the response.
+// stores it in the request context and sets it on the response. Records
+// logged with that context carry it as request_id.
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, id := requestid.Ensure(r.Context(), r.Header.Get(RequestIDHeader))

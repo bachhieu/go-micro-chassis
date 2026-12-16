@@ -35,8 +35,9 @@ func attrsFrom(ctx context.Context) []slog.Attr {
 }
 
 // contextHandler adds the trace and span ID of the OpenTelemetry span in the
-// context, and the attributes stored by WithAttrs, to each record: all of them, or only those whose key
-// is in keep when all is false.
+// context, and the attributes stored by WithAttrs, to each record: all of
+// them, or only those whose key is in keep when all is false. An attribute
+// the record already has is not added twice: the record wins.
 type contextHandler struct {
 	next    slog.Handler
 	all     bool
@@ -74,11 +75,20 @@ func (h *contextHandler) Handle(ctx context.Context, r slog.Record) error {
 		}
 	}
 	for _, a := range attrs {
-		if h.wants(a.Key) {
+		if h.wants(a.Key) && !hasAttr(r, a.Key) {
 			r.AddAttrs(a)
 		}
 	}
 	return h.next.Handle(ctx, r) //nolint:wrapcheck // handler chain passes errors through unchanged
+}
+
+func hasAttr(r slog.Record, key string) bool {
+	found := false
+	r.Attrs(func(a slog.Attr) bool {
+		found = a.Key == key
+		return !found
+	})
+	return found
 }
 
 func (h *contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {

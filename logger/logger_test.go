@@ -142,6 +142,18 @@ func TestContextAttrs(t *testing.T) {
 	}
 }
 
+func TestRecordAttrWinsOverContextAttr(t *testing.T) {
+	t.Parallel()
+
+	l, buf := newLogger(t, logger.DefaultConfig())
+	ctx := logger.WithAttrs(context.Background(), "request_id", "from-ctx")
+	l.InfoContext(ctx, "x", "request_id", "from-record")
+
+	if n := strings.Count(buf.String(), "request_id"); n != 1 || !strings.Contains(buf.String(), `"request_id":"from-record"`) {
+		t.Errorf("record has request_id %d times, want once, from the record: %s", n, buf.String())
+	}
+}
+
 func TestContextAttrsAreRedacted(t *testing.T) {
 	t.Parallel()
 

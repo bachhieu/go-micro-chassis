@@ -26,7 +26,8 @@ func RequestIDFrom(ctx context.Context) string {
 }
 
 // withRequestID keeps the x-request-id of the call, or makes a new one,
-// stores it in ctx and sends it back as header metadata.
+// stores it in ctx and sends it back as header metadata. Records logged
+// with that ctx carry it as request_id.
 func withRequestID(ctx context.Context) context.Context {
 	var incoming string
 	if v := metadata.ValueFromIncomingContext(ctx, RequestIDKey); len(v) > 0 {

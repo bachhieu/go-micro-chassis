@@ -9,7 +9,6 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/database/sqldb"
 	"github.com/bachhieu/go-micro-chassis/logger"
-	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 	"github.com/bachhieu/go-micro-chassis/worker"
 )
 
@@ -56,7 +55,7 @@ func api(s *store, notifications *worker.Pool) http.Handler {
 			writeStoreError(w, r, err)
 			return
 		}
-		logger.Default().Info(r.Context(), "order created", "id", o.ID, "request_id", httpserver.RequestIDFrom(r.Context()))
+		logger.Default().Info(r.Context(), "order created", "id", o.ID)
 		// The task keeps the values of the request context (trace, request
 		// ID) but not its cancellation: it runs after the response.
 		if err := notifications.Submit(r.Context(), func(ctx context.Context) error {
@@ -105,7 +104,7 @@ func writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, sqldb.ErrClientNotReady):
 		writeError(w, http.StatusServiceUnavailable, "service unavailable")
 	default:
-		logger.Default().Error(r.Context(), "store failed", "err", err, "request_id", httpserver.RequestIDFrom(r.Context()))
+		logger.Default().Error(r.Context(), "store failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
 }

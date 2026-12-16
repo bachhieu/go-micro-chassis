@@ -182,6 +182,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Records logged with the request context in a handler carry the request
+  ID (`request_id`) on every transport; before, only the access log did.
+  A context attribute whose key the record already has is not added twice.
 - `observability`: with `protocol: http`, spans were posted to the
   endpoint itself instead of `<endpoint>/v1/traces`.
 - `app.New` called concurrently raced on the flag parsing and the config

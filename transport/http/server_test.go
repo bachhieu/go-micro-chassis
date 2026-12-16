@@ -222,6 +222,34 @@ func TestRecover(t *testing.T) {
 	}
 }
 
+func TestRequestIDInEveryLog(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	log, closeLog, err := logger.New(logger.DefaultConfig(), logger.WithStdout(&logs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeLog() })
+
+	s := New(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		log.Info(r.Context(), "in handler")
+	}), WithLogger(log))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	req.Header.Set(RequestIDHeader, "abc")
+	s.routes().ServeHTTP(httptest.NewRecorder(), req)
+
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d records, want the handler's and the access log:\n%s", len(lines), logs.String())
+	}
+	for _, line := range lines {
+		if strings.Count(line, `"request_id":"abc"`) != 1 {
+			t.Errorf("want request_id once: %s", line)
+		}
+	}
+}
+
 func TestAddr(t *testing.T) {
 	t.Parallel()
 
