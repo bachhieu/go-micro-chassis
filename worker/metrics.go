@@ -67,7 +67,9 @@ func (p *Pool) newMetrics() (*poolMetrics, error) {
 		return nil, fmt.Errorf("worker %s: metric: %w", p.name, err)
 	}
 	if m.duration, err = meter.Float64Histogram("chassis.worker.task.duration", metric.WithUnit("s"),
-		metric.WithDescription("Run time of tasks.")); err != nil {
+		metric.WithDescription("Run time of tasks."),
+		// In seconds: the default boundaries are for milliseconds.
+		metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300)); err != nil {
 		return nil, fmt.Errorf("worker %s: metric: %w", p.name, err)
 	}
 	queue, err := meter.Int64ObservableGauge("chassis.worker.queue.length",

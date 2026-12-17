@@ -166,7 +166,9 @@ func NewProcessor(system, name string, handler Handler, cfg ConsumerConfig, opts
 	}
 	if p.duration, err = meter.Float64Histogram("chassis.messaging.process.duration",
 		metric.WithDescription("Time to process a message, retries included."),
-		metric.WithUnit("s")); err != nil {
+		metric.WithUnit("s"),
+		// In seconds: the default boundaries are for milliseconds.
+		metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300)); err != nil {
 		return nil, fmt.Errorf("messaging: histogram: %w", err)
 	}
 	return p, nil

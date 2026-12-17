@@ -261,6 +261,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `worker`, `scheduler` and `messaging`: the duration histograms have buckets in
+  seconds, from 5ms to 5min. The default ones put everything under 5s in the
+  same bucket, so the percentiles were wrong.
 - `observability`: a collector that is down no longer fails the shutdown. The
   last flush takes at most 5s (before: 10s per signal), what could not be
   exported is logged as a warning and the process exits with 0 instead of 1.

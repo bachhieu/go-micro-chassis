@@ -54,7 +54,9 @@ func (s *Scheduler) newMetrics() (*schedulerMetrics, error) {
 		return nil, fmt.Errorf("scheduler %s: metric: %w", s.name, err)
 	}
 	if m.duration, err = meter.Float64Histogram("chassis.scheduler.run.duration", metric.WithUnit("s"),
-		metric.WithDescription("Run time of jobs.")); err != nil {
+		metric.WithDescription("Run time of jobs."),
+		// In seconds: the default boundaries are for milliseconds.
+		metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300)); err != nil {
 		return nil, fmt.Errorf("scheduler %s: metric: %w", s.name, err)
 	}
 	last, err := meter.Float64ObservableGauge("chassis.scheduler.last.success", metric.WithUnit("s"),
