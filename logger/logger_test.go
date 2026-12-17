@@ -99,11 +99,11 @@ func TestRedaction(t *testing.T) {
 		"Password", "p@ss",
 		"db_dsn", "postgres://u:p@db",
 		"sessionid", "s-1",
-		slog.Group("http", "Authorization", "Bearer abc", "path", "/login"),
+		slog.Group("http", "Authorization", "Bearer abc", "X-Api-Key", "k-456", "path", "/login"),
 	)
 
 	out := buf.String()
-	for _, leaked := range []string{"p@ss", "k-123", "postgres://", "s-1", "Bearer abc"} {
+	for _, leaked := range []string{"p@ss", "k-123", "k-456", "postgres://", "s-1", "Bearer abc"} {
 		if strings.Contains(out, leaked) {
 			t.Errorf("output leaks %q: %s", leaked, out)
 		}

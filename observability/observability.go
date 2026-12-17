@@ -31,6 +31,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -50,6 +52,11 @@ import (
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
+// flushTimeout bounds the last export, in Stop: a collector that does not
+// answer must not hold the shutdown back. The exporters alone would retry for
+// 10s per signal.
+const flushTimeout = 5 * time.Second
+
 // Provider is the OpenTelemetry SDK of the service. It implements app.Module.
 type Provider struct {
 	name     string
@@ -65,6 +72,8 @@ type Provider struct {
 	lp *sdklog.LoggerProvider   // built by Init when logs are enabled
 
 	removeSink func() // removes the log sink added by Init; nil when none
+
+	stopOnce sync.Once
 }
 
 var _ app.Module = (*Provider)(nil)
@@ -205,34 +214,57 @@ func (p *Provider) Init(ctx context.Context) error {
 // nil without calling ready makes it a passive module, ready at once.
 func (p *Provider) Start(context.Context, func()) error { return nil }
 
-// Stop removes the log sink added by Init, then flushes the
-// pending log records, spans and metrics and shuts the SDK down, within the
-// deadline of ctx. The global providers keep pointing at it and record
-// nothing more.
+// Stop removes the log sink added by Init, then flushes the pending log
+// records, spans and metrics and shuts the SDK down, within 5s or the deadline
+// of ctx, whichever comes first. The global providers keep pointing at it and
+// record nothing more.
+//
+// It always returns nil: telemetry that could not be delivered is lost and
+// logged at warn level, but the service itself stopped well. Another call
+// waits for the first one.
 func (p *Provider) Stop(ctx context.Context) error {
-	var errs []error
+	p.stopOnce.Do(func() {
+		if err := p.shutdown(ctx); err != nil {
+			logger.Default().Warn(ctx, "last telemetry not exported", "module", p.name, "err", err)
+		}
+	})
+	return nil
+}
+
+func (p *Provider) shutdown(ctx context.Context) error {
 	// Unhook slog first: no record reaches the logger provider once it is
 	// shut down, and the records logged until now are in its batch.
 	if p.removeSink != nil {
 		p.removeSink()
 		p.removeSink = nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+
+	// At the same time: each signal may have its own collector, and a dead one
+	// must not use up the time of the others.
+	var (
+		wg   sync.WaitGroup
+		errs [3]error
+	)
+	flush := func(i int, signal string, shutdown func(context.Context) error) {
+		wg.Go(func() {
+			if err := app.Safe(func() error { return shutdown(ctx) })(); err != nil {
+				errs[i] = fmt.Errorf("%s: %w", signal, err)
+			}
+		})
+	}
 	if p.lp != nil {
-		if err := p.lp.Shutdown(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("observability: logs shutdown: %w", err))
-		}
+		flush(0, "logs", p.lp.Shutdown)
 	}
 	if p.tp != nil {
-		if err := p.tp.Shutdown(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("observability: tracing shutdown: %w", err))
-		}
+		flush(1, "traces", p.tp.Shutdown)
 	}
 	if p.mp != nil {
-		if err := p.mp.Shutdown(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("observability: metrics shutdown: %w", err))
-		}
+		flush(2, "metrics", p.mp.Shutdown)
 	}
-	return errors.Join(errs...)
+	wg.Wait()
+	return errors.Join(errs[:]...)
 }
 
 // serviceResource describes the service from the app config in ctx.

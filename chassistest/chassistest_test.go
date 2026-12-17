@@ -103,3 +103,13 @@ func TestLogFileGoroutineIsIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFakeModuleFollowsTheContract(t *testing.T) {
+	t.Parallel()
+	chassistest.RunModuleContract(t, func(testing.TB) app.Module { return chassistest.NewFakeModule("db") })
+	t.Run("passive", func(t *testing.T) {
+		chassistest.RunModuleContract(t, func(testing.TB) app.Module {
+			return chassistest.NewFakeModule("db", chassistest.WithPassive())
+		})
+	})
+}

@@ -19,6 +19,7 @@ var DefaultRedactKeys = []string{
 	"authorization",
 	"cookie",
 	"api_key",
+	"api-key", // the X-Api-Key header
 	"apikey",
 	"private_key",
 	"credential",

@@ -107,11 +107,12 @@ type Scheduler struct {
 	init  bool
 	loc   *time.Location
 
-	stop   chan struct{}
-	base   context.Context // cancelled when the runs must end
-	cancel context.CancelFunc
-	loops  sync.WaitGroup // one per enabled job
-	runs   sync.WaitGroup // running jobs
+	stop     chan struct{}
+	stopOnce sync.Once
+	base     context.Context // cancelled when the runs must end
+	cancel   context.CancelFunc
+	loops    sync.WaitGroup // one per enabled job
+	runs     sync.WaitGroup // running jobs
 
 	meterProvider metric.MeterProvider // nil: the global provider
 	metrics       *schedulerMetrics
@@ -273,11 +274,7 @@ func (s *Scheduler) Start(ctx context.Context, ready func()) error {
 // Stop stops firing jobs and waits for the running ones. When ctx ends
 // first, it cancels them and still waits for them to return.
 func (s *Scheduler) Stop(ctx context.Context) error {
-	select {
-	case <-s.stop:
-	default:
-		close(s.stop)
-	}
+	s.stopOnce.Do(func() { close(s.stop) })
 	defer s.metricsDone.Do(func() {
 		if s.metrics != nil {
 			s.metrics.unregister()

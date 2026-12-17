@@ -317,13 +317,28 @@ func TestIntegrationReportsBacklog(t *testing.T) {
 		attribute.String("messaging.system.name", "redis"),
 		attribute.String("messaging.destination.name", f.stream),
 	}
-	pending, ok := metrics.Value(t, "chassis.messaging.consumer.pending", attrs...)
-	if !ok || pending < 1 {
-		t.Fatalf("pending = %v (ok %v), want >= 1 while a handler holds an entry", pending, ok)
+	read := func(name string) float64 {
+		t.Helper()
+		v, ok := metrics.Value(t, name, attrs...)
+		if !ok {
+			t.Fatalf("no %s reported", name)
+		}
+		return v
 	}
-	lag, ok := metrics.Value(t, "chassis.messaging.consumer.lag", attrs...)
-	if !ok {
-		t.Fatal("no lag reported")
+	// Each read is its own query, and the consumer may fetch an entry in
+	// between: read again until the lag, which only shrinks, is stable.
+	lag := read("chassis.messaging.consumer.lag")
+	var pending float64
+	for {
+		pending = read("chassis.messaging.consumer.pending")
+		again := read("chassis.messaging.consumer.lag")
+		if again == lag {
+			break
+		}
+		lag = again
+	}
+	if pending < 1 {
+		t.Fatalf("pending = %v, want >= 1 while a handler holds an entry", pending)
 	}
 	if lag+pending != 3 {
 		t.Errorf("lag %v + pending %v, want 3 entries in all", lag, pending)

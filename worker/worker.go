@@ -61,10 +61,11 @@ type Pool struct {
 	log     logger.Logger
 	onError func(context.Context, error)
 
-	mu      sync.RWMutex // write-locked to close queue
-	queue   chan job
-	closing chan struct{} // closed when Stop begins
-	closed  bool
+	mu        sync.RWMutex // write-locked to close queue
+	queue     chan job
+	closing   chan struct{} // closed when Stop begins
+	closeOnce sync.Once
+	closed    bool
 
 	base    context.Context // cancelled when the pool stops for good
 	cancel  context.CancelFunc
@@ -177,11 +178,7 @@ func (p *Pool) workersDone() <-chan struct{} {
 // cancels the running tasks, drops the queued ones and returns an error
 // that wraps ErrTasksDropped with their number.
 func (p *Pool) Stop(ctx context.Context) error {
-	select {
-	case <-p.closing:
-	default:
-		close(p.closing)
-	}
+	p.closeOnce.Do(func() { close(p.closing) })
 	p.mu.Lock()
 	if !p.closed && p.queue != nil {
 		p.closed = true
