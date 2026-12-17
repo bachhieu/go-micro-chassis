@@ -82,33 +82,41 @@ func UnmarshalKey(key string, out any) error {
 	return c.UnmarshalKey(key, out)
 }
 
-// The Get* functions read the package config instance. Before Init they return the zero
-// value, like a key that is not set. A misspelled key also returns the zero
-// value; prefer UnmarshalKey, which reports unknown keys.
+// UnmarshalWithTag decodes the section at key of the package config instance
+// into out, a struct whose keys are named by tag. See Config.UnmarshalWithTag.
+func UnmarshalWithTag(key, tag string, out any) error {
+	c := Cfg()
+	if c == nil {
+		return fmt.Errorf("config: unmarshal %q: %w", key, ErrNotInitialized)
+	}
+	return c.UnmarshalWithTag(key, tag, out)
+}
+
+// The Get* functions read the package config instance. Before Init every key
+// is not set. A key that is not set gives def, or the zero value without def;
+// so does a misspelled key: prefer UnmarshalKey, which reports unknown keys.
 
 // Exists reports whether key is set in the package config instance.
 func Exists(key string) bool { return get(func(c *Config) bool { return c.Exists(key) }) }
 
 // GetString returns the value at key of the package config instance as a string.
-func GetString(key string) string { return get(func(c *Config) string { return c.GetString(key) }) }
+func GetString(key string, def ...string) string { return Cfg().GetString(key, def...) }
 
 // GetInt returns the value at key of the package config instance as an int.
-func GetInt(key string) int { return get(func(c *Config) int { return c.GetInt(key) }) }
+func GetInt(key string, def ...int) int { return Cfg().GetInt(key, def...) }
 
 // GetInt64 returns the value at key of the package config instance as an int64.
-func GetInt64(key string) int64 { return get(func(c *Config) int64 { return c.GetInt64(key) }) }
+func GetInt64(key string, def ...int64) int64 { return Cfg().GetInt64(key, def...) }
 
 // GetFloat64 returns the value at key of the package config instance as a float64.
-func GetFloat64(key string) float64 {
-	return get(func(c *Config) float64 { return c.GetFloat64(key) })
-}
+func GetFloat64(key string, def ...float64) float64 { return Cfg().GetFloat64(key, def...) }
 
 // GetBool returns the value at key of the package config instance as a bool.
-func GetBool(key string) bool { return get(func(c *Config) bool { return c.GetBool(key) }) }
+func GetBool(key string, def ...bool) bool { return Cfg().GetBool(key, def...) }
 
 // GetDuration returns the value at key of the package config instance as a time.Duration.
-func GetDuration(key string) time.Duration {
-	return get(func(c *Config) time.Duration { return c.GetDuration(key) })
+func GetDuration(key string, def ...time.Duration) time.Duration {
+	return Cfg().GetDuration(key, def...)
 }
 
 // GetStringSlice returns the value at key of the package config instance as a []string.

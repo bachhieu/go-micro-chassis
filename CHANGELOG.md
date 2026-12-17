@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `transport/http` and `transport/fiber`: `OK`, `Created`, `OKPage`,
   `OKCursor`, `PageRequest` and `CursorRequest`; `httpserver.HandlerFunc` is a
   handler that returns its error.
+- `config`: `GetString`, `GetInt`, `GetInt64`, `GetFloat64`, `GetBool` and
+  `GetDuration` take an optional default for a key that is not set:
+  `config.GetInt("pool.size", 10)`.
+- `config.UnmarshalWithTag` decodes a section into the config struct of another
+  library, named by its own struct tag, such as `json`.
 - CORS on `transport/http` and `transport/fiber`, from `servers.<name>.cors`.
   It is off without `allow_origins`.
 - The banner shows `GOMEMLIMIT`, the soft memory limit of the Go runtime, or

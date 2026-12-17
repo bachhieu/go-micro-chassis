@@ -2,8 +2,10 @@ package config_test
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +64,64 @@ func TestUnmarshalKeyKeepsStructDefaults(t *testing.T) {
 	}
 	if cfg.Addr != ":8080" || cfg.ReadTimeout != 5*time.Second || cfg.Hosts != nil {
 		t.Fatalf("cfg = %+v, want struct defaults", cfg)
+	}
+}
+
+// library stands for the config struct of another library.
+type library struct {
+	ReadTimeout time.Duration     `json:"read_timeout"`
+	BodyLimit   int               `json:"body_limit"`
+	Suffixes    map[string]string `json:"suffixes"`
+	Methods     []string          `json:"methods"`
+	Proxy       struct {
+		Proxies  []string `json:"proxies"`
+		Loopback bool     `json:"loopback"`
+	} `json:"proxy"`
+	Encode    func() string `json:"-"`
+	Validator any           // no tag, holds a struct
+}
+
+func TestUnmarshalWithTag(t *testing.T) {
+	t.Parallel()
+
+	c := mustNew(t, config.WithOverrides(map[string]any{
+		"lib.read_timeout":  "7s",
+		"lib.suffixes.br":   ".b",
+		"lib.methods":       []string{"GET"},
+		"lib.proxy.proxies": []string{"10.0.0.1"},
+		"misspelled.read":   "7s",
+	}))
+	validator := &struct{ Name string }{"orders"}
+	in := library{
+		ReadTimeout: time.Second,
+		BodyLimit:   10,
+		Suffixes:    map[string]string{"gzip": ".gz"},
+		Methods:     []string{"POST", "PUT"},
+		Encode:      func() string { return "kept" },
+		Validator:   validator,
+	}
+	in.Proxy.Loopback = true
+	out := in
+	if err := c.UnmarshalWithTag("lib", "json", &out); err != nil {
+		t.Fatalf("UnmarshalWithTag: %v", err)
+	}
+
+	if out.ReadTimeout != 7*time.Second || !slices.Equal(out.Methods, []string{"GET"}) ||
+		!slices.Equal(out.Proxy.Proxies, []string{"10.0.0.1"}) || !maps.Equal(out.Suffixes, map[string]string{"br": ".b"}) {
+		t.Errorf("out = %+v, want the values of the section", out)
+	}
+	if out.BodyLimit != 10 || !out.Proxy.Loopback {
+		t.Errorf("out = %+v, want the defaults the section does not set", out)
+	}
+	if out.Encode == nil || out.Encode() != "kept" || out.Validator != any(validator) {
+		t.Errorf("out = %+v, want the fields a file cannot set", out)
+	}
+	if !maps.Equal(in.Suffixes, map[string]string{"gzip": ".gz"}) || in.Methods[0] != "POST" {
+		t.Errorf("the defaults changed: %+v", in)
+	}
+
+	if err := c.UnmarshalWithTag("misspelled", "json", &out); err == nil || !strings.Contains(err.Error(), "read") {
+		t.Errorf("unknown key: error = %v, want one that names it", err)
 	}
 }
 
@@ -392,5 +452,21 @@ func TestDefaultsAreNotMutated(t *testing.T) {
 	}
 	if defaults["master_1"].DSN != "default" {
 		t.Fatalf("caller's defaults map was mutated: %+v", defaults)
+	}
+}
+
+func TestGetDefaults(t *testing.T) {
+	t.Parallel()
+
+	c := mustNew(t, config.WithOverrides(map[string]any{
+		"s": "", "i": 0, "f": 0.0, "b": false, "d": "0s", // set to zero: the default must not win
+	}))
+	if c.GetString("s", "x") != "" || c.GetInt("i", 5) != 0 || c.GetInt64("i", 5) != 0 ||
+		c.GetFloat64("f", 5) != 0 || c.GetBool("b", true) || c.GetDuration("d", time.Second) != 0 {
+		t.Error("a default replaced a value that is set")
+	}
+	if c.GetString("no", "x") != "x" || c.GetInt("no", 5) != 5 || c.GetInt64("no", 5) != 5 ||
+		c.GetFloat64("no", 5) != 5 || !c.GetBool("no", true) || c.GetDuration("no", time.Second) != time.Second {
+		t.Error("a key that is not set did not give the default")
 	}
 }

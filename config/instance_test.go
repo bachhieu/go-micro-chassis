@@ -29,6 +29,9 @@ func TestCfgBeforeInit(t *testing.T) {
 		config.GetInt64("x") != 0 || config.GetStringSlice("x") != nil || config.GetStringMap("x") != nil {
 		t.Fatal("Get* before Init must return zero values")
 	}
+	if config.GetInt("x", 5) != 5 || config.GetString("x", "y") != "y" {
+		t.Fatal("Get* before Init must return the default")
+	}
 }
 
 func TestInitOnceAndRead(t *testing.T) {

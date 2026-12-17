@@ -72,7 +72,8 @@ level := config.GetString("log.level")
   không ghi giá trị.
 - **`Get*`:** `GetString`, `GetInt`, `GetInt64`, `GetFloat64`, `GetBool`,
   `GetDuration`, `GetStringSlice`, `GetStringMap`, `Exists`. Key không có (kể
-  cả gõ nhầm) thì trả zero value, không báo lỗi.
+  cả gõ nhầm) thì trả zero value, không báo lỗi; các hàm kiểu đơn nhận thêm giá
+  trị mặc định: `GetInt("pool.size", 10)`.
 - **Global state:** `Init` lần hai trả `ErrAlreadyInitialized`; `UnmarshalKey`
   trước `Init` trả `ErrNotInitialized`; `Get*` trước `Init` trả zero value.
   API global bọc kiểu `*config.Config` có export (`config.New`), cùng pattern

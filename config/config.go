@@ -117,32 +117,56 @@ func New(opts ...Option) (*Config, error) {
 // that matches no field is an error. The result is validated before *out is
 // changed; on error *out is left untouched.
 func (c *Config) UnmarshalKey(key string, out any) error {
+	return c.unmarshalWithTag(key, tagName, out)
+}
+
+// UnmarshalWithTag is UnmarshalKey for a struct of another library: tag is the
+// struct tag that names its keys, such as "json". Fields a file cannot set,
+// such as functions tagged json:"-", keep their value.
+func (c *Config) UnmarshalWithTag(key, tag string, out any) error {
+	return c.unmarshalWithTag(key, tag, out)
+}
+
+func (c *Config) unmarshalWithTag(key, tag string, out any) error {
 	rv := reflect.ValueOf(out)
 	if !rv.IsValid() || rv.Kind() != reflect.Pointer || rv.IsNil() || rv.Elem().Kind() != reflect.Struct {
 		return fmt.Errorf("config: unmarshal %q: out must be a non-nil pointer to a struct, got %T", key, out)
 	}
 
-	// Merge the struct's current values (defaults) under the section, without
-	// decoding into *out directly so its maps and slices are never mutated.
-	merged := koanf.New(delim)
-	if err := merged.Load(structs.Provider(rv.Elem().Interface(), tagName), nil); err != nil {
-		return fmt.Errorf("config: unmarshal %q: load defaults: %w", key, err)
-	}
 	section := c.k
 	if key != "" {
 		section = c.k.Cut(key)
+	}
+	// The result starts as a copy of *out, the defaults. Put the defaults of
+	// the keys the section sets under the section too, so that a nested
+	// struct it sets in part keeps the rest. ZeroFields makes the decoder
+	// build new maps and slices, so those of *out are never mutated.
+	defaults, err := structs.Provider(rv.Elem().Interface(), tag).Read()
+	if err != nil {
+		return fmt.Errorf("config: unmarshal %q: read defaults: %w", key, err)
+	}
+	for name := range defaults {
+		if !section.Exists(name) {
+			delete(defaults, name)
+		}
+	}
+	merged := koanf.New(delim)
+	if err := merged.Load(confmap.Provider(defaults, ""), nil); err != nil {
+		return fmt.Errorf("config: unmarshal %q: load defaults: %w", key, err)
 	}
 	if err := merged.Merge(section); err != nil {
 		return fmt.Errorf("config: unmarshal %q: %w", key, err)
 	}
 
 	result := reflect.New(rv.Elem().Type())
+	result.Elem().Set(rv.Elem())
 	if err := merged.UnmarshalWithConf("", result.Interface(), koanf.UnmarshalConf{
-		Tag: tagName,
+		Tag: tag,
 		DecoderConfig: &mapstructure.DecoderConfig{
-			TagName:          tagName,
+			TagName:          tag,
 			Result:           result.Interface(),
 			WeaklyTypedInput: true,
+			ZeroFields:       true,
 			ErrorUnused:      !c.allowUnknown,
 			DecodeHook: mapstructure.ComposeDecodeHookFunc(
 				mapstructure.StringToTimeDurationHookFunc(),
@@ -164,28 +188,73 @@ func (c *Config) UnmarshalKey(key string, out any) error {
 // Exists reports whether key is set by any source.
 func (c *Config) Exists(key string) bool { return c.k.Exists(key) }
 
-// GetString returns the value at key as a string, or "" if it is not set.
-func (c *Config) GetString(key string) string { return c.k.String(key) }
+// GetString returns the value at key as a string. If the key is not set it
+// returns def, or "" without def. Only the first def counts.
+func (c *Config) GetString(key string, def ...string) string {
+	if !c.has(key) {
+		return first(def)
+	}
+	return c.k.String(key)
+}
 
-// GetInt returns the value at key as an int, or 0 if it is not set or not a
-// number.
-func (c *Config) GetInt(key string) int { return c.k.Int(key) }
+// GetInt returns the value at key as an int, or 0 if it is not a number. If the
+// key is not set it returns def, or 0 without def.
+func (c *Config) GetInt(key string, def ...int) int {
+	if !c.has(key) {
+		return first(def)
+	}
+	return c.k.Int(key)
+}
 
-// GetInt64 returns the value at key as an int64, or 0 if it is not set or not
-// a number.
-func (c *Config) GetInt64(key string) int64 { return c.k.Int64(key) }
+// GetInt64 returns the value at key as an int64, or 0 if it is not a number. If
+// the key is not set it returns def, or 0 without def.
+func (c *Config) GetInt64(key string, def ...int64) int64 {
+	if !c.has(key) {
+		return first(def)
+	}
+	return c.k.Int64(key)
+}
 
-// GetFloat64 returns the value at key as a float64, or 0 if it is not set or
-// not a number.
-func (c *Config) GetFloat64(key string) float64 { return c.k.Float64(key) }
+// GetFloat64 returns the value at key as a float64, or 0 if it is not a number.
+// If the key is not set it returns def, or 0 without def.
+func (c *Config) GetFloat64(key string, def ...float64) float64 {
+	if !c.has(key) {
+		return first(def)
+	}
+	return c.k.Float64(key)
+}
 
-// GetBool returns the value at key as a bool, or false if it is not set or not
-// a bool.
-func (c *Config) GetBool(key string) bool { return c.k.Bool(key) }
+// GetBool returns the value at key as a bool, or false if it is not a bool. If
+// the key is not set it returns def, or false without def.
+func (c *Config) GetBool(key string, def ...bool) bool {
+	if !c.has(key) {
+		return first(def)
+	}
+	return c.k.Bool(key)
+}
 
 // GetDuration returns the value at key as a time.Duration, parsing strings
-// such as "5s". It returns 0 if the key is not set or not a duration.
-func (c *Config) GetDuration(key string) time.Duration { return c.k.Duration(key) }
+// such as "5s", or 0 if it is not a duration. If the key is not set it returns
+// def, or 0 without def.
+func (c *Config) GetDuration(key string, def ...time.Duration) time.Duration {
+	if !c.has(key) {
+		return first(def)
+	}
+	return c.k.Duration(key)
+}
+
+// has reports whether key is set. A nil Config, the package config before Init,
+// has no key.
+func (c *Config) has(key string) bool { return c != nil && c.k.Exists(key) }
+
+// first returns the first of values, or the zero value.
+func first[T any](values []T) T {
+	if len(values) == 0 {
+		var zero T
+		return zero
+	}
+	return values[0]
+}
 
 // GetStringSlice returns the value at key as a []string. A comma-separated
 // string (as from an environment variable) is split on commas.
