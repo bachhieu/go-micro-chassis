@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,22 +75,27 @@ func TestNopAndStdLog(t *testing.T) {
 func TestContextConfig(t *testing.T) {
 	t.Parallel()
 
-	tests := map[string]struct {
-		ctx         logger.ContextConfig
-		wantConsole []string // context keys on stdout
+	all := []string{"service", "instance", "request_id", "user", "trace_id", "span_id"}
+	tests := []struct {
+		name   string
+		format string
+		ctx    logger.ContextConfig
+		want   []string // context keys on stdout
 	}{
-		"enabled":         {ctx: logger.ContextConfig{Enable: true}, wantConsole: []string{"request_id", "user", "trace_id", "span_id"}},
-		"disabled":        {ctx: logger.ContextConfig{}, wantConsole: nil},
-		"disabled+extend": {ctx: logger.ContextConfig{Extend: []string{"request_id", "trace_id"}}, wantConsole: []string{"request_id", "trace_id"}},
+		{name: "console default", format: "console", ctx: logger.DefaultConfig().Context, want: []string{"request_id"}},
+		{name: "console nothing", format: "console"},
+		{name: "console extend", format: "console", ctx: logger.ContextConfig{Extend: []string{"service", "trace_id"}}, want: []string{"service", "trace_id"}},
+		{name: "console all", format: "console", ctx: logger.ContextConfig{Enable: true}, want: all},
+		{name: "json", format: "json", want: all},
+		{name: "text", format: "text", want: all},
 	}
-	all := []string{"request_id", "user", "trace_id", "span_id"}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			path := filepath.Join(t.TempDir(), "app.log")
 			cfg := logger.DefaultConfig()
-			cfg.Context = tt.ctx
+			cfg.Format, cfg.Context = tt.format, tt.ctx
 			cfg.File.Enabled, cfg.File.Path = true, path
 			var stdout bytes.Buffer
 			l, closeFn, err := logger.New(cfg, logger.WithStdout(&stdout))
@@ -98,34 +104,27 @@ func TestContextConfig(t *testing.T) {
 			}
 			ctx := withSpan(t, "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7")
 			ctx = logger.WithAttrs(ctx, "request_id", "r1", "user", "u1")
-			l.Info(ctx, "hello")
+			l.With("service", "orders", "instance", "i1", "module", "db").Info(ctx, "hello", "version", 7)
 			if err := closeFn(); err != nil {
 				t.Fatal(err)
 			}
-
-			console := decode(t, &stdout)[0]
-			for _, k := range all {
-				_, got := console[k]
-				want := false
-				for _, w := range tt.wantConsole {
-					want = want || w == k
-				}
-				if got != want {
-					t.Errorf("console has %s = %v, want %v (%v)", k, got, want, console)
-				}
-			}
-
-			data, err := os.ReadFile(path)
+			file, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var file map[string]any
-			if err := json.Unmarshal(bytes.TrimSpace(data), &file); err != nil {
-				t.Fatal(err)
-			}
+
 			for _, k := range all {
-				if _, ok := file[k]; !ok {
-					t.Errorf("file misses %s: %v", k, file)
+				if got := strings.Contains(stdout.String(), k); got != slices.Contains(tt.want, k) {
+					t.Errorf("stdout has %s = %v: %s", k, got, stdout.String())
+				}
+				if !bytes.Contains(file, []byte(k)) {
+					t.Errorf("file misses %s: %s", k, file)
+				}
+			}
+			// What the code logs itself is always shown.
+			for _, k := range []string{"module", "version"} {
+				if !strings.Contains(stdout.String(), k) {
+					t.Errorf("stdout misses %s: %s", k, stdout.String())
 				}
 			}
 		})

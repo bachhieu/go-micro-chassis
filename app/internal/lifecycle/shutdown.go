@@ -75,7 +75,7 @@ func (l *Lifecycle) stopAll(base context.Context) []*apperr.Error {
 			if !failed {
 				l.setModuleState(m, moduleStopped)
 			}
-			logger.Info(ctx, "module stopped", "module", m.name, "took", took.Round(time.Microsecond))
+			logger.Info(ctx, "module stopped", "module", m.name, "duration", took.Round(time.Microsecond))
 			continue
 		}
 		l.setModuleState(m, moduleFailed)

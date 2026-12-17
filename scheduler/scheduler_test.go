@@ -14,14 +14,13 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/scheduler"
 )
 
 func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
 
 func newScheduler(opts ...scheduler.Option) *scheduler.Scheduler {
-	return scheduler.New("jobs", append([]scheduler.Option{scheduler.WithLogger(logger.Nop()), scheduler.WithConfig(scheduler.Config{})}, opts...)...)
+	return scheduler.New("jobs", append([]scheduler.Option{scheduler.WithConfig(scheduler.Config{})}, opts...)...)
 }
 
 // start initializes and starts s, and returns a function that stops it with

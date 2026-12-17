@@ -50,21 +50,21 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 
 | Folder | Đã xong | Còn lại |
 |---|---|---|
-| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file | Test của fiber |
-| `logger` | Một logger cho cả process, `Close` | Console gọn, tên field (1.3); `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
+| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file, test của fiber | |
+| `logger` | Một logger cho cả process, `Close` | `docs/logging.md` (1.3); `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
 
 **Chưa refactor:**
 
 | Folder | Bỏ `WithLogger` (1.3) | Cấu trúc folder (1.6) |
 |---|---|---|
-| `admin` | Cần | Tách `Config`, `Option` khỏi `admin.go` |
-| `worker` | Cần | Tách `Option` khỏi `worker.go` |
-| `scheduler` | Cần | Tách `Option` khỏi `scheduler.go` |
-| `database/sqldb`, `database/redb` | Cần | Đổi tên `manager.go`, tách `Option` |
-| `messaging` | Cần | Tách `ProcessorOption` khỏi `processor.go` |
-| `messaging/mqtt` | Cần | Đổi tên `client.go`, tách `Option` |
-| `messaging/redisstream` | Cần | Đổi tên `consumer.go`, tách `Option` |
-| `resilience/circuitbreaker` | Cần | Đổi tên `breaker.go`, tách `Config`, `Option` |
+| `admin` | Xong | Tách `Config`, `Option` khỏi `admin.go` |
+| `worker` | Xong | Tách `Option` khỏi `worker.go` |
+| `scheduler` | Xong | Tách `Option` khỏi `scheduler.go` |
+| `database/sqldb`, `database/redb` | Xong | Đổi tên `manager.go`, tách `Option` |
+| `messaging` | Xong | Tách `ProcessorOption` khỏi `processor.go` |
+| `messaging/mqtt` | Xong | Đổi tên `client.go`, tách `Option` |
+| `messaging/redisstream` | Xong | Đổi tên `consumer.go`, tách `Option` |
+| `resilience/circuitbreaker` | Xong | Đổi tên `breaker.go`, tách `Config`, `Option` |
 | `resilience/{bulkhead,ratelimit}` | Không có | Tách `Config` |
 | `resilience/retry` | Không có | Tách `Option` |
 | `observability` | Không có | Tách `Option` khỏi `observability.go`, `Config` khỏi `tracing.go` |
@@ -249,15 +249,15 @@ viết business logic. Không biết transport nào; mỗi transport tự dịch
 
 Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác).
 
-- [ ] Bỏ `WithLogger` và field `log` ở các package còn lại, dùng logger chung:
+- [x] Bỏ `WithLogger` và field `log` ở các package còn lại, dùng logger chung:
       ba transport làm cùng 1.2; `admin`, `worker`, `scheduler`, `sqldb`,
       `redb`, `messaging`, `mqtt`, `redisstream`, `circuitbreaker` làm ở đây.
 - [x] Log trong handler tự có `request_id` khi truyền context của request; key
       trùng thì chỉ ghi một lần (`b3206f9`).
-- [ ] Console gọn: `format: console` mặc định chỉ hiện context field cơ bản,
+- [x] Console gọn: `format: console` mặc định chỉ hiện context field cơ bản,
       có option hiện tất cả. File luôn ghi đủ. `json` và `text` trên stdout
       cũng ghi đủ, vì log agent (Fluentd, Fluent Bit) đọc từ đó.
-- [ ] Thống nhất tên field: `app` dùng `took`, còn transport và `sqldb` dùng
+- [x] Thống nhất tên field: `app` dùng `took`, còn transport và `sqldb` dùng
       `duration`; log của `app` ghi `env`, còn style guide ghi `environment`.
 - [ ] (TODO) Viết `docs/logging.md`: sự kiện nào phải log, level nào, field
       chuẩn nào. `.agents/context/go-style.md` trỏ tới file này.
@@ -266,7 +266,7 @@ Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác)
 
 1. Field cơ bản trên console. Đề xuất: chỉ `request_id`.
 2. Tên field thời lượng. Đề xuất: `duration`.
-3. Tên field môi trường. Đề xuất: `environment`, giống config và style guide.
+3. Tên field môi trường. Đã chốt: `env`.
 
 Đổi tên field (2, 3) làm hỏng query hoặc dashboard đang lọc theo tên cũ, nên
 phải ghi vào CHANGELOG.

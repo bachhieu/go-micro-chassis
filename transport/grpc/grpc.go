@@ -123,7 +123,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	stop := context.AfterFunc(ctx, s.srv.Stop)
 	defer stop()
 
-	logger.Info(ctx, "grpc server listening", "server", s.name, "addr", ln.Addr().String())
+	logger.Info(ctx, "grpc server listening", "module", s.name, "addr", ln.Addr().String())
 	ready()
 	if err := s.srv.Serve(ln); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 		return s.wrap(err)
@@ -138,7 +138,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.srv == nil {
 		return nil
 	}
-	logger.Info(ctx, "grpc server draining", "server", s.name)
+	logger.Info(ctx, "grpc server draining", "module", s.name)
 	done := make(chan struct{})
 	go func() {
 		s.srv.GracefulStop()

@@ -125,9 +125,8 @@ If this file and the code disagree, stop and ask before "fixing" either.
 
 - The process has one logger. Call the package functions:
   `logger.Debug/Info/Warn/Error(ctx, msg, args...)`, or `logger.With(args...)`
-  for fixed attributes. Do not add a `WithLogger` option or a logger
-  parameter; those left outside `app` are being removed
-  (`docs/refactor_plan.md`).
+  for fixed attributes. Do not add a `WithLogger` option, a logger
+  parameter or a `log` field.
 - `app.Instance` adds `service`, `version`, `env` and `instance` to every record
   of the process: do not log other values under these keys.
 - Another backend is a `slog.Handler` installed with `logger.SetDefault`.
@@ -140,8 +139,10 @@ If this file and the code disagree, stop and ask before "fixing" either.
 - Log attributes, not interpolated strings: `log.Info(ctx, "started", "addr", addr)`,
   never `log.Info(ctx, fmt.Sprintf("started %s", addr))`.
 - One log per event, at the layer with the most context.
-- Standard fields: `service`, `version`, `environment`, `module`, `phase`,
-  `request_id`, `trace_id`, `span_id`.
+- Standard fields: `service`, `version`, `env`, `instance`, `request_id`,
+  `trace_id` and `span_id` are added for you. Log `module` (the name of the
+  module: server, consumer, pool, ...), `err` (an error) and `duration` (how
+  long something took) under these names only.
 - Never log: passwords, tokens, API keys, `Authorization`, `Cookie`,
   `Set-Cookie`, request/response bodies (unless explicitly enabled with
   redaction).

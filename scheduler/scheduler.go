@@ -98,7 +98,6 @@ type Scheduler struct {
 	name    string
 	cfg     Config
 	cfgSet  bool
-	log     logger.Logger
 	onError func(ctx context.Context, job string, err error)
 
 	mu    sync.Mutex
@@ -126,15 +125,6 @@ type Option func(*Scheduler)
 // WithConfig sets the config and skips the config section.
 func WithConfig(c Config) Option { return func(s *Scheduler) { s.cfg, s.cfgSet = c, true } }
 
-// WithLogger sets the logger. The default is logger.Default().
-func WithLogger(l logger.Logger) Option {
-	return func(s *Scheduler) {
-		if l != nil {
-			s.log = l
-		}
-	}
-}
-
 // WithErrorHandler calls fn with every failed run: the job error or, for a
 // panic, an *apperr.Error with CodePanic and the stack.
 func WithErrorHandler(fn func(ctx context.Context, job string, err error)) Option {
@@ -144,7 +134,7 @@ func WithErrorHandler(fn func(ctx context.Context, job string, err error)) Optio
 // New returns a scheduler named name; its config section is
 // schedulers.<name>.
 func New(name string, opts ...Option) *Scheduler {
-	s := &Scheduler{name: name, log: logger.Default(), jobs: map[string]*job{}, stop: make(chan struct{})}
+	s := &Scheduler{name: name, jobs: map[string]*job{}, stop: make(chan struct{})}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -339,7 +329,7 @@ func (s *Scheduler) fire(base context.Context, j *job) {
 			j.stats.Skipped++
 			s.mu.Unlock()
 			s.metrics.skipped(base, s, j)
-			s.log.Warn(base, "scheduled job skipped: previous run still running", "scheduler", s.name, "job", j.name)
+			logger.Warn(base, "scheduled job skipped: previous run still running", "module", s.name, "job", j.name)
 			return
 		case OverlapReplace:
 			for r := range j.running {
@@ -368,7 +358,7 @@ func (s *Scheduler) fire(base context.Context, j *job) {
 // run runs j once, recovers a panic and records the result.
 func (s *Scheduler) run(ctx context.Context, j *job, r *run) {
 	defer r.cancel()
-	ctx = logger.WithAttrs(ctx, "scheduler", s.name, "job", j.name)
+	ctx = logger.WithAttrs(ctx, "module", s.name, "job", j.name)
 	begin := time.Now()
 	err := func() (err error) {
 		defer func() {
@@ -398,7 +388,7 @@ func (s *Scheduler) run(ctx context.Context, j *job, r *run) {
 	if pe, ok := errors.AsType[*apperr.Error](err); ok && len(pe.Stack) > 0 {
 		args = append(args, "stack", string(pe.Stack))
 	}
-	s.log.Error(ctx, "scheduled job failed", args...)
+	logger.Error(ctx, "scheduled job failed", args...)
 	if s.onError != nil {
 		s.onError(ctx, j.name, err)
 	}

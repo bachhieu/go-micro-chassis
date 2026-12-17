@@ -7,6 +7,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // backlogTimeout bounds one backlog query, run on each metrics collection.
@@ -57,7 +59,7 @@ func (p *Processor) RegisterBacklog(fn func(ctx context.Context) (Backlog, error
 		defer cancel()
 		b, err := fn(ctx)
 		if err != nil {
-			p.log.Debug(ctx, "consumer backlog query failed", "consumer", p.name, "err", err)
+			logger.Debug(ctx, "consumer backlog query failed", "module", p.name, "err", err)
 			return nil
 		}
 		attrs := metric.WithAttributes(

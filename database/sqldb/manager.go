@@ -89,7 +89,6 @@ type Manager struct {
 	section string
 	cfg     Config
 	cfgSet  bool
-	log     logger.Logger
 	driver  string // replaces every client's database/sql driver; tests use a fake one
 	// minVersions is the minimum schema version per client name.
 	minVersions map[string]int64
@@ -125,15 +124,6 @@ func WithSection(section string) Option {
 // client from DefaultClientConfig.
 func WithConfig(c Config) Option {
 	return func(m *Manager) { m.cfg, m.cfgSet = c, true }
-}
-
-// WithLogger sets the logger. The default is logger.Default().
-func WithLogger(l logger.Logger) Option {
-	return func(m *Manager) {
-		if l != nil {
-			m.log = l
-		}
-	}
 }
 
 // WithMinSchemaVersion makes Init fail with ErrSchemaTooOld unless the
@@ -176,7 +166,7 @@ func WithoutQueryText() Option {
 // NewManager returns a manager that is not the package default: use it
 // where GetClient is not needed, or in tests that run in parallel.
 func NewManager(opts ...Option) *Manager {
-	m := &Manager{section: DefaultSection, log: logger.Default()}
+	m := &Manager{section: DefaultSection}
 	for _, opt := range opts {
 		opt(m)
 	}
@@ -227,7 +217,7 @@ func (m *Manager) Init(ctx context.Context) error {
 	m.mu.Lock()
 	m.clients, m.drivers, m.ready = clients, drivers, true
 	m.mu.Unlock()
-	m.log.Info(ctx, "sql clients ready", "module", m.section, "clients", names)
+	logger.Info(ctx, "sql clients ready", "module", m.section, "clients", names)
 	return nil
 }
 

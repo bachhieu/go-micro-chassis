@@ -13,7 +13,6 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/observability"
 	"github.com/bachhieu/go-micro-chassis/worker"
 )
@@ -34,7 +33,7 @@ func scrape(t *testing.T, h http.Handler) string {
 // test of the package that does.
 func TestExportsChassisMetrics(t *testing.T) {
 	obs := observability.New()
-	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 1, QueueSize: 1, Drain: true}), worker.WithLogger(logger.Nop()))
+	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 1, QueueSize: 1, Drain: true}))
 	a := app.Instance(app.WithName("orders"))
 	_ = a.Register(obs, chassistest.NewFakeModule("db"), pool)
 	stop := chassistest.Start(t, a)

@@ -64,8 +64,8 @@ func New(cfg Config, opts ...Option) (Logger, func() error, error) {
 // flushes and closes the log file, if any; call it on shutdown. It is safe
 // to call more than once.
 //
-// Context attributes (WithAttrs, the OpenTelemetry span) always go to the file; the
-// console gets them as cfg.Context says.
+// The console format shows the context attributes cfg.Context asks for; every
+// other output gets them all.
 func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	o := options{stdout: os.Stdout}
 	for _, opt := range opts {
@@ -107,7 +107,7 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	}
 
 	sinks := newSinkSet(level, r)
-	handlers := multiHandler{&contextHandler{next: h, all: cfg.Context.Enable, keep: cfg.Context.Extend}}
+	handlers := multiHandler{&contextHandler{next: h, all: cfg.Format != "console" || cfg.Context.Enable, keep: cfg.Context.Extend}}
 
 	closeFn := func() error { return nil }
 	if cfg.File.Enabled {

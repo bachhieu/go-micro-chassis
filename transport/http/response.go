@@ -48,7 +48,7 @@ func OKCursor(w http.ResponseWriter, data any, next string) error {
 func Error(w http.ResponseWriter, r *http.Request, err error) {
 	e := contract.From(err)
 	if e.Kind() >= contract.KindInternal {
-		logger.Error(r.Context(), "http request failed", "error", err)
+		logger.Error(r.Context(), "http request failed", "err", err)
 	}
 	_ = write(w, int(e.Kind()), contract.Fail(e)) // a code and a message always encode
 }

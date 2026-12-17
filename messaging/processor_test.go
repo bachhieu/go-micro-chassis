@@ -16,7 +16,6 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/contract"
-	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/messaging"
 	"github.com/bachhieu/go-micro-chassis/resilience/retry"
 )
@@ -32,7 +31,7 @@ func config(deadLetter string) messaging.ConsumerConfig {
 
 func newProcessor(t *testing.T, h messaging.Handler, cfg messaging.ConsumerConfig, opts ...messaging.ProcessorOption) *messaging.Processor {
 	t.Helper()
-	p, err := messaging.NewProcessor("test", "orders", h, cfg, append([]messaging.ProcessorOption{messaging.WithLogger(logger.Nop())}, opts...)...)
+	p, err := messaging.NewProcessor("test", "orders", h, cfg, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

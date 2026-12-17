@@ -62,7 +62,6 @@ type Consumer struct {
 	handler  messaging.Handler
 	cfg      Config
 	cfgSet   bool
-	log      logger.Logger
 	client   redis.UniversalClient // WithClient, else redb.GetClient in Init
 	procOpts []messaging.ProcessorOption
 
@@ -87,15 +86,6 @@ func WithConfig(c Config) Option {
 	return func(cs *Consumer) { cs.cfg, cs.cfgSet = c, true }
 }
 
-// WithLogger sets the logger; the default is logger.Default().
-func WithLogger(l logger.Logger) Option {
-	return func(cs *Consumer) {
-		if l != nil {
-			cs.log = l
-		}
-	}
-}
-
 // WithClient reads with client instead of the redb client named in the
 // config.
 func WithClient(client redis.UniversalClient) Option {
@@ -112,7 +102,7 @@ func WithProcessorOptions(opts ...messaging.ProcessorOption) Option {
 // entry; its config section is consumers.<name>.
 func NewConsumer(name string, handler messaging.Handler, opts ...Option) *Consumer {
 	c := &Consumer{
-		name: name, handler: handler, cfg: DefaultConfig(), log: logger.Default(),
+		name: name, handler: handler, cfg: DefaultConfig(),
 		stopping: make(chan struct{}), fetching: make(chan struct{}),
 	}
 	for _, opt := range opts {
@@ -157,7 +147,7 @@ func (c *Consumer) Init(ctx context.Context) error {
 	}
 
 	proc, err := messaging.NewProcessor(system, c.name, c.handler, cfg.ConsumerConfig,
-		append([]messaging.ProcessorOption{messaging.WithLogger(c.log)}, c.procOpts...)...)
+		c.procOpts...)
 	if err != nil {
 		return fmt.Errorf("redisstream %s: %w", c.name, err)
 	}
@@ -215,7 +205,7 @@ func (c *Consumer) Start(ctx context.Context, ready func()) error {
 	if c.cfg.ClaimIdle > 0 {
 		g.Go(app.Safe(func() error { return c.claimLoop(fetchCtx) }))
 	}
-	c.log.Info(ctx, "consumer started", "consumer", c.name, "stream", c.cfg.Stream,
+	logger.Info(ctx, "consumer started", "module", c.name, "stream", c.cfg.Stream,
 		"group", c.cfg.Group, "member", c.cfg.Consumer)
 	ready()
 	return g.Wait() //nolint:wrapcheck // panics recovered by app.Safe
@@ -354,7 +344,7 @@ func (c *Consumer) claim(ctx context.Context) (int64, error) {
 			c.poison(ctx, msg)
 			continue
 		}
-		c.log.Info(ctx, "claimed pending message", "consumer", c.name, "message_id", msg.ID, "delivery", msg.Delivery)
+		logger.Info(ctx, "claimed pending message", "module", c.name, "message_id", msg.ID, "delivery", msg.Delivery)
 		if err := c.disp.Submit(ctx, msg); err != nil {
 			return 0, nil //nolint:nilerr // stopping: the entry stays pending
 		}
@@ -369,7 +359,7 @@ func (c *Consumer) poison(ctx context.Context, msg *messaging.Message) {
 	if c.cfg.DeadLetter != "" {
 		outcome = messaging.DeadLetter
 	}
-	c.log.Error(ctx, "message delivered too often, not handled", "consumer", c.name,
+	logger.Error(ctx, "message delivered too often, not handled", "module", c.name,
 		"message_id", msg.ID, "outcome", outcome.String(), "err", err)
 	c.settle(ctx, msg, outcome, err)
 }
@@ -377,7 +367,7 @@ func (c *Consumer) poison(ctx context.Context, msg *messaging.Message) {
 func (c *Consumer) fail(ctx context.Context, op string, err error) {
 	err = fmt.Errorf("redisstream %s: %s %s: %w", c.name, op, c.cfg.Stream, err)
 	c.setErr(err)
-	c.log.Warn(ctx, "consumer "+op+" failed", "consumer", c.name, "err", err)
+	logger.Warn(ctx, "consumer "+op+" failed", "module", c.name, "err", err)
 	select {
 	case <-ctx.Done():
 	case <-time.After(retryWait):
@@ -402,7 +392,7 @@ func (c *Consumer) settle(ctx context.Context, msg *messaging.Message, outcome m
 		return
 	}
 	if err != nil {
-		c.log.Error(ctx, "settling message failed: it stays pending and is claimed again",
-			"consumer", c.name, "message_id", msg.ID, "outcome", outcome.String(), "err", err)
+		logger.Error(ctx, "settling message failed: it stays pending and is claimed again",
+			"module", c.name, "message_id", msg.ID, "outcome", outcome.String(), "err", err)
 	}
 }

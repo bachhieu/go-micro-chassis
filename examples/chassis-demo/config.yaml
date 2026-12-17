@@ -31,12 +31,14 @@ log:
   redact_keys: [] # extra keys printed as [REDACTED] (password, token, ... always are)
   sampling: # keep 1 in 10 access logs; warnings and errors are always kept
     messages: ["http request"]
-    every: 10
-  context:
-    enable: true # context values (trace_id, span_id, request_id, ...) on every record
-    extend: [] # console format with enable: false shows only these keys
+    every: 1
+  context: # what the console format shows of chassis, service, version, env, instance, trace_id, span_id, request_id, ...
+    enable: false # true: all of them, as the other formats and the file always do
+    extend: [request_id] # those shown when enable is false
   file:
-    enabled: false
+    enabled: true # true: logs also to a rotated file, see below
+    level: info
+    path: logs/chassis-demo.log
 
 # --- OpenTelemetry: traces, metrics, logs. ----------------------------------
 observability:
@@ -46,7 +48,7 @@ observability:
     endpoint: http://127.0.0.1:14317 # Jaeger of make dev-up
     sampling_ratio: 1 # share of new traces kept; callers' decisions are kept
   metrics:
-    enabled: true # Jaeger takes no metrics: scrape /metrics on the admin server
+    enabled: false # Jaeger takes no metrics: scrape /metrics on the admin server
     protocol: grpc
     endpoint: http://127.0.0.1:14317
     interval: 30s
@@ -105,7 +107,7 @@ schedulers:
 
 # --- Servers, one section per transport name. -------------------------------
 servers:
-  http: # public API and the probes /healthz, /startupz, /readyz
+  api: # public API and the probes /healthz, /startupz, /readyz
     addr: ":8088"
     read_header_timeout: 5s
     read_timeout: 30s

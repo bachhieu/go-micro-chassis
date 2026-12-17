@@ -111,7 +111,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	stop := context.AfterFunc(ctx, func() { _ = s.srv.Close() })
 	defer stop()
 
-	logger.Info(ctx, "http server listening", "server", s.name, "addr", ln.Addr().String())
+	logger.Info(ctx, "http server listening", "module", s.name, "addr", ln.Addr().String())
 	ready()
 	if err := s.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return s.wrap(err)
@@ -125,7 +125,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.srv == nil {
 		return nil
 	}
-	logger.Info(ctx, "http server draining", "server", s.name)
+	logger.Info(ctx, "http server draining", "module", s.name)
 	if err := s.srv.Shutdown(ctx); err != nil {
 		_ = s.srv.Close()
 		return s.wrap(err)

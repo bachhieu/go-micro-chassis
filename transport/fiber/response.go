@@ -53,7 +53,7 @@ func ErrorHandler(c fiber.Ctx, err error) error {
 	}
 	e := contract.From(err)
 	if e.Kind() >= contract.KindInternal {
-		logger.Error(c.Context(), "http request failed", "error", err)
+		logger.Error(c.Context(), "http request failed", "err", err)
 	}
 	return c.Status(int(e.Kind())).JSON(contract.Fail(e)) //nolint:wrapcheck // fiber answers it
 }

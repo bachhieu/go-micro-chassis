@@ -371,7 +371,6 @@ func TestTracing(t *testing.T) {
 	var logs bytes.Buffer
 	cfg := logger.DefaultConfig()
 	cfg.Format = "json"
-	cfg.Context.Enable = true
 	log, closeLog, err := logger.NewSlog(cfg, logger.WithStdout(&logs))
 	if err != nil {
 		t.Fatal(err)

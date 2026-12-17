@@ -277,6 +277,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `app.Validator` and `app.HealthChecker` are removed. A module without
   anything to validate or check returns nil. The health report lists every
   module that runs.
+- **Breaking:** `WithLogger` is removed from `admin`, `worker`, `scheduler`,
+  `database/sqldb`, `database/redb`, `messaging`, `messaging/mqtt`,
+  `messaging/redisstream` and `resilience/circuitbreaker`: they log with the
+  logger of the process, which `logger.SetDefault` replaces.
+- **Breaking:** one name per log field in every module. `took` and `started_in`
+  are now `duration`; `error` is `err`; `server`, `consumer`, `pool`, `scheduler`
+  and `check` are `module`. The labels of the metrics do not change.
+- **Breaking:** the console log format hides the attributes every record repeats
+  (`chassis`, `service`, `version`, `env`, `instance`) and those of the context
+  except `request_id`. `log.context.enable: true` shows them all and
+  `log.context.extend` some. The setting no longer applies to `json` and `text`,
+  which always write everything.
 - **Breaking:** the process has one logger. `logger.Debug/Info/Warn/Error`
   and `logger.With` write with it, and `logger.SetDefault` replaces it.
   `app.Instance` adds `service`, `version`, `env` and `instance` to every record of

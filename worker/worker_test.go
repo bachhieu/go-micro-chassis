@@ -1,8 +1,11 @@
 package worker_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,7 +22,12 @@ import (
 	"github.com/bachhieu/go-micro-chassis/worker"
 )
 
-func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
+func TestMain(m *testing.M) {
+	// The default handler of slog cannot be restored once replaced: start
+	// from another one, which also keeps the output quiet.
+	logger.SetDefault(slog.New(slog.DiscardHandler))
+	chassistest.VerifyTestMain(m)
+}
 
 // start initializes and starts p, and returns a function that stops it
 // with ctx and returns the result of Stop.
@@ -42,7 +50,27 @@ func start(t *testing.T, p *worker.Pool) (stop func(ctx context.Context) error) 
 }
 
 func newPool(cfg worker.Config, opts ...worker.Option) *worker.Pool {
-	return worker.New("jobs", append([]worker.Option{worker.WithConfig(cfg), worker.WithLogger(logger.Nop())}, opts...)...)
+	return worker.New("jobs", append([]worker.Option{worker.WithConfig(cfg)}, opts...)...)
+}
+
+// Not parallel: it replaces the logger of the process.
+func TestFailureIsLogged(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { logger.SetDefault(prev) })
+	p := newPool(worker.Config{Size: 1, QueueSize: 1, Drain: true})
+	stop := start(t, p)
+
+	var logs bytes.Buffer                                        // read once the pool has stopped
+	logger.SetDefault(slog.New(slog.NewTextHandler(&logs, nil))) // after New: the pool follows it
+	if err := p.Submit(context.Background(), func(context.Context) error { return errors.New("smtp down") }); err != nil {
+		t.Fatal(err)
+	}
+	if err := stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if want := `level=ERROR msg="worker task failed" module=jobs err="smtp down"`; !strings.Contains(logs.String(), want) {
+		t.Errorf("log = %s, want %s", logs.String(), want)
+	}
 }
 
 func TestTasksKeepValuesNotCancellation(t *testing.T) {
@@ -267,7 +295,7 @@ func TestConfigSection(t *testing.T) {
 			}
 			t.Cleanup(config.ReplaceCfg(c))
 
-			p := worker.New("jobs", worker.WithLogger(logger.Nop()))
+			p := worker.New("jobs")
 			err = p.Init(context.Background())
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Init = %v, wantErr %v", err, tt.wantErr)

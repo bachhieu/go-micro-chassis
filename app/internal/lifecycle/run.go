@@ -62,7 +62,7 @@ func (l *Lifecycle) Start(ctx context.Context) *apperr.Error {
 	// After Init, so a metrics SDK installed by a module (observability) is
 	// the provider used.
 	l.metrics.Start(ctx, moduleStates(), l.Snapshot)
-	logger.Info(ctx, "app running", "started_in", time.Since(begin).Round(time.Millisecond))
+	logger.Info(ctx, "app running", "duration", time.Since(begin).Round(time.Millisecond))
 	return nil
 }
 
@@ -104,7 +104,7 @@ func (l *Lifecycle) initAll(ctx context.Context) *apperr.Error {
 		}
 		m.initialized = true
 		l.setModuleState(m, moduleInitialized)
-		logger.Info(ctx, "module initialized", "module", m.name, "took", took.Round(time.Microsecond))
+		logger.Info(ctx, "module initialized", "module", m.name, "duration", took.Round(time.Microsecond))
 	}
 
 	return nil
@@ -134,7 +134,7 @@ func (l *Lifecycle) startAll(ctx context.Context) *apperr.Error {
 		l.setModuleState(m, moduleRunning)
 		l.addCheck(m)
 		l.metrics.RecordStartup(m.name, m.startupTook)
-		logger.Info(ctx, "module ready", "module", m.name, "took", m.startupTook.Round(time.Microsecond))
+		logger.Info(ctx, "module ready", "module", m.name, "duration", m.startupTook.Round(time.Microsecond))
 	}
 	return nil
 }

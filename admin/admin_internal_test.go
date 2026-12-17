@@ -4,14 +4,12 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestDefaultAddrIsLocalhost(t *testing.T) {
 	t.Parallel()
 
-	s := New(nil, WithConfig(Config{}), WithLogger(logger.Nop()))
+	s := New(nil, WithConfig(Config{}))
 	if err := s.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}

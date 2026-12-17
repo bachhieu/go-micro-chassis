@@ -11,7 +11,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/admin"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
@@ -75,8 +74,7 @@ func TestEndpoints(t *testing.T) {
 	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "chassis_module_up 1\n") })
 	s := admin.New(prober{ok: true},
 		admin.WithConfig(admin.Config{Addr: "127.0.0.1:0"}),
-		admin.WithHandler("GET /metrics", metrics),
-		admin.WithLogger(logger.Nop()))
+		admin.WithHandler("GET /metrics", metrics))
 	base := serve(t, s)
 
 	tests := []struct {
@@ -110,7 +108,7 @@ func TestEndpoints(t *testing.T) {
 func TestUnhealthyProbes(t *testing.T) {
 	t.Parallel()
 
-	s := admin.New(prober{ok: false}, admin.WithConfig(admin.Config{Addr: "127.0.0.1:0"}), admin.WithLogger(logger.Nop()))
+	s := admin.New(prober{ok: false}, admin.WithConfig(admin.Config{Addr: "127.0.0.1:0"}))
 	base := serve(t, s)
 	for _, path := range []string{"/healthz", "/startupz", "/readyz"} {
 		if code, _ := get(t, base+path); code != http.StatusServiceUnavailable {
@@ -122,7 +120,7 @@ func TestUnhealthyProbes(t *testing.T) {
 func TestPprof(t *testing.T) {
 	t.Parallel()
 
-	s := admin.New(prober{ok: true}, admin.WithConfig(admin.Config{Addr: "127.0.0.1:0", Pprof: true}), admin.WithLogger(logger.Nop()))
+	s := admin.New(prober{ok: true}, admin.WithConfig(admin.Config{Addr: "127.0.0.1:0", Pprof: true}))
 	base := serve(t, s)
 	if code, body := get(t, base+"/debug/pprof/"); code != 200 || !strings.Contains(body, "goroutine") {
 		t.Errorf("GET /debug/pprof/ = %d, want the pprof index", code)

@@ -112,7 +112,7 @@ func (c Config) LogValue() slog.Value {
 	}
 	add("name", c.Name)
 	add("version", c.Version)
-	add("environment", c.Environment)
+	add("env", c.Environment)
 	add("datacenter", c.Datacenter)
 	add("node", c.Node)
 	add("hostname", c.Hostname)

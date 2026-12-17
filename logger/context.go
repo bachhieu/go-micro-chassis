@@ -34,10 +34,15 @@ func attrsFrom(ctx context.Context) []slog.Attr {
 	return attrs
 }
 
+// processKeys are the attributes of the process, the same on every record: Init
+// adds chassis, app.Instance the others (SetAttrs).
+var processKeys = []string{"chassis", "service", "version", "env", "instance"}
+
 // contextHandler adds the trace and span ID of the OpenTelemetry span in the
 // context, and the attributes stored by WithAttrs, to each record: all of
 // them, or only those whose key is in keep when all is false. An attribute
-// the record already has is not added twice: the record wins.
+// the record already has is not added twice: the record wins. The attributes of
+// the process (processKeys) follow the same choice.
 type contextHandler struct {
 	next    slog.Handler
 	all     bool
@@ -92,6 +97,11 @@ func hasAttr(r slog.Record, key string) bool {
 }
 
 func (h *contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	if !h.all {
+		attrs = slices.DeleteFunc(slices.Clone(attrs), func(a slog.Attr) bool {
+			return slices.Contains(processKeys, a.Key) && !h.wants(a.Key)
+		})
+	}
 	return &contextHandler{next: h.next.WithAttrs(attrs), all: h.all, keep: h.keep, noTrace: h.noTrace}
 }
 

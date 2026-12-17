@@ -119,7 +119,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if fa == nil {
 		return nil
 	}
-	logger.Info(ctx, "fiber server draining")
+	logger.Info(ctx, "fiber server draining", "module", s.Name())
 	if err := fa.ShutdownWithContext(ctx); err != nil && !errors.Is(err, fiber.ErrNotRunning) {
 		return fmt.Errorf("fiber server: %w", err)
 	}

@@ -61,7 +61,7 @@ func TestInitDurationIsLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for line := range strings.Lines(logs.String()) {
-		if strings.Contains(line, `msg="module initialized"`) && strings.Contains(line, "module=db took=") {
+		if strings.Contains(line, `msg="module initialized"`) && strings.Contains(line, "module=db duration=") {
 			return
 		}
 	}

@@ -31,7 +31,7 @@ func TestSinkGetsRedactedRecordsWithContextAttrs(t *testing.T) {
 
 	cfg := logger.DefaultConfig()
 	cfg.RedactKeys = []string{"otp"}
-	cfg.Context.Enable = false // the console shows no context attrs; the sink gets them all
+	cfg.Format, cfg.Context = "console", logger.ContextConfig{} // the console shows no context attrs; the sink gets them all
 	l, console, sink, _ := newSinkLogger(t, cfg)
 
 	ctx := logger.WithAttrs(withSpan(t, "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"), "request_id", "r-1")

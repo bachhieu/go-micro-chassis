@@ -59,7 +59,6 @@ type Server struct {
 	handlers []route
 	cfg      Config
 	cfgSet   bool
-	log      logger.Logger
 
 	http *httpserver.Server // built by Init
 }
@@ -93,19 +92,9 @@ func WithConfig(c Config) Option {
 	return func(s *Server) { s.cfg, s.cfgSet = c, true }
 }
 
-// WithLogger sets the logger of the pprof warning. The HTTP server logs with
-// the logger of the process.
-func WithLogger(l logger.Logger) Option {
-	return func(s *Server) {
-		if l != nil {
-			s.log = l
-		}
-	}
-}
-
 // New returns an admin server answering the probes from p (pass the app).
 func New(p health.Prober, opts ...Option) *Server {
-	s := &Server{name: "admin", prober: p, log: logger.Default()}
+	s := &Server{name: "admin", prober: p}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -138,7 +127,7 @@ func (s *Server) Init(ctx context.Context) error {
 		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
 		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
-		s.log.Warn(ctx, "pprof enabled on the admin server", "server", s.name, "addr", cfg.Addr)
+		logger.Warn(ctx, "pprof enabled on the admin server", "module", s.name, "addr", cfg.Addr)
 	}
 
 	httpCfg := httpserver.DefaultConfig()

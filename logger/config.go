@@ -18,17 +18,22 @@ type Config struct {
 	File FileConfig `koanf:"file"`
 	// Sampling keeps one in N records of high-volume messages.
 	Sampling SamplingConfig `koanf:"sampling"`
-	// Context chooses which context attributes (WithAttrs, the OpenTelemetry span) the
-	// console shows. The log file always gets all of them.
+	// Context chooses which context attributes the console format shows.
 	Context ContextConfig `koanf:"context"`
 }
 
-// ContextConfig is the "context" part of the log section.
+// ContextConfig is the "context" part of the log section. It keeps the lines of
+// the console format short: the json and text formats, the log file and the
+// sinks always get every attribute.
+//
+// The context attributes are those that say where a record comes from: chassis,
+// service, version, env and instance of the process, the trace and span ID, and
+// what WithAttrs stored in the context.
 type ContextConfig struct {
-	// Enable adds every context attribute to console records.
+	// Enable shows all of them.
 	Enable bool `koanf:"enable"`
-	// Extend lists context attribute keys the console shows even when
-	// Enable is false, e.g. [request_id, trace_id].
+	// Extend lists those shown when Enable is false, such as
+	// [request_id, trace_id].
 	Extend []string `koanf:"extend"`
 }
 
@@ -49,12 +54,13 @@ type FileConfig struct {
 }
 
 // DefaultConfig returns the defaults used by Init: info level, JSON to
-// stdout, no file (when enabled: info level, JSON).
+// stdout, no file (when enabled: info level, JSON). The console format shows
+// only request_id of the context attributes.
 func DefaultConfig() Config {
 	return Config{
 		Level:   "info",
 		Format:  "json",
-		Context: ContextConfig{Enable: true},
+		Context: ContextConfig{Extend: []string{"request_id"}},
 		File: FileConfig{
 			Level:      "info",
 			Format:     "json",

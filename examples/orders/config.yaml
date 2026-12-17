@@ -13,9 +13,9 @@ log:
   sampling: # keep 1 in 10 access logs; warnings and errors are always kept
     messages: ["http request"]
     every: 10
-  context:
-    enable: true # false: console shows only the keys in extend
-    extend: []
+  context: # what the console format shows of chassis, service, version, env, instance, trace_id, span_id, request_id, ...
+    enable: false # true: all of them, as the other formats and the file always do
+    extend: [request_id] # those shown when enable is false
 
 sql: # database/sqldb: required, the service cannot run without it
   clients:

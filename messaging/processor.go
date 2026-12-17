@@ -97,15 +97,6 @@ func (o Outcome) String() string {
 // ProcessorOption configures a Processor.
 type ProcessorOption func(*Processor)
 
-// WithLogger sets the logger; the default is logger.Default().
-func WithLogger(l logger.Logger) ProcessorOption {
-	return func(p *Processor) {
-		if l != nil {
-			p.log = l
-		}
-	}
-}
-
 // WithTracerProvider sets the tracer provider; the default is the global
 // one.
 func WithTracerProvider(tp trace.TracerProvider) ProcessorOption {
@@ -134,7 +125,6 @@ type Processor struct {
 	handler Handler
 	cfg     ConsumerConfig
 
-	log  logger.Logger
 	tp   trace.TracerProvider
 	mp   metric.MeterProvider
 	prop propagation.TextMapPropagator
@@ -153,7 +143,7 @@ func NewProcessor(system, name string, handler Handler, cfg ConsumerConfig, opts
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("messaging: consumer %s: %w", name, err)
 	}
-	p := &Processor{system: system, name: name, handler: handler, cfg: cfg, log: logger.Default()}
+	p := &Processor{system: system, name: name, handler: handler, cfg: cfg}
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -211,7 +201,7 @@ func (p *Processor) Process(ctx context.Context, msg *Message) (Outcome, error) 
 		last = p.call(ctx, msg)
 		return last
 	}, retry.WithOnRetry(func(attempt int, err error, wait time.Duration) {
-		p.log.Warn(ctx, "message handler failed, retrying", "consumer", p.name,
+		logger.Warn(ctx, "message handler failed, retrying", "module", p.name,
 			"topic", msg.Topic, "message_id", msg.ID, "attempt", attempt, "wait", wait, "err", err)
 	}))
 
@@ -223,16 +213,16 @@ func (p *Processor) Process(ctx context.Context, msg *Message) (Outcome, error) 
 	case err == nil:
 	case ctx.Err() != nil:
 		outcome = Abandon
-		p.log.Warn(ctx, "message abandoned: consumer stopping", "consumer", p.name,
+		logger.Warn(ctx, "message abandoned: consumer stopping", "module", p.name,
 			"topic", msg.Topic, "message_id", msg.ID, "err", err)
 	case p.cfg.DeadLetter != "":
 		outcome = DeadLetter
-		p.log.Error(ctx, "message handler gave up, dead-lettering", "consumer", p.name, "topic", msg.Topic,
+		logger.Error(ctx, "message handler gave up, dead-lettering", "module", p.name, "topic", msg.Topic,
 			"message_id", msg.ID, "attempts", attempts, "dead_letter", p.cfg.DeadLetter, "err", err)
 	default:
 		outcome = Drop
-		p.log.Error(ctx, "message handler gave up, message dropped: no dead_letter configured",
-			"consumer", p.name, "topic", msg.Topic, "message_id", msg.ID, "attempts", attempts, "err", err)
+		logger.Error(ctx, "message handler gave up, message dropped: no dead_letter configured",
+			"module", p.name, "topic", msg.Topic, "message_id", msg.ID, "attempts", attempts, "err", err)
 	}
 
 	if err != nil {
