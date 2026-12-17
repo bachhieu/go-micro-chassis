@@ -205,6 +205,15 @@ func TestInitRejectsBadConfig(t *testing.T) {
 	}
 }
 
+func TestServeLogsItsAddress(t *testing.T) {
+	logs := recordLogs(t)
+	s, _ := start(t, nil, nil)
+	got := logs.String()
+	if !strings.Contains(got, "fiber server listening") || !strings.Contains(got, "addr="+s.Addr()) {
+		t.Errorf("logs = %s", got)
+	}
+}
+
 func TestServeOnUsedPortIsNotReady(t *testing.T) {
 	ln := listen(t)
 	defer ln.Close()

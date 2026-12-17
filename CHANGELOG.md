@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Slow logs, at warn level and never sampled. `servers.<name>.slow_threshold`
   (1s) marks an http, fiber or unary grpc request that took this long with
   `slow=true` in the access log, and logs it even with `access_log: false`.
-  `sql.clients.<name>.slow_threshold` (500ms) logs "slow query" with the text
+  `sql.<name>.slow_threshold` (400ms) logs "slow query" with the text
   of the statement, without its arguments. 0 turns either off.
 - `servers.<name>.access_log: false` turns the access log of an http, fiber or
   grpc server off. It is on by default.
@@ -172,7 +172,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `InstallClientManager` installs the default manager and returns it as a
   module; `GetClient(name)` fails with `ErrClientNotFound`,
   `ErrClientNotReady` (before Init, after Stop) or `ErrManagerNotInstalled`.
-  Config `sql.clients.<name>` (`driver`, `dsn` as a `config.Secret`, pool limits,
+  Config `sql.<name>` (`driver`, `dsn` as a `config.Secret`, pool limits,
   `connect_timeout`); Init pings every client, Stop closes them, `Check`
   pings them for health, replacing pooled connections the server has
   dropped (restart, failover) instead of reporting them unhealthy.
@@ -188,7 +188,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ErrSchemaTooOld` when the database is behind the code.
 - `database/redb` (package `redb`, own Go module): the same manager
   for go-redis `UniversalClient` (single node, cluster or Sentinel), config
-  `redis.clients.<name>`.
+  `redis.<name>`.
 - `compose.yaml` with PostgreSQL, MySQL and Redis for local development;
   `make dev-up` / `make dev-down` start and remove them, and
   `make test-integration` runs the `integration` build tag tests of every
@@ -227,6 +227,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `config.UnmarshalKey` panicked when a field of type `map[string]any` was nil by
   default and the section set it.
+- `transport/fiber` logs "fiber server listening" with its address, as http and
+  grpc do.
 - `transport/fiber` is ready only once its port is bound: with the port in use,
   the app no longer reports that it runs.
 - `transport/fiber`: the request ID kept by a task after the response is no
@@ -244,6 +246,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the clients of `sqldb` and `redb` sit directly under their
+  section: `sql.<name>` and `redis.<name>` instead of `sql.clients.<name>` and
+  `redis.clients.<name>`. A config with the old level fails at startup.
 - **Breaking:** a process has one App: `app.Instance` replaces `app.New` and
   returns the same App on every call. An App runs once, so a test binary can
   run one App.

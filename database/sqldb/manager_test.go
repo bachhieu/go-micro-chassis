@@ -101,12 +101,12 @@ func clients(names ...string) Config {
 
 func TestInitReadsClientsWithDefaults(t *testing.T) {
 	c, err := config.New(config.WithOverrides(map[string]any{
-		"sql.clients.master.driver":         "postgres",
-		"sql.clients.master.dsn":            "dsn-master",
-		"sql.clients.master.max_open_conns": 3,
-		"sql.clients.master.max_idle_conns": 2,
-		"sql.clients.replica.driver":        "mysql",
-		"sql.clients.replica.dsn":           "dsn-replica",
+		"sql.master.driver":         "postgres",
+		"sql.master.dsn":            "dsn-master",
+		"sql.master.max_open_conns": 3,
+		"sql.master.max_idle_conns": 2,
+		"sql.replica.driver":        "mysql",
+		"sql.replica.dsn":           "dsn-replica",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -137,13 +137,14 @@ func TestInitRejectsInvalidConfig(t *testing.T) {
 		want      string
 	}{
 		{"no clients", map[string]any{"other.key": 1}, "no clients configured"},
-		{"unknown section key", map[string]any{"sql.other": 1}, "invalid keys: other"},
-		{"missing dsn", map[string]any{"sql.clients.master.driver": "mysql"}, "dsn is required"},
-		{"unknown driver", map[string]any{"sql.clients.master.driver": "oracle", "sql.clients.master.dsn": "x"}, "driver must be"},
-		{"missing driver", map[string]any{"sql.clients.master.dsn": "x"}, "driver must be"},
-		{"idle above open", map[string]any{"sql.clients.master.driver": "postgres", "sql.clients.master.dsn": "x", "sql.clients.master.max_open_conns": 1, "sql.clients.master.max_idle_conns": 2}, "max_idle_conns (2)"},
-		{"unknown key", map[string]any{"sql.clients.master.driver": "postgres", "sql.clients.master.dsn": "x", "sql.clients.master.max_conns": 2}, "max_conns"},
-		{"zero connect timeout", map[string]any{"sql.clients.master.driver": "postgres", "sql.clients.master.dsn": "x", "sql.clients.master.connect_timeout": "0s"}, "connect_timeout"},
+		{"not a client", map[string]any{"sql.timeout": "5s"}, "sql.timeout: driver must be"},
+		{"old clients level", map[string]any{"sql.clients.master.dsn": "x"}, `"sql.clients"`},
+		{"missing dsn", map[string]any{"sql.master.driver": "mysql"}, "dsn is required"},
+		{"unknown driver", map[string]any{"sql.master.driver": "oracle", "sql.master.dsn": "x"}, "driver must be"},
+		{"missing driver", map[string]any{"sql.master.dsn": "x"}, "driver must be"},
+		{"idle above open", map[string]any{"sql.master.driver": "postgres", "sql.master.dsn": "x", "sql.master.max_open_conns": 1, "sql.master.max_idle_conns": 2}, "max_idle_conns (2)"},
+		{"unknown key", map[string]any{"sql.master.driver": "postgres", "sql.master.dsn": "x", "sql.master.max_conns": 2}, "max_conns"},
+		{"zero connect timeout", map[string]any{"sql.master.driver": "postgres", "sql.master.dsn": "x", "sql.master.connect_timeout": "0s"}, "connect_timeout"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

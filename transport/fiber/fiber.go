@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 
 	fiberotel "github.com/gofiber/contrib/v3/otel"
@@ -105,6 +106,9 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	cfg := fiber.ListenConfig{
 		DisableStartupMessage: true,
 		GracefulContext:       ctx,
+		ListenerAddrFunc: func(addr net.Addr) {
+			logger.Info(ctx, "fiber server listening", "module", s.Name(), "addr", addr.String())
+		},
 		BeforeServeFunc: func(*fiber.App) error { // the port is bound
 			ready()
 			return nil

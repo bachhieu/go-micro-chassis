@@ -59,29 +59,27 @@ observability:
 
 # --- PostgreSQL (database/sqldb): required. ---------------------------------
 sql:
-  clients:
-    orders:
-      driver: postgres # postgres | mysql
-      dsn: ${env:DEMO_DB_DSN} # holds the password: always a reference
-      max_open_conns: 10
-      max_idle_conns: 5
-      conn_max_lifetime: 30m
-      conn_max_idle_time: 5m
-      connect_timeout: 5s # first ping in Init
-      slow_threshold: 500ms # a slower statement is logged as a warning; 0: off
+  orders:
+    driver: postgres # postgres | mysql
+    dsn: ${env:DEMO_DB_DSN} # holds the password: always a reference
+    max_open_conns: 10
+    max_idle_conns: 5
+    conn_max_lifetime: 30m
+    conn_max_idle_time: 5m
+    connect_timeout: 5s # first ping in Init
+    slow_threshold: 400ms # a slower statement is logged as a warning; 0: off
 
 # --- Redis (database/redb): optional cache. ---------------------------------
 redis:
-  clients:
-    cache:
-      addrs: ["127.0.0.1:16379"]
-      password: ${env:DEMO_REDIS_PASSWORD}
-      db: 0
-      pool_size: 10
-      dial_timeout: 1s
-      read_timeout: 500ms
-      write_timeout: 500ms
-      connect_timeout: 2s # first ping in Init
+  cache:
+    addrs: ["127.0.0.1:16379"]
+    password: ${env:DEMO_REDIS_PASSWORD}
+    db: 0
+    pool_size: 10
+    dial_timeout: 1s
+    read_timeout: 500ms
+    write_timeout: 500ms
+    connect_timeout: 2s # first ping in Init
 
 # --- Business settings of the service. --------------------------------------
 orders:

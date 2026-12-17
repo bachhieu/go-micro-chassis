@@ -18,21 +18,19 @@ log:
     extend: [request_id] # those shown when enable is false
 
 sql: # database/sqldb: required, the service cannot run without it
-  clients:
-    orders:
-      driver: postgres
-      dsn: ${env:ORDERS_DB_DSN}
-      max_open_conns: 10
-      max_idle_conns: 5
-      connect_timeout: 5s
+  orders:
+    driver: postgres
+    dsn: ${env:ORDERS_DB_DSN}
+    max_open_conns: 10
+    max_idle_conns: 5
+    connect_timeout: 5s
 
 redis: # database/redb: optional cache, the service runs degraded without it
-  clients:
-    cache:
-      addrs: ["127.0.0.1:16379"]
-      password: ${env:ORDERS_REDIS_PASSWORD}
-      dial_timeout: 1s
-      connect_timeout: 2s
+  cache:
+    addrs: ["127.0.0.1:16379"]
+    password: ${env:ORDERS_REDIS_PASSWORD}
+    dial_timeout: 1s
+    connect_timeout: 2s
 
 orders:
   cache_ttl: 1m # how long GET /orders/{id} answers from the cache
