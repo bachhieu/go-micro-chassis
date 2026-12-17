@@ -210,9 +210,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that ignore lumberjack's file goroutine.
 - `App.Running()`: closed once every module is ready; `Running` and `Done`
   are part of `app.Application`.
+- Command `cmd/chassis`: `generate http-handler|consumer|migration`,
+  `config docs`, `doctor`, `completion bash` and `version`. There is no
+  `new`: the service template is not made yet.
+- `chassistest.RunModuleContract` checks that a module behaves as the app
+  expects. Every module of the chassis runs it.
+- `docs/guide` (quick start, concepts, recipes, testing, local development,
+  operations, security, adoption, releasing) and `docs/reference/config.md`,
+  generated from the config structs. The Go programs in them are compiled by
+  a test.
+- `make dev` (hot reload), `dev-seed`, `dev-logs`, `bench-compare`, `soak`,
+  `docs`, `docs-diff`, `api-diff`, `sbom`, `licenses` and `release-check`.
+- A workflow that checks a release tag and drafts its release with an SBOM.
+- `examples/chassis-demo/kubernetes.yaml`: sample manifests.
+- Benchmarks of the lifecycle and of the HTTP middleware, with a baseline in
+  `docs/benchmarks`.
 
 ### Fixed
 
+- `observability`: a collector that is down no longer fails the shutdown. The
+  last flush takes at most 5s (before: 10s per signal), what could not be
+  exported is logged as a warning and the process exits with 0 instead of 1.
+- `observability`: calling `Stop` again no longer returns "reader is shutdown".
+- `worker` and `scheduler`: calls of `Stop` at the same time no longer panic.
+- The logger redacts keys that contain `api-key`, such as `X-Api-Key`.
 - `transport/fiber` is ready only once its port is bound: with the port in use,
   the app no longer reports that it runs.
 - `transport/fiber`: the request ID kept by a task after the response is no

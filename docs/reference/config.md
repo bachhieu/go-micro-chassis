@@ -1,0 +1,212 @@
+# Config reference
+
+<!-- Written by "chassis config docs". Do not edit. -->
+
+## `app`
+
+`github.com/bachhieu/go-micro-chassis/app.Config`: Config is the "app" config section: who this service instance is, where it runs and, in Lifecycle, how it runs its modules.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `name` | `string` |  | Name is the service name, e.g. "notification-service". |
+| `version` | `string` |  | Version is the service version, e.g. "1.4.2" or a commit hash. |
+| `environment` | `string` |  | Environment is the deployment environment, e.g. "dev", "staging", "production". |
+| `datacenter` | `string` |  | Datacenter is the datacenter, region or zone the instance runs in. |
+| `node` | `string` |  | Node is the machine or Kubernetes node the instance runs on. |
+| `hostname` | `string` |  | Hostname is the host name of the process (the pod name in Kubernetes). |
+| `pod_name` | `string` |  | PodName is the Kubernetes pod name. |
+| `pod_ip` | `string` |  | PodIP is the Kubernetes pod IP. |
+| `addr` | `string` |  | Addr is the main address the service listens on, e.g. ":8080". |
+| `instance_id` | `string` |  | InstanceID identifies this process among the instances of the service. It is never empty once resolved by the app. |
+| `lifecycle.startup_timeout` | `duration` | `gt=0` | StartupTimeout is the time each module gets for Validate, for Init and for Start to call ready. |
+| `lifecycle.total_startup_timeout` | `duration` | `gte=0` | TotalStartupTimeout limits the whole startup; 0 means no limit. |
+| `lifecycle.shutdown_timeout` | `duration` | `gt=0` | ShutdownTimeout is the total time all modules get to stop. |
+| `lifecycle.health_timeout` | `duration` | `gt=0` | HealthTimeout is the time each module health check may take. |
+| `lifecycle.health_cache_ttl` | `duration` | `gte=0` | HealthCacheTTL is how long health results are reused; 0 disables the cache. |
+| `lifecycle.optional_retry.enabled` | `bool` |  |  |
+| `lifecycle.optional_retry.initial` | `duration` | `gt=0` | Initial is the first wait, doubled after each failure up to Max. |
+| `lifecycle.optional_retry.max` | `duration` | `gt=0` |  |
+
+## `consumers.<name>`
+
+`github.com/bachhieu/go-micro-chassis/messaging/redisstream.Config`: Config is the section of a consumer.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `client` | `string` |  | Client is the name of the redb client to read the stream with. |
+| `stream` | `string` |  | Stream is the stream to consume. |
+| `group` | `string` |  | Group is the consumer group; the replicas of a service share one, so that each entry goes to one of them. |
+| `consumer` | `string` |  | Consumer is this replica's name in the group; it defaults to the host name, which is unique per pod. |
+| `start_id` | `string` |  | StartID is where a new group starts reading: "$" for the entries added after it is created, "0" for the whole stream. |
+| `batch` | `int64` |  | Batch is the number of entries read, and claimed, at once. |
+| `block` | `duration` |  | Block is how long one read waits for new entries. Stop waits for the read in progress, so it is also the longest a stop waits for it. |
+| `claim_idle` | `duration` |  | ClaimIdle is how long an entry stays pending, delivered but not acknowledged, before this consumer claims it from a replica that crashed or stopped. It must be longer than a handler can take with its retries. 0 disables claiming. |
+| `max_deliveries` | `int64` |  | MaxDeliveries dead-letters a claimed entry, without running the handler, once it was delivered this many times: a message that keeps crashing its consumer must not crash them all. |
+| `concurrency` | `int` |  | Concurrency is the number of messages handled at once. Above 1, messages are not handled in order. |
+| `handler_timeout` | `duration` |  | HandlerTimeout bounds one call of the handler; 0 means no timeout. |
+| `retry.max_attempts` | `int` |  | MaxAttempts counts every call, the first one included; 1 disables retries. |
+| `retry.initial_interval` | `duration` |  | InitialInterval is the wait before the second attempt. |
+| `retry.max_interval` | `duration` |  | MaxInterval caps one wait. |
+| `retry.multiplier` | `float64` |  | Multiplier grows the wait after each attempt (>= 1). |
+| `retry.jitter` | `float64` |  | Jitter randomizes each wait by +/- this fraction (0 to 1), so that clients failing together do not retry together. |
+| `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
+| `dead_letter` | `string` |  | DeadLetter is the stream or topic that gets the messages the handler gave up on. Empty drops them, with an error log: set it in production. |
+
+## `log`
+
+`github.com/bachhieu/go-micro-chassis/logger.Config`: Config is the logger's config section (by convention "log").
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `level` | `string` | `oneof=debug info warn error` | Level is the minimum level: debug, info, warn or error. |
+| `format` | `string` | `oneof=json text console` | Format is json (production), text, or console (local development: short time, colored level when stdout is a terminal). |
+| `add_source` | `bool` |  | AddSource adds the source file and line to every record. |
+| `redact_keys` | `[]string` |  | RedactKeys adds keys to the built-in sensitive key list. A key is redacted when its name contains any listed word, case-insensitively. |
+| `file.enabled` | `bool` |  |  |
+| `file.path` | `string` |  |  |
+| `file.level` | `string` | `oneof=debug info warn error` | Level is the minimum level written to the file, independent of the stdout level: debug, info, warn or error. |
+| `file.format` | `string` | `oneof=json text` | Format is json or text, independent of the stdout format. |
+| `file.max_size_mb` | `int` | `gte=1` |  |
+| `file.max_backups` | `int` | `gte=0` |  |
+| `file.max_age_days` | `int` | `gte=0` |  |
+| `file.compress` | `bool` |  |  |
+| `sampling.messages` | `[]string` |  | Messages are the record messages to sample, e.g. "http request". |
+| `sampling.every` | `int` | `gte=0` | Every keeps one record in Every; 0 or 1 keeps all. |
+| `context.enable` | `bool` |  | Enable adds every context attribute to console records. |
+| `context.extend` | `[]string` |  | Extend lists context attribute keys the console shows even when Enable is false, e.g. [request_id, trace_id]. |
+
+## `mqtt.<name>`
+
+`github.com/bachhieu/go-micro-chassis/messaging/mqtt.Config`: Config is the section of a client.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `urls` | `[]string` |  | URLs are the broker addresses, tried in turn: mqtt://host:1883, tls://host:8883, ws://host:8083/mqtt or wss://... |
+| `client_id` | `string` |  | ClientID identifies the session on the broker; it must be unique per replica and stable across restarts to resume a session. It defaults to \<host name>-\<client name>. |
+| `username` | `string` |  | Username and Password authenticate the client; give the password as a reference such as ${env:MQTT_PASSWORD}. |
+| `password` | `secret` |  |  |
+| `keep_alive` | `duration` |  | KeepAlive is the ping interval the broker uses to detect a dead client. |
+| `connect_timeout` | `duration` |  | ConnectTimeout bounds the first connection, in Init. |
+| `session_expiry` | `duration` |  | SessionExpiry keeps the session, its subscriptions and the QoS 1 messages not acknowledged yet, on the broker for this long after a disconnect, so that a restarted replica gets them. 0 ends the session with the connection: unacknowledged messages are then lost, except on a shared subscription, where the broker sends them to another member. |
+| `qos` | `byte` |  | QoS is the quality of service of the subscriptions and of Publish: 0 at most once, 1 at least once. |
+| `shared_group` | `string` |  | SharedGroup, when set, subscribes as $share/\<group>/\<filter>: the replicas that share it split the messages instead of each getting all of them. |
+| `concurrency` | `int` |  | Concurrency is the number of messages handled at once. Above 1, messages are not handled in order. |
+| `handler_timeout` | `duration` |  | HandlerTimeout bounds one call of the handler; 0 means no timeout. |
+| `retry.max_attempts` | `int` |  | MaxAttempts counts every call, the first one included; 1 disables retries. |
+| `retry.initial_interval` | `duration` |  | InitialInterval is the wait before the second attempt. |
+| `retry.max_interval` | `duration` |  | MaxInterval caps one wait. |
+| `retry.multiplier` | `float64` |  | Multiplier grows the wait after each attempt (>= 1). |
+| `retry.jitter` | `float64` |  | Jitter randomizes each wait by +/- this fraction (0 to 1), so that clients failing together do not retry together. |
+| `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
+| `dead_letter` | `string` |  | DeadLetter is the stream or topic that gets the messages the handler gave up on. Empty drops them, with an error log: set it in production. |
+
+## `observability`
+
+`github.com/bachhieu/go-micro-chassis/observability.Config`: Config is the section observability.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `tracing.enabled` | `bool` |  | Enabled exports spans over OTLP. When false, no span is recorded, but the incoming trace context is still read and passed on, so the logs keep the caller's trace ID. |
+| `tracing.protocol` | `string` | `oneof=grpc http` | Protocol is grpc (port 4317) or http (port 4318). |
+| `tracing.endpoint` | `string` |  | Endpoint is the collector URL; http:// means no TLS. Empty means the OTEL_EXPORTER_OTLP_ENDPOINT environment variable, then the exporter's localhost default. |
+| `tracing.sampling_ratio` | `float64` | `gte=0,lte=1` | SamplingRatio is the share of new traces recorded, 0 to 1. A request that comes with a trace keeps the caller's decision. |
+| `metrics.enabled` | `bool` |  | Enabled pushes the metrics over OTLP every Interval. |
+| `metrics.protocol` | `string` | `oneof=grpc http` | Protocol is grpc (port 4317) or http (port 4318). |
+| `metrics.endpoint` | `string` |  | Endpoint is the collector URL; http:// means no TLS. Empty means the OTEL_EXPORTER_OTLP_ENDPOINT environment variable, then the exporter's localhost default. |
+| `metrics.interval` | `duration` | `gt=0` | Interval is the time between two pushes. |
+| `metrics.cardinality_limit` | `int` | `gte=0` | CardinalityLimit caps the attribute sets (series) of each metric, on /metrics and in the push alike. Past it, new attribute sets are added to one series with otel_metric_overflow="true", so totals stay right but the detail is lost: that series means a label has unbounded values. 0 means no limit. |
+| `logs.enabled` | `bool` |  | Enabled exports the log records over OTLP, after the redaction of the logger. |
+| `logs.protocol` | `string` | `oneof=grpc http` | Protocol is grpc (port 4317) or http (port 4318). |
+| `logs.endpoint` | `string` |  | Endpoint is the collector URL; http:// means no TLS. Empty means the OTEL_EXPORTER_OTLP_ENDPOINT environment variable, then the exporter's localhost default. |
+
+## `redis`
+
+`github.com/bachhieu/go-micro-chassis/database/redb.Config`: Config is the config section of a manager.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `clients.<name>.addrs` | `[]string` |  | Addrs are host:port addresses of the node, the cluster nodes or the sentinels. |
+| `clients.<name>.cluster` | `bool` |  | Cluster uses a cluster client even with a single address. |
+| `clients.<name>.master_name` | `string` |  | MasterName is the Sentinel master name; set it to use Sentinel. |
+| `clients.<name>.username` | `string` |  | Username is the ACL user; empty means "default". |
+| `clients.<name>.password` | `secret` |  | Password is the ACL or requirepass password; give it as a reference such as ${env:REDIS_PASSWORD}. |
+| `clients.<name>.db` | `int` |  | DB is the database number of a single node or Sentinel client. |
+| `clients.<name>.pool_size` | `int` |  | PoolSize is the maximum number of connections per node; 0 means go-redis' default, 10 per GOMAXPROCS. |
+| `clients.<name>.min_idle_conns` | `int` |  | MinIdleConns keeps this many idle connections open per node. |
+| `clients.<name>.dial_timeout` | `duration` |  | DialTimeout bounds opening a connection. |
+| `clients.<name>.read_timeout` | `duration` |  | ReadTimeout and WriteTimeout bound one socket read or write. |
+| `clients.<name>.write_timeout` | `duration` |  |  |
+| `clients.<name>.connect_timeout` | `duration` |  | ConnectTimeout bounds the first ping in Init. |
+
+## `schedulers.<name>`
+
+`github.com/bachhieu/go-micro-chassis/scheduler.Config`: Config is the section of a scheduler. Each entry of Jobs overrides the job added in code under the same name; naming a job that was not added is an error.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `location` | `string` |  | Location is the time zone of the schedules, e.g. "Asia/Ho_Chi_Minh". Empty means UTC. |
+| `jobs.<name>.schedule` | `string` |  | Schedule is a cron expression with five fields (minute hour day-of-month month day-of-week) or a descriptor: @hourly, @daily, @every 30s, ... |
+| `jobs.<name>.timeout` | `duration` | `gte=0` | Timeout bounds each run; 0 keeps the code value. |
+| `jobs.<name>.overlap` | `Overlap` | `omitempty,oneof=allow skip replace` | Overlap is what happens when a run is due while the previous one still runs: allow, skip or replace. |
+| `jobs.<name>.enabled` | `bool` |  | Enabled turns the job off when false. |
+
+## `servers.<name>`
+
+`github.com/bachhieu/go-micro-chassis/admin.Config`: Config is the section servers.\<name>.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `addr` | `string` |  | Addr is the listen address. Empty means DefaultAddr; it never falls back to app.addr. |
+| `pprof` | `bool` |  | Pprof serves /debug/pprof/. It exposes memory and goroutine dumps, which may hold secrets: turn it on only to debug, never on a public address. |
+
+## `servers.<name>`
+
+`github.com/bachhieu/go-micro-chassis/transport/grpc.Config`: Config is the config section of a server.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `addr` | `string` |  | Addr is the listen address, such as ":9090". |
+| `reflection` | `bool` |  | Reflection registers the reflection service (grpcurl, ...). Enable it only where clients may list the API, such as dev. |
+
+## `servers.<name>`
+
+`github.com/bachhieu/go-micro-chassis/transport/http.Config`: Config is the config section of a server. Durations are strings such as "5s" in the file.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `addr` | `string` |  | Addr is the listen address, such as ":5000". Empty means app.addr, then DefaultAddr. |
+| `read_header_timeout` | `duration` |  | ReadHeaderTimeout bounds reading the request headers. |
+| `read_timeout` | `duration` |  | ReadTimeout bounds reading the whole request, body included. |
+| `write_timeout` | `duration` |  | WriteTimeout bounds writing the response. |
+| `idle_timeout` | `duration` |  | IdleTimeout bounds how long a keep-alive connection waits for the next request. |
+| `cors.allow_origins` | `[]string` |  | AllowOrigins are the origins that may call the server, such as "https://admin.example.com", or "*" for all of them. |
+| `cors.allow_methods` | `[]string` |  | AllowMethods are the methods they may use. |
+| `cors.allow_headers` | `[]string` |  | AllowHeaders are the request headers they may send. |
+| `cors.expose_headers` | `[]string` |  | ExposeHeaders are the response headers they may read. |
+| `cors.allow_credentials` | `bool` |  | AllowCredentials lets them send cookies. It cannot go with "*". |
+| `cors.max_age` | `duration` |  | MaxAge is how long a browser may remember the answer to a preflight. |
+
+## `sql`
+
+`github.com/bachhieu/go-micro-chassis/database/sqldb.Config`: Config is the config section of a manager.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `clients.<name>.driver` | `string` |  | Driver is the database: DriverPostgres or DriverMySQL. |
+| `clients.<name>.dsn` | `secret` |  | DSN is the connection string in the driver's format: postgres://user:pass@host:5432/db (or key=value) for postgres, user:pass@tcp(host:3306)/db?parseTime=true for mysql. It holds the password, so it is a config.Secret; give it as a reference such as ${env:ORDERS_DB_DSN}. |
+| `clients.<name>.max_open_conns` | `int` |  | MaxOpenConns limits open connections; 0 means no limit. |
+| `clients.<name>.max_idle_conns` | `int` |  | MaxIdleConns limits idle connections kept in the pool; 0 keeps none. |
+| `clients.<name>.conn_max_lifetime` | `duration` |  | ConnMaxLifetime closes connections older than this; 0 means no limit. |
+| `clients.<name>.conn_max_idle_time` | `duration` |  | ConnMaxIdleTime closes connections idle longer than this; 0 means no limit. |
+| `clients.<name>.connect_timeout` | `duration` |  | ConnectTimeout bounds the first ping in Init. |
+
+## `workers.<name>`
+
+`github.com/bachhieu/go-micro-chassis/worker.Config`: Config is the section of a pool.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `size` | `int` | `gte=1` | Size is the number of workers. |
+| `queue_size` | `int` | `gte=0` | QueueSize is how many tasks wait for a free worker; Submit blocks when the queue is full. |
+| `task_timeout` | `duration` | `gte=0` | TaskTimeout bounds each task; 0 means no timeout. |
+| `drain` | `bool` |  | Drain runs the queued tasks on Stop, within the shutdown deadline. When false, Stop drops them and waits only for the running ones. |

@@ -2,7 +2,8 @@
 
 `go-micro-chassis`: lifecycle runtime for Go microservices
 (`chassis.New(app, transport).Serve()`). Not a web framework. Pre-1.0 (Phases
-0–5 of `docs/architecture-plan.html` done): the API may still break.
+0–7 of `docs/architecture-plan.html` done, except the service template and the
+first release): the API may still break.
 
 ## Commands
 

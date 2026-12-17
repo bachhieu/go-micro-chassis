@@ -1,0 +1,72 @@
+goos: windows
+goarch: amd64
+pkg: github.com/bachhieu/go-micro-chassis/app/internal/lifecycle
+cpu: 13th Gen Intel(R) Core(TM) i5-13600K
+BenchmarkStartup5Modules-20     	   23306	     51237 ns/op	   12856 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   22491	     53200 ns/op	   12859 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   22306	     52438 ns/op	   12855 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   23781	     51206 ns/op	   12855 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   23661	     51986 ns/op	   12857 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   23182	     52159 ns/op	   12855 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   23992	     49580 ns/op	   12855 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   23196	     50585 ns/op	   12855 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   22437	     51710 ns/op	   12853 B/op	     194 allocs/op
+BenchmarkStartup5Modules-20     	   23006	     51286 ns/op	   12856 B/op	     194 allocs/op
+BenchmarkShutdown5Modules-20    	   66638	     18312 ns/op	    4254 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   56775	     20401 ns/op	    4255 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   55050	     18541 ns/op	    4254 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   63926	     18364 ns/op	    4253 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   66639	     20941 ns/op	    4255 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   51530	     24928 ns/op	    4257 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   45034	     24568 ns/op	    4255 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   60764	     18565 ns/op	    4254 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   61095	     19072 ns/op	    4254 B/op	      48 allocs/op
+BenchmarkShutdown5Modules-20    	   53650	     22248 ns/op	    4255 B/op	      48 allocs/op
+BenchmarkTransition-20          	20158987	        60.90 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	20107743	        59.80 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	19747560	        61.77 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	20003467	        61.89 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	20046943	        62.68 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	18327856	        61.96 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	18657237	        63.53 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	17641273	        60.75 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	18648163	        61.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTransition-20          	18144319	        60.75 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHealth5Modules-20      	   69766	     15894 ns/op	    5745 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	  105753	     13240 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	   97639	     11666 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	  108986	     13199 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	  101115	     13002 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	   88237	     13372 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	  115734	     11558 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	  113061	     12108 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	   94410	     11745 ns/op	    5744 B/op	      75 allocs/op
+BenchmarkHealth5Modules-20      	   99165	     11692 ns/op	    5744 B/op	      75 allocs/op
+PASS
+ok  	github.com/bachhieu/go-micro-chassis/app/internal/lifecycle	132.777s
+goos: windows
+goarch: amd64
+pkg: github.com/bachhieu/go-micro-chassis/transport/http
+cpu: 13th Gen Intel(R) Core(TM) i5-13600K
+BenchmarkMiddleware-20    	  267577	      4686 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  326451	      5914 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  192975	      5327 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  190006	      5368 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  312818	      4454 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  317922	      5189 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  169034	      7840 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  131373	      7753 ns/op	    4484 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  223827	      5561 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkMiddleware-20    	  212416	      5504 ns/op	    4483 B/op	      59 allocs/op
+BenchmarkHandler-20       	 7603593	       157.7 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 6344845	       190.0 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	12965067	       189.7 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 5542148	       247.8 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 3164905	       447.8 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 6416476	       230.1 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 3450367	       313.9 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 4081867	       336.1 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 3108435	       339.8 ns/op	     208 B/op	       4 allocs/op
+BenchmarkHandler-20       	 5054169	       264.6 ns/op	     208 B/op	       4 allocs/op
+PASS
+ok  	github.com/bachhieu/go-micro-chassis/transport/http	27.101s

@@ -1,0 +1,18 @@
+package {{.Package}}
+
+import (
+	"context"
+	"testing"
+
+	"github.com/bachhieu/go-micro-chassis/messaging"
+)
+
+func TestHandle{{.Pascal}}(t *testing.T) {
+	ctx := context.Background()
+	if err := Handle{{.Pascal}}(ctx, &messaging.Message{Payload: []byte(`{"id":"42"}`)}); err != nil {
+		t.Errorf("valid message: %v", err)
+	}
+	if err := Handle{{.Pascal}}(ctx, &messaging.Message{Payload: []byte("not json")}); err == nil {
+		t.Error("a message that is not JSON was accepted")
+	}
+}

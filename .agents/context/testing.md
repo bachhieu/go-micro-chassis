@@ -20,7 +20,13 @@
   servers of `compose.yaml`) and `make test-integration`.
 - Golden files live under `testdata/` and are regenerated with an `-update`
   flag, never edited by hand.
-- Benchmarks for hot paths use `b.ReportAllocs()`.
+- Benchmarks for hot paths use `b.ReportAllocs()`; `make bench` runs them and
+  `docs/benchmarks/` holds the baseline.
+- Every module type has a `TestModuleContract` that calls
+  `chassistest.RunModuleContract`.
+- Complete Go programs in `README.md` and `docs/guide/` are compiled by
+  `go test ./docs`, which also checks the links.
+- After a change to a config struct, run `make docs`; CI runs `make docs-diff`.
 - Focused run: `go test ./app -run TestX -count=1`. Adapters with their own
   `go.mod` (`transport/grpc`, `transport/fiber`, `database/sqldb`,
   `database/redb`, `resilience`, `messaging`, `messaging/redisstream`,

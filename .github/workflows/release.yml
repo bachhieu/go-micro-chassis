@@ -1,0 +1,60 @@
+# Checks a pushed release tag and drafts its GitHub release; a maintainer
+# reads the draft and publishes it. docs/guide/releasing.md has the steps.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*" # core
+      - "**/v[0-9]*" # adapter: database/sqldb/v0.1.0
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - name: Release checks
+        env:
+          TAG: ${{ github.ref_name }}
+        run: sh scripts/release-check.sh "$TAG"
+      - run: make tidy-diff docs-diff build vet lint vuln licenses
+      - run: make test-race
+      - run: make dev-up
+      - run: make test-integration examples
+      - if: always()
+        run: make dev-down
+
+  draft:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # creates the release
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the SBOM tool reads the version from the tags
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - run: make sbom
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The section of CHANGELOG.md for this tag, without its heading.
+          awk -v heading="## [${TAG#v}]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          dir=${TAG%/*}
+          if [ "$dir" = "$TAG" ]; then dir=core; fi
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md \
+            "dist/sbom-$(echo "$dir" | tr / -).json"

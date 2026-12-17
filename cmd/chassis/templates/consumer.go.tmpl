@@ -1,0 +1,34 @@
+// Written by "chassis generate consumer" {{.Version}}. Edit it freely.
+
+package {{.Package}}
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/bachhieu/go-micro-chassis/messaging"
+	"github.com/bachhieu/go-micro-chassis/resilience/retry"
+)
+
+// {{.Pascal}} is the payload of a {{.Name}} message.
+//
+// TODO: add the fields.
+type {{.Pascal}} struct {
+	ID string `json:"id"`
+}
+
+// Handle{{.Pascal}} handles one {{.Name}} message. It is a messaging.Handler: give
+// it to the consumer of the broker (messaging/redisstream, messaging/mqtt).
+//
+// A message can be delivered more than once, so it must be idempotent.
+//
+// TODO: call the business code. A returned error is retried, then the message
+// is dead-lettered; retry.Permanent dead-letters it at once.
+func Handle{{.Pascal}}(_ context.Context, msg *messaging.Message) error {
+	var event {{.Pascal}}
+	if err := json.Unmarshal(msg.Payload, &event); err != nil {
+		return retry.Permanent(fmt.Errorf("decode {{.Name}}: %w", err))
+	}
+	return nil
+}

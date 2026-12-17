@@ -1,0 +1,20 @@
+package {{.Package}}
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestGet{{.Pascal}}(t *testing.T) {
+	mux := http.NewServeMux()
+	Register{{.Pascal}}(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/{{.Name}}/42", nil))
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"42"`) {
+		t.Fatalf("GET /{{.Name}}/42 = %d %s", rec.Code, rec.Body)
+	}
+}

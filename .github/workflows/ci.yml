@@ -37,6 +37,8 @@ jobs:
         run: make test-race
       - name: Examples
         run: make examples
+      - name: Benchmarks still run (one iteration, no measurement)
+        run: make bench BENCH_FLAGS=-benchtime=1x
 
   integration:
     runs-on: ubuntu-latest
@@ -74,3 +76,39 @@ jobs:
           go-version: stable
       - name: govulncheck (every module)
         run: make vuln # version pinned in Makefile
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - name: Config reference is up to date
+        run: make docs-diff
+
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - name: Licenses of the dependencies (every module)
+        run: make licenses # version pinned in Makefile
+
+  api:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - name: Exported API changes (in the job summary; never fails before v1)
+        shell: bash # with pipefail: an error of the tool is not hidden by tee
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: make -s api-diff BASE="$BASE" | tee -a "$GITHUB_STEP_SUMMARY"

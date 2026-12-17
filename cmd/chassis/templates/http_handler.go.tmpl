@@ -1,0 +1,22 @@
+// Written by "chassis generate http-handler" {{.Version}}. Edit it freely.
+
+package {{.Package}}
+
+import (
+	"net/http"
+
+	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
+)
+
+// Register{{.Pascal}} adds the {{.Name}} routes to mux.
+func Register{{.Pascal}}(mux *http.ServeMux) {
+	mux.Handle("GET /{{.Name}}/{id}", httpserver.HandlerFunc(get{{.Pascal}}))
+}
+
+// get{{.Pascal}} answers GET /{{.Name}}/{id}.
+//
+// TODO: call the business code. An error declared with package contract
+// reaches the client with its status and code; any other one is a 500.
+func get{{.Pascal}}(w http.ResponseWriter, r *http.Request) error {
+	return httpserver.OK(w, map[string]string{"id": r.PathValue("id")})
+}

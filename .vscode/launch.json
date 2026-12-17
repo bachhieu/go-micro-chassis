@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "chassis-demo",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/examples/chassis-demo",
+      "cwd": "${workspaceFolder}",
+      "args": ["--config", "examples/chassis-demo/config.yaml"]
+    },
+    {
+      "name": "orders",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/examples/orders",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Tests of the open package",
+      "type": "go",
+      "request": "launch",
+      "mode": "test",
+      "program": "${fileDirname}"
+    }
+  ]
+}

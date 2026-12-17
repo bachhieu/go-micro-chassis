@@ -1,7 +1,19 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directory: /
+    directories: # every module of go.work
+      - /
+      - /database/redb
+      - /database/sqldb
+      - /examples/chassis-demo
+      - /examples/orders
+      - /messaging
+      - /messaging/mqtt
+      - /messaging/redisstream
+      - /observability
+      - /resilience
+      - /transport/fiber
+      - /transport/grpc
     schedule:
       interval: weekly
     groups:

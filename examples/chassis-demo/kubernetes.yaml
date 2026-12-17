@@ -1,0 +1,180 @@
+# Plain manifests of chassis-demo: what a service built on the chassis needs on
+# Kubernetes. docs/guide/operations.md explains the choices.
+#
+#   kubectl create namespace chassis-demo
+#   kubectl -n chassis-demo create secret generic chassis-demo \
+#     --from-literal=db-dsn='postgres://user:password@postgres:5432/orders' \
+#     --from-literal=redis-password='...'
+#   kubectl -n chassis-demo apply -f examples/chassis-demo/kubernetes.yaml
+#
+# Change the image and the addresses of PostgreSQL, Redis and the collector.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chassis-demo
+  labels: {app.kubernetes.io/name: chassis-demo}
+data:
+  config.yaml: |
+    app:
+      name: chassis-demo
+      environment: production
+      lifecycle:
+        shutdown_timeout: 30s # see terminationGracePeriodSeconds
+    log:
+      level: info
+      format: json
+    observability:
+      tracing: {enabled: false}
+      metrics: {enabled: false} # /metrics is always on
+    sql:
+      clients:
+        orders:
+          driver: postgres
+          dsn: ${file:/run/secrets/chassis-demo/db-dsn}
+    redis:
+      clients:
+        cache:
+          addrs: ["redis:6379"]
+          password: ${file:/run/secrets/chassis-demo/redis-password}
+    orders:
+      cache_ttl: 1m
+    workers:
+      notifications: {size: 4, queue_size: 100, task_timeout: 10s, drain: true}
+    servers:
+      api: # public API and the probes
+        addr: ":8080"
+      admin: # /metrics and /buildinfo for Prometheus: the Service leaves this port out
+        addr: ":9090"
+        pprof: false
+---
+# Runs before each deploy, as its own step: the replicas never migrate. The
+# name holds the version because the template of a Job cannot change.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: chassis-demo-migrate-1.0.0
+  labels: {app.kubernetes.io/name: chassis-demo-migrate}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: chassis-demo-migrate}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: chassis-demo:1.0.0
+          args: ["migrate", "up"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/chassis-demo, readOnly: true}
+            - {name: secrets, mountPath: /run/secrets/chassis-demo, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: chassis-demo}
+        - name: secrets
+          secret: {secretName: chassis-demo}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chassis-demo
+  labels: {app.kubernetes.io/name: chassis-demo}
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app.kubernetes.io/name: chassis-demo}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: chassis-demo}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+    spec:
+      # preStop (5s) + app.lifecycle.shutdown_timeout (30s) + a margin.
+      terminationGracePeriodSeconds: 40
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: chassis-demo
+          image: chassis-demo:1.0.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: admin, containerPort: 9090}
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+          startupProbe:
+            httpGet: {path: /startupz, port: http}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3 # more than app.lifecycle.health_timeout (2s)
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              # The load balancers stop sending requests before the server
+              # closes. Needs Kubernetes 1.30 or newer.
+              sleep: {seconds: 5}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi} # the app sets GOMEMLIMIT to 80% of it
+          volumeMounts:
+            - {name: config, mountPath: /etc/chassis-demo, readOnly: true}
+            - {name: secrets, mountPath: /run/secrets/chassis-demo, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: chassis-demo}
+        - name: secrets
+          secret: {secretName: chassis-demo}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chassis-demo
+  labels: {app.kubernetes.io/name: chassis-demo}
+spec:
+  selector: {app.kubernetes.io/name: chassis-demo}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: chassis-demo
+  labels: {app.kubernetes.io/name: chassis-demo}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: chassis-demo}
