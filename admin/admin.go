@@ -1,7 +1,8 @@
 // Package admin serves the operational endpoints of a service on their own
 // listener, by default on localhost only:
 //
-//	GET /healthz, /startupz, /readyz  probes of the app
+//	GET /healthz, /startupz           probes of the app
+//	GET /readyz                       probe, with the status of every module (JSON)
 //	GET /buildinfo                    module, version, commit (JSON)
 //	/metrics, ...                     handlers given with WithHandler
 //	/debug/pprof/                     only when the config sets pprof: true
@@ -147,7 +148,7 @@ func (s *Server) Init(ctx context.Context) error {
 	s.http = httpserver.New(mux,
 		httpserver.WithName(s.name),
 		httpserver.WithConfig(httpCfg),
-		httpserver.WithHealth(s.prober),
+		httpserver.WithHealthReport(s.prober),
 		httpserver.WithoutAccessLog(),
 	)
 	return s.http.Init(ctx) //nolint:wrapcheck // already names the server

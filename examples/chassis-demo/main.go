@@ -23,7 +23,7 @@
 //
 //	curl -X POST localhost:8080/orders -d '{"item":"cake","quantity":2}'
 //	curl localhost:8080/orders/1
-//	curl localhost:8080/readyz            # JSON health report
+//	curl localhost:9090/readyz            # JSON health report, on the admin server only
 //	curl localhost:9090/metrics
 //
 // Traces go to the Jaeger of make dev-up: http://127.0.0.1:16686.

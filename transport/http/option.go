@@ -37,8 +37,15 @@ func WithoutAccessLog() Option {
 }
 
 // WithHealth serves the probes from p (pass the app): GET /healthz from
-// p.Live and GET /startupz from p.Started answer 200 "ok" or 503; GET
-// /readyz answers p.Health as JSON, 200 when healthy or degraded, else 503.
+// p.Live, GET /startupz from p.Started and GET /readyz from p.Health answer
+// 200 "ok" or 503 "unavailable". A degraded app is ready.
 func WithHealth(p health.Prober) Option {
 	return func(s *Server) { s.health = p }
+}
+
+// WithHealthReport is WithHealth with the health report as JSON on GET /readyz:
+// the name and status of every module. Use it only on a server that clients
+// cannot reach, such as the admin server.
+func WithHealthReport(p health.Prober) Option {
+	return func(s *Server) { s.health, s.healthReport = p, true }
 }

@@ -105,7 +105,7 @@ schedulers:
 
 # --- Servers, one section per transport name. -------------------------------
 servers:
-  api: # public API and the probes /healthz, /startupz, /readyz
+  fiber: # public API and the probes /healthz, /startupz, /readyz
     addr: ":8088"
     read_header_timeout: 5s
     read_timeout: 30s

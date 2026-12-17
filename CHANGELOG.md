@@ -245,6 +245,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   falling back to `app.addr`.
 - **Breaking:** `RequestIDFrom` of the transports is now
   `contract.RequestIDFrom`, and `app.ServersSection` is removed.
+- **Breaking:** `/readyz` of `transport/http` and `transport/fiber` answers only
+  "ok" or "unavailable", so clients do not see the modules. The admin server and
+  `httpserver.WithHealthReport` keep the JSON report.
 - **Breaking:** the first read loads the process config: the file given by
   `--config`, else `config.yaml`, else an empty config. `config.Init`,
   `config.MustInit` and `ErrNotInitialized` are removed, so the process config no

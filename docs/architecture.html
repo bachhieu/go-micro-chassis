@@ -224,7 +224,7 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:30px}
   <table>
     <tr><th>Probe</th><th>Đúng khi</th><th>Endpoint</th></tr>
     <tr><td>Startup</td><td>Mọi module đã ready</td><td><code>/startupz</code></td></tr>
-    <tr><td>Readiness</td><td>Đang running và health không unhealthy; về false ngay khi bắt đầu dừng</td><td><code>/readyz</code> (JSON report)</td></tr>
+    <tr><td>Readiness</td><td>Đang running và health không unhealthy; về false ngay khi bắt đầu dừng</td><td><code>/readyz</code> (JSON report chỉ ở server admin)</td></tr>
     <tr><td>Liveness</td><td>Giữ true đến khi process thoát, để K8s không kill khi đang drain</td><td><code>/healthz</code></td></tr>
   </table>
 </section>

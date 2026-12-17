@@ -177,7 +177,7 @@ func serve(smoke bool) error {
 	}
 	// Sections servers.http-main and servers.http-admin of the config set the addresses.
 	main := httpserver.New(api(orders), append(apiOpts, httpserver.WithName("http-main"))...)
-	admin := httpserver.New(nil, append(adminOpts, httpserver.WithName("http-admin"), httpserver.WithHealth(a))...)
+	admin := httpserver.New(nil, append(adminOpts, httpserver.WithName("http-admin"), httpserver.WithHealthReport(a))...)
 
 	if smoke {
 		go func() {

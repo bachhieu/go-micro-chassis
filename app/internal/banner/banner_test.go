@@ -28,7 +28,7 @@ func TestRenderBannerBoxIsAligned(t *testing.T) {
 				Hostname: "host-a", Node: "node-1", PodName: "orders-7d9", PodIP: "10.1.2.3",
 				Chassis: "v0.5.0", CommitTime: time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC),
 				Modules: modules("", "db", "opt-cache")},
-			want: []string{" orders · 1.0.0 ─", "Env", "Datacenter", "hn1", "host-a", "node-1", "orders-7d9", "10.1.2.3", "v0.5.0", "2026-12-16 08:00:00", "● db   ● opt-cache (optional)", "Ready in 2ms"},
+			want: []string{" orders · 1.0.0 ─", "Mode", "Datacenter", "hn1", "host-a", "node-1", "orders-7d9", "10.1.2.3", "v0.5.0", "2026-12-16 08:00:00", "● db   ● opt-cache (optional)", "Ready in 2ms"},
 		},
 		"minimal": {
 			info: Info{InstanceID: "abc"},

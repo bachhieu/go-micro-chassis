@@ -218,13 +218,27 @@ func TestHealth(t *testing.T) {
 	p.ready.Store(true)
 	check("/startupz", http.StatusOK)
 	check("/readyz", http.StatusOK)
-	if _, header, body := get(t, url+"/readyz", nil); !strings.HasPrefix(header.Get("Content-Type"), "application/json") ||
-		strings.TrimSpace(body) != `{"status":"healthy","checks":[{"name":"db","status":"healthy"}]}` {
-		t.Errorf("/readyz = %q (%s)", body, header.Get("Content-Type"))
+	if _, _, body := get(t, url+"/readyz", nil); body != "ok\n" {
+		t.Errorf("/readyz = %q, want ok without the modules", body)
 	}
 	p.live.Store(false)
 	check("/healthz", http.StatusServiceUnavailable)
 	check("/other", http.StatusNotFound)
+}
+
+func TestHealthReport(t *testing.T) {
+	t.Parallel()
+
+	p := &probes{}
+	url := start(t, New(http.NotFoundHandler(), WithAddr("127.0.0.1:0"), WithHealthReport(p)))
+	if status, _, _ := get(t, url+"/readyz", nil); status != http.StatusServiceUnavailable {
+		t.Errorf("GET /readyz = %d, want 503", status)
+	}
+	p.ready.Store(true)
+	if _, header, body := get(t, url+"/readyz", nil); !strings.HasPrefix(header.Get("Content-Type"), "application/json") ||
+		strings.TrimSpace(body) != `{"status":"healthy","checks":[{"name":"db","status":"healthy"}]}` {
+		t.Errorf("/readyz = %q (%s)", body, header.Get("Content-Type"))
+	}
 }
 
 func TestRecover(t *testing.T) {

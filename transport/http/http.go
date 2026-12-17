@@ -8,7 +8,8 @@
 // it listens, and drains in-flight requests in Shutdown. Every request goes
 // through the request ID, access log and recovery middleware. With
 // WithHealth it answers the probes: /healthz (liveness), /startupz
-// (startup) and /readyz (readiness, with the health report as JSON).
+// (startup) and /readyz (readiness). WithHealthReport adds the health report
+// to /readyz.
 package httpserver
 
 import (
@@ -31,15 +32,16 @@ import (
 
 // Server is an HTTP server. Create it with New.
 type Server struct {
-	handler http.Handler
-	name    string
-	addr    string // set by WithAddr: it wins over the config
-	cfg     Config
-	cfgSet  bool         // WithConfig was given: the section is not read
-	cors    *cors.Policy // built by Init; nil: CORS is off
-	noLog   bool         // WithoutAccessLog was given
-	health  health.Prober
-	srv     *http.Server // built by Init
+	handler      http.Handler
+	name         string
+	addr         string // set by WithAddr: it wins over the config
+	cfg          Config
+	cfgSet       bool         // WithConfig was given: the section is not read
+	cors         *cors.Policy // built by Init; nil: CORS is off
+	noLog        bool         // WithoutAccessLog was given
+	health       health.Prober
+	healthReport bool         // WithHealthReport was given
+	srv          *http.Server // built by Init
 
 	mu sync.Mutex
 	ln net.Listener // guarded by mu; nil before Serve has bound
@@ -167,7 +169,11 @@ func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", probe(s.health.Live))
 	mux.Handle("GET /startupz", probe(s.health.Started))
-	mux.Handle("GET /readyz", readiness(s.health))
+	if s.healthReport {
+		mux.Handle("GET /readyz", readinessReport(s.health))
+	} else {
+		mux.Handle("GET /readyz", readiness(s.health))
+	}
 	mux.Handle("/", h)
 	return mux
 }

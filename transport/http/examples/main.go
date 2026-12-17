@@ -28,7 +28,7 @@ func main() {
 	api.Handle("GET /orders/{id}", httpserver.HandlerFunc(getOrder))
 	main := httpserver.New(api, httpserver.WithName("http-main"), httpserver.WithAddr("127.0.0.1:0"))
 	admin := httpserver.New(nil, httpserver.WithName("http-admin"), httpserver.WithAddr("127.0.0.1:0"),
-		httpserver.WithHealth(a))
+		httpserver.WithHealthReport(a))
 
 	// Stand-in for real clients and Ctrl+C so the example ends by itself.
 	time.AfterFunc(300*time.Millisecond, func() {
