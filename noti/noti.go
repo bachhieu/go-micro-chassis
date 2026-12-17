@@ -20,7 +20,7 @@
 //	err = bot.Send(ctx, telegram.Message{Text: "deploy finished"})
 //
 // Send talks to the provider before it returns, and does not retry. In a
-// request, hand it to a worker or a message consumer, which retries unless the
+// request, hand it to a worker or a message consumer, and retry there unless the
 // error is ErrRejected.
 //
 // The channels share no Message type: each one keeps what its provider offers.

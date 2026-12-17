@@ -22,11 +22,18 @@ stopped, so each service does not re-solve the same runtime problems:
 - Deterministic module lifecycle with dependency ordering, rollback and
   graceful shutdown
 - Config, structured logging (`log/slog`), health/readiness/liveness
-- HTTP transport and infrastructure adapters (PostgreSQL, MySQL, Redis,
-  Redis Streams, MQTT/EMQX, …) as separate Go modules
+- HTTP (`net/http` or Fiber) and gRPC servers, with CORS and idempotency keys
+- Databases and brokers: PostgreSQL, MySQL, Redis, Redis Streams, Kafka, NATS,
+  RabbitMQ and MQTT/EMQX
+- Token checks and logins (Keycloak, Google, …), S3 storage, encryption, and
+  notifications by email, Telegram, Discord and Firebase
 - OpenTelemetry-based observability and resilience building blocks
+- Background work: worker pools and cron jobs
 - `chassistest`: fake modules, lifecycle assertions and leak detection for
   services built on the chassis
+
+An adapter with a driver of its own is a separate Go module, so a service only
+downloads what it uses.
 
 It does **not** contain business logic, force an ORM or broker, or replace
 Kubernetes, a service mesh or an API gateway.

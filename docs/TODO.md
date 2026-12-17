@@ -43,6 +43,12 @@ commit tương ứng.
 
 - [x] Quy chuẩn log: log những gì, level nào, field nào (`docs/logging.md`, `4d46db9`).
 
+## Còn lại của Phase 6 và 7
+
+- [ ] Service template: lệnh `chassis new` hoặc một repo mẫu.
+- [ ] Bản phát hành đầu tiên: chọn `LICENSE`, bỏ `replace` trong `go.mod` của các
+      adapter, gắn tag. Chi tiết ở [releasing](guide/releasing.md#before-the-first-release).
+
 ## Sau phase cuối (Phase 7)
 
 - [ ] Thông số Go runtime đặt được trong config: phần trăm memory limit (hiện

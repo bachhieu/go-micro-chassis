@@ -1,7 +1,10 @@
 # Kế hoạch refactor
 
-Cập nhật: 2026-12-16. Tạm dừng các phase mới (6, 7) để dọn codebase và làm
-[TODO](TODO.md). Mục nào lấy từ TODO thì ghi `(TODO)`.
+Cập nhật: 2026-12-18. Kế hoạch này bắt đầu khi các phase mới (6, 7) tạm dừng để
+dọn codebase; hai phase đó nay đã làm (2026-12-17), trừ service template và bản
+phát hành đầu. Mục nào lấy từ [TODO](TODO.md) thì ghi `(TODO)`.
+
+`messaging` đã đổi tên thành `brokers` (2026-12-18); tài liệu này dùng tên mới.
 
 ## Cách làm
 
@@ -61,9 +64,9 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 | `worker` | Xong | Tách `Option` khỏi `worker.go` |
 | `scheduler` | Xong | Tách `Option` khỏi `scheduler.go` |
 | `database/sqldb`, `database/redb` | Xong | Đổi tên `manager.go`, tách `Option` |
-| `messaging` | Xong | Tách `ProcessorOption` khỏi `processor.go` |
-| `messaging/mqtt` | Xong | Đổi tên `client.go`, tách `Option` |
-| `messaging/redisstream` | Xong | Đổi tên `consumer.go`, tách `Option` |
+| `brokers` | Xong | Tách `ProcessorOption` khỏi `processor.go` |
+| `brokers/mqtt` | Xong | Đổi tên `client.go`, tách `Option` |
+| `brokers/redisstream` | Xong | Đổi tên `consumer.go`, tách `Option` |
 | `resilience/circuitbreaker` | Xong | Đổi tên `breaker.go`, tách `Config`, `Option` |
 | `resilience/{bulkhead,ratelimit}` | Không có | Tách `Config` |
 | `resilience/retry` | Không có | Tách `Option` |
@@ -241,7 +244,7 @@ viết business logic. Không biết transport nào; mỗi transport tự dịch
 - [x] Response (`code`, `message`, `data`, `paging`), mã lỗi số, hai kiểu phân
       trang.
 - [x] Nối vào http, fiber (kèm CORS) và grpc.
-- [x] `messaging`: lỗi 4xx không gửi lại, trừ 429; lỗi 5xx vẫn gửi lại.
+- [x] `brokers`: lỗi 4xx không gửi lại, trừ 429; lỗi 5xx vẫn gửi lại.
 - [ ] `examples/orders` dùng `contract`.
 - Để sau: mã hóa response cho web, app; mã hóa dữ liệu trong DB (package riêng).
 
@@ -251,7 +254,7 @@ Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác)
 
 - [x] Bỏ `WithLogger` và field `log` ở các package còn lại, dùng logger chung:
       ba transport làm cùng 1.2; `admin`, `worker`, `scheduler`, `sqldb`,
-      `redb`, `messaging`, `mqtt`, `redisstream`, `circuitbreaker` làm ở đây.
+      `redb`, `brokers`, `mqtt`, `redisstream`, `circuitbreaker` làm ở đây.
 - [x] Log trong handler tự có `request_id` khi truyền context của request; key
       trùng thì chỉ ghi một lần (`b3206f9`).
 - [x] Console gọn: `format: console` mặc định chỉ hiện context field cơ bản,
@@ -309,7 +312,7 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 
 - [ ] `Config` hoặc `Option` đang nằm trong file chính: `admin`, `worker`,
       `scheduler`, `observability`, `database/{sqldb,redb}`,
-      `messaging/{mqtt,redisstream}`,
+      `brokers/{mqtt,redisstream}`,
       `resilience/{bulkhead,circuitbreaker,ratelimit,retry}`.
 - [ ] File chính khác tên folder: `sqldb` và `redb` (`manager.go`), `mqtt`
       (`client.go`), `redisstream` (`consumer.go`), `circuitbreaker`
@@ -342,8 +345,8 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 
 - [x] Banner khởi động đẹp hơn, có địa chỉ của transport; tách `banner.Render`.
 - [ ] (TODO) `config.WithSource`: nguồn config ngoài (Vault, Consul, etcd).
-- [ ] (TODO) Hot reload. Đề xuất: chỉ cho lúc dev (chạy lại khi code đổi), vì
-      ADR 0006 đã quyết định không reload config lúc chạy.
+- [x] (TODO) Hot reload, chỉ cho lúc dev: `make dev` (`.air.toml`). ADR 0006 đã
+      quyết định không reload config lúc chạy.
 
 ## Để sau
 

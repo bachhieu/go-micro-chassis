@@ -66,6 +66,8 @@ Service không log lại những việc này.
 | Request grpc | như trên; `error` khi lỗi phía server | `grpc call` | `method`, `code`, `duration`, `slow` |
 | Nguyên nhân của lỗi 5xx | `error` | `http request failed`, `grpc call failed` | `err` |
 | Panic trong handler | `error` | `http handler panic`, `grpc handler panic` | `panic`, `stack` |
+| Client SQL, Redis sẵn sàng | `info` | `sql clients ready`, `redis clients ready` | `module`, `clients` |
+| Migration đã chạy | `info` | `migration applied` | `migration_version`, `name`, `duration` |
 | Câu SQL chậm | `warn` | `slow query` | `client`, `operation`, `query`, `duration` |
 | Idempotency key không kiểm tra được (route `optional`), không giải phóng được | `warn` | `idempotency key not checked`, `idempotency key not released, ...` | `err` |
 | Kênh noti sẵn sàng | `info` | `notification clients ready` | `module`, `clients` |
@@ -75,13 +77,22 @@ Service không log lại những việc này.
 | Idempotency bật, lúc server khởi động | `info` | `idempotency enabled` | `module`, `store`, `required`, `optional` |
 | Response idempotent không lưu được | `error` | `idempotent response not stored, ...` | `err` |
 | Server mở cổng, đang tắt | `info` | `... server listening`, `... server draining` | `module`, `addr` (khi mở cổng) |
-| Vòng đời app | `info` | `app running`, `app stopping`, `app stopped` | `duration` (`app running`) |
+| Vòng đời app | `info` | `app running`, `app stopping`, `app draining: ...`, `app stopped` | `duration` (`app running`), `drain_delay` (`app draining`) |
 | Vòng đời module | `info` | `module initialized`, `module ready`, `module stopped` | `module`, `duration` |
 | Module lỗi | `error`; `warn` nếu tùy chọn | `module failed`, `optional module failed, app degraded` | `err` |
+| Module tùy chọn thử lại `Init` | `warn` khi lỗi; `info` khi được | `optional module init retry failed`, `optional module recovered` | `module`, `attempt`, `next_in`, `err` |
 | Health check lỗi | `warn` | `health check failed` | `module`, `optional`, `err` |
+| Kết nối broker | `info`; `warn` khi mất kết nối | `... connected`, `... reconnected`, `... connection lost, reconnecting` | `module`, `err` |
+| Consumer bắt đầu nhận | `info` | `consumer started` | `module`, và `group`, `stream`... tùy broker |
+| Không đọc được từ broker | `warn` | `consumer read failed`, `consumer poll failed` | `module`, `err` |
 | Message thử lại | `warn` | `message handler failed, retrying` | `topic`, `message_id`, `attempt`, `wait`, `err` |
 | Message bị bỏ hoặc vào dead letter | `error` | `message handler gave up, ...` | `topic`, `message_id`, `attempts`, `err` |
+| Message giao quá `max_deliveries` lần | `error` | `message delivered too often, not handled` | `module`, `message_id`, `outcome`, `err` |
+| Không gửi được vào dead letter | `error` | `dead letter publish failed, ...` | `module`, `topic`, `err` |
 | Job, task lỗi | `error` | `scheduled job failed`, `worker task failed` | `module`, `job` (scheduler), `err` |
+| Job bị bỏ qua vì lần trước chưa xong | `warn` | `scheduled job skipped: ...` | `module`, `job` |
+| Sink log lỗi, mất log, chạy lại | `warn`; `info` khi chạy lại | `log sink failed`, `log records not delivered`, `log sink recovered` | `module`, `dropped`, `err` |
+| Telemetry cuối không gửi được lúc tắt | `warn` | `last telemetry not exported` | `module`, `err` |
 | Circuit breaker đổi trạng thái | `warn` | `circuit breaker state changed` | `breaker`, `from`, `to` |
 
 - Access log tắt bằng `access_log: false`; request chậm vẫn được log.

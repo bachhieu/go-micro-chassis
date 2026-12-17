@@ -42,8 +42,8 @@ func create(emails *worker.Pool, send func(context.Context) error) http.Handler 
 ```
 
 `Submit` waits while the queue is full, as long as the request does;
-`TrySubmit` fails at once. The queue is in memory: a crash loses it. For work that must not be lost,
-publish a message.
+`TrySubmit` fails at once. The queue is in memory: a crash loses it. For work
+that must not be lost, publish a message.
 
 ## Run a job on a schedule
 
@@ -69,7 +69,8 @@ func reports(count func(context.Context) error) (*scheduler.Scheduler, error) {
 }
 ```
 
-Every replica runs the job. If it must run once, take a lock in the database.
+Every replica runs the job. If it must run once, take a lock: see
+[Run something in one replica only](#run-something-in-one-replica-only).
 
 ## Consume messages
 
@@ -80,9 +81,9 @@ import (
 	"context"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/database/redb"
 	"github.com/bachhieu/go-micro-chassis/brokers"
 	"github.com/bachhieu/go-micro-chassis/brokers/redisstream"
+	"github.com/bachhieu/go-micro-chassis/database/redb"
 )
 
 // register adds Redis, then the consumer that uses it.
@@ -240,6 +241,143 @@ if err != nil {
 }
 user, err := google.Finish(c.Context(), c.Cookies(google.CookieName()), query)
 ```
+
+## Answer a retry without running it twice
+
+Nothing to write in the handler: list the routes in the config. It works for
+`transport/http` and `transport/fiber`.
+
+```yaml
+idempotency:
+  enabled: true
+  redis_client: cache # a client of section redis; empty: in memory, for one replica
+  routes:
+    required: # no key: 400; Redis down: 503
+      - "POST /orders 72h" # keeps the response for 72h; without a time, for ttl
+      - "POST /orders/{id}/pay"
+    optional: # no key or Redis down: the handler runs unchecked
+      - "POST /notes"
+```
+
+The client sends a new `Idempotency-Key`, such as a UUID, for each operation and
+the same one for its retries. A retry gets the stored response with
+`Idempotency-Replayed: true`, or a 409 while the first request still runs.
+
+- Set `lock_ttl` longer than the slowest handler.
+- The stored response is sent before the service checks who calls. A retry must
+  therefore send the same `caller_headers`, `Authorization` and `Cookie` by
+  default: add the header of your API keys.
+- The log record `idempotency enabled` lists the routes. Check it: a misspelled
+  route protects nothing.
+- It is not exactly-once. Package
+  [`idempotency`](../../idempotency/idempotency.go) tells when a handler can run
+  again.
+
+## Send a notification
+
+```go
+package orders
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/bachhieu/go-micro-chassis/noti"
+	"github.com/bachhieu/go-micro-chassis/noti/mail"
+	"github.com/bachhieu/go-micro-chassis/resilience/retry"
+)
+
+// confirm emails a customer. main registers the channel:
+//
+//	_ = a.RegisterOptional(mail.Module()) // section noti.mail
+func confirm(ctx context.Context, to string) error {
+	mailer, err := mail.GetClient("default") // section noti.mail.default
+	if err != nil {
+		return fmt.Errorf("get mail client: %w", err)
+	}
+	return retry.Do(ctx, retry.DefaultPolicy(), func(ctx context.Context) error {
+		return mailer.Send(ctx, mail.Message{To: []string{to}, Subject: "Your order", Text: "Thank you."})
+	}, retry.WithRetryIf(func(err error) bool { return !errors.Is(err, noti.ErrRejected) }))
+}
+```
+
+`Send` waits for the provider and does not retry. In a request, hand it to a
+worker, as in [Run work after the response](#run-work-after-the-response). A
+retry can send twice when the answer of the provider is lost.
+
+| Channel | Package | Section | Sends |
+| --- | --- | --- | --- |
+| Email over SMTP | `noti/mail` | `noti.mail.<name>` | text, HTML, attachments |
+| Telegram bot | `noti/telegram` | `noti.telegram.<name>` | a message to a chat |
+| Discord bot | `noti/discord` | `noti.discord.<name>` | a message to a channel |
+| Firebase push | `noti/firebase` | `noti.firebase.<name>` | a push to devices or a topic |
+
+`firebase.ErrUnregistered` means that the device is gone: delete it.
+
+## Store files
+
+```go
+package orders
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/bachhieu/go-micro-chassis/storage/s3"
+)
+
+// saveInvoice stores a file and returns a link to it. main registers the module:
+//
+//	_ = a.Register(s3.Module()) // section storage.s3
+func saveInvoice(ctx context.Context, id string, pdf io.Reader) (string, error) {
+	files, err := s3.GetClient("invoices") // section storage.s3.invoices
+	if err != nil {
+		return "", fmt.Errorf("get s3 client: %w", err)
+	}
+	key := "invoices/" + id + ".pdf"
+	if err := files.Upload(ctx, key, pdf, s3.UploadOptions{ContentType: "application/pdf"}); err != nil {
+		return "", fmt.Errorf("upload invoice: %w", err)
+	}
+	return files.PresignGet(ctx, key) // works for presign_expiry, 15m
+}
+```
+
+Anyone who has the link can open the file. With `PresignPut` a browser uploads
+without passing through the service: the size is not limited, so check it with
+`Info` afterwards. For MinIO, set `endpoint` and `path_style: true`.
+
+## Encrypt stored data
+
+```go
+package orders
+
+import (
+	"fmt"
+
+	"github.com/bachhieu/go-micro-chassis/crypto"
+)
+
+// sealPhone returns text to store. keys comes from crypto.Load in main, which
+// reads section crypto and fails without a key.
+func sealPhone(keys *crypto.Keys, phone string) string {
+	return keys.Encrypt([]byte(phone))
+}
+
+func openPhone(keys *crypto.Keys, stored string) (string, error) {
+	phone, err := keys.Decrypt(stored)
+	if err != nil {
+		return "", fmt.Errorf("decrypt phone: %w", err)
+	}
+	return string(phone), nil
+}
+```
+
+Encrypted text cannot be searched for. To replace a key, add the new one, make it
+`active_key`, encrypt again what `NeedsRotation` reports, then remove the old one.
+For passwords use `crypto.HashPassword`, for webhooks `crypto.Sign` and
+`crypto.VerifySignature`.
 
 ## Run something in one replica only
 

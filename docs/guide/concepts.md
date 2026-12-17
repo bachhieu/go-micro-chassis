@@ -33,7 +33,8 @@ Modules start in registration order and stop in reverse. There is no
 dependency graph: reading `main` tells you the order.
 
 1. `observability`, so the others report to it.
-2. Databases, caches, brokers.
+2. Databases, caches, brokers, and the other clients: storage, login,
+   notifications.
 3. Worker pools, schedulers, consumers.
 4. Transports, added by `chassis.New`. The first one is the public API: it
    starts last and stops first, while the admin server still answers.
@@ -56,6 +57,10 @@ Register a module as optional only if the code works without it.
 gets a client by name with `sqldb.GetClient("orders")`. It is the native
 `*sql.DB` or `redis.UniversalClient`: nothing is hidden. See
 [ADR 0003](../adr/0003-client-managers-and-module-ordering.md).
+
+`storage/s3`, `auth/login` and the channels of `noti` work the same way, with one
+difference: `main` registers their `Module()`, as in
+`a.Register(s3.Module())`, then any code calls `s3.GetClient("media")`.
 
 ## Config
 
