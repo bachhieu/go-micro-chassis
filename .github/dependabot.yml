@@ -10,9 +10,12 @@ updates:
       - /examples/chassis-demo
       - /examples/orders
       - /logger/fluentd
-      - /messaging
-      - /messaging/mqtt
-      - /messaging/redisstream
+      - /brokers
+      - /brokers/kafka
+      - /brokers/mqtt
+      - /brokers/nats
+      - /brokers/rabbitmq
+      - /brokers/redisstream
       - /noti/firebase
       - /observability
       - /resilience

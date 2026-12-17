@@ -85,12 +85,14 @@ The scenarios the architecture plan requires, and the test of each.
 | Optional module fails: degraded, still ready | `app/test` `TestOptionalModuleFailuresDegrade` |
 | Live during shutdown, not ready | `app/test` `TestReadyLive` |
 | Requests in flight at shutdown | `transport/http` `TestShutdownDrainsInFlight`, `transport/http/test` `TestShutdownUnderLoad` |
-| Message being handled at shutdown | `messaging` `TestDispatcherProcessesConcurrentlyAndDrainsOnStop`, `TestDispatcherStopDeadlineAbandons` |
+| Message being handled at shutdown | `brokers` `TestDispatcherProcessesConcurrentlyAndDrainsOnStop`, `TestDispatcherStopDeadlineAbandons` |
 | Task panics or hangs | `worker` `TestFailuresAndPanicsAreReported`, `TestStopDeadlineCancelsTasks` |
 | Client used before `Init` | `database/sqldb`, `database/redb` `TestClientLifecycleErrors` |
 | Database connections cut while running | `database/sqldb`, `database/redb` `TestIntegrationReconnectsAfterConnectionsAreKilled` |
-| Broker unavailable | `messaging/mqtt` `TestIntegrationWrongBrokerFailsInit` |
-| Consumer dies with a message | `messaging/redisstream` `TestIntegrationClaimsEntryOfDeadConsumer` |
+| Broker unavailable | `brokers/mqtt`, `brokers/kafka` `TestIntegrationWrongBrokerFailsInit`, `brokers/nats` `TestIntegrationWrongURLFailsInit` |
+| Consumer dies with a message | `brokers/redisstream` `TestIntegrationClaimsEntryOfDeadConsumer` |
+| Message that keeps crashing its consumer | `brokers/nats`, `brokers/rabbitmq` `TestIntegrationPoisonMessageIsNotHandled` |
+| Replicas join and leave while messages flow | `brokers/kafka` `TestIntegrationGroupLosesNothingInRebalance` |
 
 ## Load and benchmarks
 

@@ -53,7 +53,7 @@ built on it.
   rather than raising the limit.
 - **Review.** A PR that adds or changes a metric lists its labels and their
   possible values, and documents the metric in the doc comment of its
-  `WithMeterProvider` (as `worker`, `scheduler` and `messaging` do).
+  `WithMeterProvider` (as `worker`, `scheduler` and `brokers` do).
 
 ## Chassis metrics
 
@@ -78,10 +78,10 @@ C consumers, D database pools, K health checks.
 | `chassis_scheduler_runs_total` | scheduler, job, result (4) | 4·J |
 | `chassis_scheduler_run_duration_seconds` | scheduler, job | J · buckets |
 | `chassis_scheduler_last_success_seconds` | scheduler, job | J |
-| `chassis_messaging_messages_total` | consumer, messaging_system_name, outcome (4) | 4·C |
-| `chassis_messaging_process_duration_seconds` | consumer, messaging_system_name, outcome | 4·C · buckets |
-| `chassis_messaging_consumer_lag` | consumer, messaging_system_name, messaging_destination_name | C |
-| `chassis_messaging_consumer_pending` | consumer, messaging_system_name, messaging_destination_name | C |
+| `chassis_brokers_messages_total` | consumer, messaging_system_name, outcome (4) | 4·C |
+| `chassis_brokers_process_duration_seconds` | consumer, messaging_system_name, outcome | 4·C · buckets |
+| `chassis_brokers_consumer_lag` | consumer, messaging_system_name, messaging_destination_name | C |
+| `chassis_brokers_consumer_pending` (Redis Streams, JetStream) | consumer, messaging_system_name, messaging_destination_name | C |
 | `db_client_operation_duration_seconds` (sqldb) | db_system_name, db_client_connection_pool_name, db_operation_name (the database/sql method, not the SQL) | D · methods · buckets |
 | `db_client_connection_count` (sqldb, redb) | db_system_name, db_client_connection_pool_name, db_client_connection_state (idle, used) | 2·D |
 | `db_client_connection_limit`, `db_client_connection_pending_requests` (redb), `db_client_connection_timeouts_total` (redb) | db_system_name, db_client_connection_pool_name | D |

@@ -742,7 +742,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (consumer, messaging_destination_name) (chassis_messaging_consumer_lag{job=\"$job\"})",
+          "expr": "max by (consumer, messaging_destination_name) (chassis_brokers_consumer_lag{job=\"$job\"})",
           "legendFormat": "{{consumer}} {{messaging_destination_name}}",
           "datasource": {
             "type": "prometheus",
@@ -775,7 +775,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (consumer, messaging_destination_name) (chassis_messaging_consumer_pending{job=\"$job\"})",
+          "expr": "max by (consumer, messaging_destination_name) (chassis_brokers_consumer_pending{job=\"$job\"})",
           "legendFormat": "{{consumer}} {{messaging_destination_name}}",
           "datasource": {
             "type": "prometheus",
@@ -808,7 +808,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (consumer, outcome) (rate(chassis_messaging_messages_total{job=\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (consumer, outcome) (rate(chassis_brokers_messages_total{job=\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{consumer}} {{outcome}}",
           "datasource": {
             "type": "prometheus",

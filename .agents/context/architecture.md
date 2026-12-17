@@ -10,7 +10,7 @@ raise them, never decide them silently in code. Decision records: `docs/adr/`.
 
 - Core never imports adapters or third-party drivers. Dependency direction:
   adapters → core contracts, never the reverse.
-- Adapters with external drivers (`database/*`, `messaging/*`,
+- Adapters with external drivers (`database/*`, `brokers/*`,
   `transport/grpc`, `observability/*`, `logger/fluentd`, `noti/firebase`,
   `storage/*`, `auth/oidc`, `auth/login`) each get their own
   `go.mod` and are listed in `go.work`. Until the core is tagged, an adapter's
@@ -123,7 +123,7 @@ and differ only in the technology.
 ## Responses and errors
 
 - Services answer with package `contract`. It never imports a transport: each
-  transport translates it (HTTP status, gRPC code), and `messaging` does not
+  transport translates it (HTTP status, gRPC code), and `brokers` does not
   retry a 4xx other than 429.
 - Declare errors as package variables. The caller sees the code and the
   message; the cause (`Wrap`) is only logged.

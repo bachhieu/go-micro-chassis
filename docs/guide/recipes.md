@@ -81,12 +81,12 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/database/redb"
-	"github.com/bachhieu/go-micro-chassis/messaging"
-	"github.com/bachhieu/go-micro-chassis/messaging/redisstream"
+	"github.com/bachhieu/go-micro-chassis/brokers"
+	"github.com/bachhieu/go-micro-chassis/brokers/redisstream"
 )
 
 // register adds Redis, then the consumer that uses it.
-func register(a *app.App, handle func(context.Context, *messaging.Message) error) error {
+func register(a *app.App, handle func(context.Context, *brokers.Message) error) error {
 	redis, err := redb.InstallClientManager()
 	if err != nil {
 		return err
@@ -98,12 +98,44 @@ func register(a *app.App, handle func(context.Context, *messaging.Message) error
 Section `consumers.order-events` names the Redis client, the stream and the
 group. Delivery is at least once, so the handler must be idempotent. Set
 `dead_letter`, or a message that keeps failing is dropped with an error log.
+
+The other brokers have one client to publish and to consume, which opens its
+own connection:
+
+```go
+package orders
+
+import (
+	"context"
+
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/brokers"
+	"github.com/bachhieu/go-micro-chassis/brokers/kafka"
+)
+
+// register adds a client that consumes "orders.created" and returns it, to
+// publish with.
+func register(a *app.App, handle brokers.Handler) (brokers.Publisher, error) {
+	client := kafka.New("orders", kafka.WithSubscription("orders.created", handle))
+	return client, a.Register(client)
+}
+```
+
+| Broker | Package | Section | `Message.Topic` | Name that replicas share |
+|---|---|---|---|---|
+| Kafka | `brokers/kafka` | `kafka.<name>` | topic | `group` |
+| NATS | `brokers/nats` | `nats.<name>` | subject | `group` |
+| RabbitMQ | `brokers/rabbitmq` | `rabbitmq.<name>` | routing key, or queue without an exchange | the queue |
+| MQTT | `brokers/mqtt` | `mqtt.<name>` | topic | `shared_group` |
+
+A missing topic, stream or queue of the first three fails `Init`. Set
+`declare: true` to create it instead, in development for example.
 `chassis generate consumer NAME` writes a handler with its test.
 
 ## Trace a request
 
 Register `observability.New()` first and set `observability.tracing.enabled`.
-Servers, `sqldb`, `redb` and the messaging adapters then make spans. Pass the
+Servers, `sqldb`, `redb` and the broker adapters then make spans. Pass the
 context of the request everywhere: logs made with it carry `trace_id` and
 `request_id`. For a span of your own:
 

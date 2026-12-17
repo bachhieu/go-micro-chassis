@@ -3,7 +3,7 @@
 Needs Go, `make`, a POSIX shell (Git Bash on Windows) and Docker.
 
 ```sh
-make dev-up     # PostgreSQL, MySQL, Redis, Jaeger, EMQX and MinIO; waits until healthy
+make dev-up     # the databases, the brokers, MinIO and Jaeger; waits until healthy
 make dev-seed   # tables and sample orders of examples/chassis-demo
 make dev        # runs examples/chassis-demo, restarts it when a file changes
 make dev-logs   # logs of the containers

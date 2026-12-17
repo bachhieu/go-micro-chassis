@@ -45,7 +45,7 @@ Add a row per core release. The modules support the two latest Go releases.
 ## Steps
 
 Release the core first, then the adapters that need the new version. Modules
-that others need go first: `messaging` before `messaging/mqtt`.
+that others need go first: `brokers` before its adapters.
 
 1. See what changed: `make api-diff BASE=v0.1.0`.
 2. In `CHANGELOG.md`, move the entries to `## [0.2.0] - YYYY-MM-DD`, or

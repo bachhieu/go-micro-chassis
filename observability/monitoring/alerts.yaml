@@ -133,9 +133,9 @@ groups:
 
       - alert: ConsumerLagGrowing
         expr: |
-          max by (job, consumer, messaging_destination_name) (chassis_messaging_consumer_lag) > 1000
+          max by (job, consumer, messaging_destination_name) (chassis_brokers_consumer_lag) > 1000
             and
-          max by (job, consumer, messaging_destination_name) (deriv(chassis_messaging_consumer_lag[10m])) > 0
+          max by (job, consumer, messaging_destination_name) (deriv(chassis_brokers_consumer_lag[10m])) > 0
         for: 10m
         labels:
           severity: warning
@@ -145,7 +145,7 @@ groups:
 
       - alert: MessagesFailing
         expr: |
-          sum by (job, consumer) (rate(chassis_messaging_messages_total{outcome=~"dead_letter|abandon"}[5m])) > 0
+          sum by (job, consumer) (rate(chassis_brokers_messages_total{outcome=~"dead_letter|abandon"}[5m])) > 0
         for: 10m
         labels:
           severity: warning

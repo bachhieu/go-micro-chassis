@@ -47,7 +47,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-      - name: Start PostgreSQL, MySQL and Redis (compose.yaml)
+      - name: Start the databases and brokers (compose.yaml)
         run: make dev-up
       - name: Integration tests (every module)
         run: make test-integration

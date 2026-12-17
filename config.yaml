@@ -303,7 +303,7 @@ observability:
 #       timeout: 30s # per call, the retries of the SDK included; > 0
 
 # ---------------------------------------------------------------------------
-# consumers: messaging/redisstream consumers
+# consumers: brokers/redisstream consumers
 # (redisstream.NewConsumer(name, handler)), one entry per consumer.
 # ---------------------------------------------------------------------------
 # consumers:
@@ -329,7 +329,7 @@ observability:
 #     dead_letter: orders.events.dlq # empty: failed messages are dropped
 
 # ---------------------------------------------------------------------------
-# mqtt: messaging/mqtt clients (mqtt.New(name, mqtt.WithSubscription(...))),
+# mqtt: brokers/mqtt clients (mqtt.New(name, mqtt.WithSubscription(...))),
 # one MQTT v5 connection each, e.g. to EMQX.
 # ---------------------------------------------------------------------------
 # mqtt:
@@ -353,3 +353,91 @@ observability:
 #       jitter: 0.5 # 0 to 1
 #       max_elapsed: 30s # 0: only the context deadline
 #     dead_letter: "" # topic of failed messages; empty: dropped
+
+# ---------------------------------------------------------------------------
+# kafka: brokers/kafka clients (kafka.New(name, kafka.WithSubscription(...))).
+# ---------------------------------------------------------------------------
+# kafka:
+#   orders:
+#     brokers: ["127.0.0.1:9092"] # required
+#     tls: false
+#     sasl: "" # plain, scram-sha-256, scram-sha-512; empty: no authentication
+#     username: ""
+#     password: ${env:KAFKA_PASSWORD}
+#     connect_timeout: 10s # bounds the first connection, in Init
+#     publish_timeout: 10s
+#     group: orders-service # required with a subscription; the replicas share it
+#     start: earliest # where a new group starts: earliest or latest
+#     declare: false # create missing topics; false: a missing one fails Init
+#     partitions: -1 # of the created topics; -1: default of the cluster
+#     replicas: -1
+#     concurrency: 1 # handlers at once per subscription; > 1 loses ordering
+#     handler_timeout: 30s # per call; 0: none
+#     retry: # in-process retries of a failing handler (resilience/retry)
+#       max_attempts: 3 # every call counts; 1: no retry
+#       initial_interval: 100ms
+#       max_interval: 5s
+#       multiplier: 2 # >= 1
+#       jitter: 0.5 # 0 to 1
+#       max_elapsed: 30s # 0: only the context deadline
+#     dead_letter: "" # topic of failed messages; empty: dropped
+
+# ---------------------------------------------------------------------------
+# nats: brokers/nats clients (nats.New(name, nats.WithSubscription(...))).
+# ---------------------------------------------------------------------------
+# nats:
+#   orders:
+#     urls: ["nats://127.0.0.1:4222"] # required; tls://, ws://, wss:// too
+#     username: "" # or token, or credentials_file
+#     password: ${env:NATS_PASSWORD}
+#     token: ""
+#     credentials_file: ""
+#     connect_timeout: 10s # bounds the first connection, in Init
+#     publish_timeout: 5s
+#     jetstream: true # false: core NATS, at most once
+#     group: orders-service # the replicas share it; required with jetstream
+#     stream: ORDERS # required with a subscription
+#     declare: false # create a missing stream; false: it fails Init
+#     start: earliest # where a new consumer starts: earliest or latest
+#     ack_wait: 30s # redelivery after a crash; a running handler extends it
+#     max_deliveries: 5 # delivered more often: dead letter, handler not run
+#     concurrency: 1 # handlers at once per subscription; > 1 loses ordering
+#     handler_timeout: 30s # per call; 0: none
+#     retry: # in-process retries of a failing handler (resilience/retry)
+#       max_attempts: 3 # every call counts; 1: no retry
+#       initial_interval: 100ms
+#       max_interval: 5s
+#       multiplier: 2 # >= 1
+#       jitter: 0.5 # 0 to 1
+#       max_elapsed: 30s # 0: only the context deadline
+#     dead_letter: "" # subject of failed messages; empty: dropped
+
+# ---------------------------------------------------------------------------
+# rabbitmq: brokers/rabbitmq clients
+# (rabbitmq.New(name, rabbitmq.WithSubscription(...))).
+# ---------------------------------------------------------------------------
+# rabbitmq:
+#   orders:
+#     urls: ["amqp://127.0.0.1:5672"] # required; amqps:// too
+#     username: ""
+#     password: ${env:RABBITMQ_PASSWORD}
+#     vhost: /
+#     connect_timeout: 10s # bounds one connection attempt
+#     publish_timeout: 10s
+#     heartbeat: 10s # >= 1s
+#     exchange: "" # of Publish; empty: the topic is a queue name
+#     mandatory: true # Publish fails when no queue takes the message
+#     declare: false # create missing queues; false: a missing one fails Init
+#     exchange_type: topic # of the created exchange
+#     queue_type: quorum # of the created queues: quorum or classic
+#     max_deliveries: 5 # quorum queues: delivered more often, handler not run
+#     concurrency: 1 # handlers at once per subscription; > 1 loses ordering
+#     handler_timeout: 30s # per call; 0: none
+#     retry: # in-process retries of a failing handler (resilience/retry)
+#       max_attempts: 3 # every call counts; 1: no retry
+#       initial_interval: 100ms
+#       max_interval: 5s
+#       multiplier: 2 # >= 1
+#       jitter: 0.5 # 0 to 1
+#       max_elapsed: 30s # 0: only the context deadline
+#     dead_letter: "" # queue of failed messages; empty: dropped

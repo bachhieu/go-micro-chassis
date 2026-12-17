@@ -29,6 +29,5 @@
 - After a change to a config struct, run `make docs`; CI runs `make docs-diff`.
 - Focused run: `go test ./app -run TestX -count=1`. Adapters with their own
   `go.mod` (`transport/grpc`, `transport/fiber`, `database/sqldb`,
-  `database/redb`, `resilience`, `messaging`, `messaging/redisstream`,
-  `messaging/mqtt`, ...) are tested from their folder
-  or with `make test`, which runs every module in `go.work`.
+  `database/redb`, `resilience`, `brokers`, `brokers/kafka`, ...)
+  are tested from their folder or with `make test`, which runs every module in `go.work`.

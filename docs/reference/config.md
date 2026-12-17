@@ -129,7 +129,7 @@
 
 ## `consumers.<name>`
 
-`github.com/bachhieu/go-micro-chassis/messaging/redisstream.Config`: Config is the section of a consumer.
+`github.com/bachhieu/go-micro-chassis/brokers/redisstream.Config`: Config is the section of a consumer.
 
 | Key | Type | Rules | Description |
 | --- | --- | --- | --- |
@@ -177,6 +177,34 @@
 | `lock_ttl` | `duration` |  | LockTTL is how long a key stays taken when the process dies while the handler runs. It must be longer than the slowest handler: past it, a retry runs the handler a second time. |
 | `key_prefix` | `string` |  | KeyPrefix starts every key in the store. Services that share a store need different ones. |
 
+## `kafka.<name>`
+
+`github.com/bachhieu/go-micro-chassis/brokers/kafka.Config`: Config is the section of a client.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `brokers` | `[]string` |  | Brokers are the host:port addresses to find the cluster with. |
+| `tls` | `bool` |  | TLS connects with TLS and verifies the certificates of the brokers. |
+| `sasl` | `string` |  | SASL is the authentication mechanism: plain, scram-sha-256 or scram-sha-512. Empty means no authentication. |
+| `username` | `string` |  | Username and Password are the SASL credentials; give the password as a reference such as ${env:KAFKA_PASSWORD}. |
+| `password` | `secret` |  |  |
+| `connect_timeout` | `duration` |  | ConnectTimeout bounds the first connection and the check of the topics, in Init. |
+| `publish_timeout` | `duration` |  | PublishTimeout bounds one Publish, whatever its context allows. |
+| `group` | `string` |  | Group is the consumer group; the replicas of a service share one, so that each message goes to one of them. Required with a subscription. |
+| `start` | `string` |  | Start is where a group without committed offsets starts reading: earliest for the whole topic, latest for the messages added after it joined. |
+| `declare` | `bool` |  | Declare creates the topics of the subscriptions and the dead letter topic when they are missing. Without it, a missing topic fails Init. |
+| `partitions` | `int32` |  | Partitions and Replicas are those of the topics Declare creates; -1 means the default of the cluster. |
+| `replicas` | `int16` |  |  |
+| `concurrency` | `int` |  | Concurrency is the number of messages handled at once. Above 1, messages are not handled in order. |
+| `handler_timeout` | `duration` |  | HandlerTimeout bounds one call of the handler; 0 means no timeout. |
+| `retry.max_attempts` | `int` |  | MaxAttempts counts every call, the first one included; 1 disables retries. |
+| `retry.initial_interval` | `duration` |  | InitialInterval is the wait before the second attempt. |
+| `retry.max_interval` | `duration` |  | MaxInterval caps one wait. |
+| `retry.multiplier` | `float64` |  | Multiplier grows the wait after each attempt (>= 1). |
+| `retry.jitter` | `float64` |  | Jitter randomizes each wait by +/- this fraction (0 to 1), so that clients failing together do not retry together. |
+| `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
+| `dead_letter` | `string` |  | DeadLetter is the stream or topic that gets the messages the handler gave up on. Empty drops them, with an error log: set it in production. |
+
 ## `log`
 
 `github.com/bachhieu/go-micro-chassis/logger.Config`: Config is the logger's config section (by convention "log").
@@ -203,7 +231,7 @@
 
 ## `mqtt.<name>`
 
-`github.com/bachhieu/go-micro-chassis/messaging/mqtt.Config`: Config is the section of a client.
+`github.com/bachhieu/go-micro-chassis/brokers/mqtt.Config`: Config is the section of a client.
 
 | Key | Type | Rules | Description |
 | --- | --- | --- | --- |
@@ -216,6 +244,36 @@
 | `session_expiry` | `duration` |  | SessionExpiry keeps the session, its subscriptions and the QoS 1 messages not acknowledged yet, on the broker for this long after a disconnect, so that a restarted replica gets them. 0 ends the session with the connection: unacknowledged messages are then lost, except on a shared subscription, where the broker sends them to another member. |
 | `qos` | `byte` |  | QoS is the quality of service of the subscriptions and of Publish: 0 at most once, 1 at least once. |
 | `shared_group` | `string` |  | SharedGroup, when set, subscribes as $share/\<group>/\<filter>: the replicas that share it split the messages instead of each getting all of them. |
+| `concurrency` | `int` |  | Concurrency is the number of messages handled at once. Above 1, messages are not handled in order. |
+| `handler_timeout` | `duration` |  | HandlerTimeout bounds one call of the handler; 0 means no timeout. |
+| `retry.max_attempts` | `int` |  | MaxAttempts counts every call, the first one included; 1 disables retries. |
+| `retry.initial_interval` | `duration` |  | InitialInterval is the wait before the second attempt. |
+| `retry.max_interval` | `duration` |  | MaxInterval caps one wait. |
+| `retry.multiplier` | `float64` |  | Multiplier grows the wait after each attempt (>= 1). |
+| `retry.jitter` | `float64` |  | Jitter randomizes each wait by +/- this fraction (0 to 1), so that clients failing together do not retry together. |
+| `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
+| `dead_letter` | `string` |  | DeadLetter is the stream or topic that gets the messages the handler gave up on. Empty drops them, with an error log: set it in production. |
+
+## `nats.<name>`
+
+`github.com/bachhieu/go-micro-chassis/brokers/nats.Config`: Config is the section of a client.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `urls` | `[]string` |  | URLs are the server addresses, tried in turn: nats://host:4222, tls://host:4222, ws://host or wss://host. |
+| `username` | `string` |  | Username and Password, or Token, authenticate the client; give the secrets as references such as ${env:NATS_PASSWORD}. |
+| `password` | `secret` |  |  |
+| `token` | `secret` |  |  |
+| `credentials_file` | `string` |  | CredentialsFile is the path of a .creds file (JWT and NKey), instead of a username or a token. |
+| `connect_timeout` | `duration` |  | ConnectTimeout bounds the first connection, for each URL, and the check of the stream, in Init. |
+| `publish_timeout` | `duration` |  | PublishTimeout bounds one Publish, whatever its context allows. |
+| `jetstream` | `bool` |  | JetStream stores the messages and delivers them at least once. false uses core NATS: faster, but a message without a listener, or whose handler did not finish, is lost. |
+| `group` | `string` |  | Group names the service: its replicas split the messages. Required with a JetStream subscription, where it starts the name of the durable consumers; on core NATS it is the queue group, and without it every replica gets every message. |
+| `stream` | `string` |  | Stream holds the messages of the subscriptions; JetStream only, as are the settings below. Required with a subscription. |
+| `declare` | `bool` |  | Declare creates the stream, for the subjects of the subscriptions and the dead letter subject, when it is missing. Without it, a missing stream fails Init. A stream that exists is never changed. |
+| `start` | `string` |  | Start is where a new durable consumer starts reading: earliest for the whole stream, latest for the messages added after it is created. |
+| `ack_wait` | `duration` |  | AckWait is how long the server waits for a message before it delivers it again, when its replica crashed. A running handler extends it. |
+| `max_deliveries` | `int` |  | MaxDeliveries dead-letters a message, without running the handler, once it was delivered this many times: a message that keeps crashing its consumer must not crash them all. |
 | `concurrency` | `int` |  | Concurrency is the number of messages handled at once. Above 1, messages are not handled in order. |
 | `handler_timeout` | `duration` |  | HandlerTimeout bounds one call of the handler; 0 means no timeout. |
 | `retry.max_attempts` | `int` |  | MaxAttempts counts every call, the first one included; 1 disables retries. |
@@ -244,6 +302,35 @@
 | `logs.enabled` | `bool` |  | Enabled exports the log records over OTLP, after the redaction of the logger. |
 | `logs.protocol` | `string` | `oneof=grpc http` | Protocol is grpc (port 4317) or http (port 4318). |
 | `logs.endpoint` | `string` |  | Endpoint is the collector URL; http:// means no TLS. Empty means the OTEL_EXPORTER_OTLP_ENDPOINT environment variable, then the exporter's localhost default. |
+
+## `rabbitmq.<name>`
+
+`github.com/bachhieu/go-micro-chassis/brokers/rabbitmq.Config`: Config is the section of a client.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `urls` | `[]string` |  | URLs are the addresses of the nodes, tried in turn: amqp://host:5672 or amqps://host:5671. |
+| `username` | `string` |  | Username and Password authenticate the client; give the password as a reference such as ${env:RABBITMQ_PASSWORD}. |
+| `password` | `secret` |  |  |
+| `vhost` | `string` |  | VHost is the virtual host. |
+| `connect_timeout` | `duration` |  | ConnectTimeout bounds one connection attempt, and the check of the queues in Init. |
+| `publish_timeout` | `duration` |  | PublishTimeout bounds one Publish, whatever its context allows. |
+| `heartbeat` | `duration` |  | Heartbeat is how often the two sides show that they are alive; a dead connection is noticed after about two of them. |
+| `exchange` | `string` |  | Exchange is where Publish sends messages, with the topic as routing key. Empty means the default exchange: the topic is a queue name. |
+| `mandatory` | `bool` |  | Mandatory makes Publish fail when no queue gets the message. Set it to false for events that may have no listener. |
+| `declare` | `bool` |  | Declare creates the exchange, the queues of the subscriptions with their bindings, and the dead letter queue, when they are missing. Without it, a missing one fails Init. An exchange or a queue that exists is never changed, but its missing bindings are added. |
+| `exchange_type` | `string` |  | ExchangeType is the type of the exchange Declare creates: topic, direct, fanout or headers. |
+| `queue_type` | `string` |  | QueueType is the type of the queues Declare creates: quorum (replicated) or classic. |
+| `max_deliveries` | `int` |  | MaxDeliveries dead-letters a message, without running the handler, once it was delivered this many times: a message that keeps crashing its consumer must not crash them all. Only quorum queues count the deliveries. Keep it below the delivery-limit of the queue (20 by default), past which the broker drops the message. |
+| `concurrency` | `int` |  | Concurrency is the number of messages handled at once. Above 1, messages are not handled in order. |
+| `handler_timeout` | `duration` |  | HandlerTimeout bounds one call of the handler; 0 means no timeout. |
+| `retry.max_attempts` | `int` |  | MaxAttempts counts every call, the first one included; 1 disables retries. |
+| `retry.initial_interval` | `duration` |  | InitialInterval is the wait before the second attempt. |
+| `retry.max_interval` | `duration` |  | MaxInterval caps one wait. |
+| `retry.multiplier` | `float64` |  | Multiplier grows the wait after each attempt (>= 1). |
+| `retry.jitter` | `float64` |  | Jitter randomizes each wait by +/- this fraction (0 to 1), so that clients failing together do not retry together. |
+| `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
+| `dead_letter` | `string` |  | DeadLetter is the stream or topic that gets the messages the handler gave up on. Empty drops them, with an error log: set it in production. |
 
 ## `redis`
 

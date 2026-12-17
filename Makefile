@@ -45,13 +45,17 @@ export CHASSIS_TEST_MQTT_URL      ?= mqtt://127.0.0.1:11883
 export CHASSIS_TEST_S3_ENDPOINT   ?= http://127.0.0.1:19000
 export CHASSIS_TEST_S3_ACCESS_KEY ?= chassis
 export CHASSIS_TEST_S3_SECRET_KEY ?= chassis-secret
+export CHASSIS_TEST_KAFKA_BROKERS ?= 127.0.0.1:19092
+export CHASSIS_TEST_NATS_URL      ?= nats://127.0.0.1:14222
+export CHASSIS_TEST_RABBITMQ_URL  ?= amqp://127.0.0.1:15673
+export CHASSIS_TEST_RABBITMQ_PASSWORD ?= chassis
 
 .PHONY: test-integration
 test-integration: ## Run integration tests of every module (needs make dev-up)
 	@$(call each,go test -tags integration -count=1 ./...)
 
 .PHONY: dev-up
-dev-up: ## Start PostgreSQL, MySQL, Redis, Jaeger, EMQX and MinIO (compose.yaml) and wait until healthy
+dev-up: ## Start the databases, brokers, MinIO and Jaeger of compose.yaml and wait until healthy
 	docker compose up -d --wait
 
 .PHONY: dev-down
@@ -127,7 +131,7 @@ examples: ## Run every examples program from the repo root (CHASSIS_EXAMPLE_SMOK
 
 # Packages whose config docs/reference/config.md describes.
 CONFIG_PACKAGES = ./app/... ./crypto ./auth/oidc ./auth/login ./storage/s3 ./logger/... ./logger/fluentd ./idempotency ./admin ./worker ./scheduler ./transport/... ./transport/grpc \
-	./database/sqldb ./database/redb ./messaging ./messaging/mqtt ./messaging/redisstream \
+	./database/sqldb ./database/redb ./brokers ./brokers/kafka ./brokers/mqtt ./brokers/nats ./brokers/rabbitmq ./brokers/redisstream \
 	./noti/... ./noti/firebase ./resilience/retry ./observability
 
 .PHONY: docs

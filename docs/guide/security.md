@@ -22,7 +22,7 @@ it, or that a proxy in front must.
 | Message size, `transport/grpc` | Pass | The limit of grpc-go, 4 MiB for a received message. |
 | TLS of HTTP and Fiber servers | Gap | They serve plain text. End TLS at the ingress or the mesh. |
 | TLS of the gRPC server | Manual | Pass `grpc.Creds` with `grpcserver.WithServerOptions`. |
-| TLS of clients | Manual | `sqldb`: in the DSN (`sslmode=verify-full`). `mqtt`: a `tls://` URL. OTLP: an `https://` endpoint. |
+| TLS of clients | Manual | `sqldb`: in the DSN (`sslmode=verify-full`). `mqtt` and `nats`: a `tls://` URL. `rabbitmq`: an `amqps://` URL. `kafka`: `tls: true`. OTLP: an `https://` endpoint. |
 | TLS of `redb` | Gap | There is no key for it. |
 | Admin server | Pass | Listens on loopback by default. `pprof` is off by default and logs a warning when on. |
 | Authentication of the admin server | Gap | None. If it listens on another address, protect it with a NetworkPolicy. |

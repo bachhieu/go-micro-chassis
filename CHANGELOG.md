@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `brokers/kafka` (own Go module): Kafka client (franz-go) as an app module
+  (`kafka.<name>`): consumer groups with the offsets committed only up to the
+  last message whose predecessors are done, dead letter topic, TLS and SASL,
+  lag metric. `brokers.Message.Key` is the partition key.
+- `brokers/nats` (own Go module): NATS client as an app module
+  (`nats.<name>`). JetStream by default: durable consumers, deduplication by
+  message ID, redelivery, poison messages dead-lettered after
+  `max_deliveries`, lag and pending metrics. `jetstream: false` uses core
+  NATS, at most once.
+- `brokers/rabbitmq` (own Go module): RabbitMQ client (amqp091-go) as an app
+  module (`rabbitmq.<name>`): confirmed and mandatory publishing, quorum or
+  classic queues, dead letter queue, poison messages, reconnection, lag
+  metric.
+- `declare: true` on these three creates the missing topics, streams or
+  queues; without it, a missing one fails `Init`.
+- `brokers.Backlog.PendingKnown`: an adapter that cannot tell the number of
+  pending messages leaves it false, and the pending metric is not reported.
 - Packages `auth`, `auth/oidc` and `auth/login` (the last two are their own Go
   modules, ADR 0013). `auth/oidc` checks the tokens of Keycloak or another OpenID
   Connect provider; `httpserver.Authenticate` and `fiberserver.Authenticate` put
@@ -122,9 +139,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `resilience/timeout`: `Do`/`DoValue` bound one call within the caller's
   deadline (`ErrTimeout` wraps `context.DeadlineExceeded`) and `Reserve`
   keeps part of the budget for the work after the call.
-- Consumer backlog metrics: `chassis.messaging.consumer.lag` and
-  `chassis.messaging.consumer.pending`, queried from the broker on each
-  collection through `messaging.Processor.RegisterBacklog`. The Redis
+- Consumer backlog metrics: `chassis.brokers.consumer.lag` and
+  `chassis.brokers.consumer.pending`, queried from the broker on each
+  collection through `brokers.Processor.RegisterBacklog`. The Redis
   Streams consumer reports its group's lag and pending entries (XINFO
   GROUPS; lag needs Redis 7).
 - `observability.metrics.cardinality_limit` (default 2000, the SDK's):
@@ -158,17 +175,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bucket, global or per key with idle eviction; x/time/rate) and `bulkhead`
   (concurrency cap that sheds load with `ErrFull`; x/sync/semaphore). None
   is applied by default.
-- `messaging` (own Go module): the broker-neutral contract (`Message`,
+- `brokers` (own Go module): the broker-neutral contract (`Message`,
   `Handler`, `Publisher`) and the processing every consumer shares: consumer
   and producer spans linked through the message headers, in-process retries,
-  dead letters, panic recovery, `chassis.messaging.*` metrics, and a
+  dead letters, panic recovery, `chassis.brokers.*` metrics, and a
   shutdown that waits for the handlers in flight and abandons the rest
   unacknowledged. Delivery is at least once.
-- `messaging/redisstream` (own Go module): Redis Streams consumer group as
+- `brokers/redisstream` (own Go module): Redis Streams consumer group as
   an app module (`consumers.<name>`, client from `redb`), claiming of
   entries left pending by dead replicas, poison messages dead-lettered after
   `max_deliveries`, and a `Publisher` (XADD, optional MAXLEN).
-- `messaging/mqtt` (own Go module): MQTT v5 client for EMQX and other
+- `brokers/mqtt` (own Go module): MQTT v5 client for EMQX and other
   brokers (paho.golang autopaho) as an app module (`mqtt.<name>`): QoS 1
   with manual acknowledgement, Receive Maximum as flow control, shared
   subscriptions, persistent sessions for redelivery, dead letter topic.
@@ -273,7 +290,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `worker`, `scheduler` and `messaging`: the duration histograms have buckets in
+- `worker`, `scheduler` and `brokers`: the duration histograms have buckets in
   seconds, from 5ms to 5min. The default ones put everything under 5s in the
   same bucket, so the percentiles were wrong.
 - `observability`: a collector that is down no longer fails the shutdown. The
@@ -311,6 +328,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the module `messaging` is now `brokers`, with its adapters
+  `brokers/redisstream` and `brokers/mqtt`: update the import paths. The
+  metrics `chassis_messaging_*` are now `chassis_brokers_*`: update the
+  dashboards and the alerts. The config sections and the OpenTelemetry
+  attributes `messaging.*` keep their names. An adapter that reports pending
+  messages must set `Backlog.PendingKnown`.
 - **Breaking:** new default addresses: `transport/http` `:3000` (was `:5000`),
   `transport/grpc` `:50051` (was `:9090`) and `admin` `127.0.0.1:5000` (was
   `127.0.0.1:9090`). gRPC and admin used the same port. Update the probes and the
@@ -334,7 +357,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "internal server error" and logged: before, fiber and gRPC sent its text to
   the client. A gRPC handler that returns such an error now gives `Internal`
   instead of `Unknown`.
-- **Breaking:** `messaging`: a message whose handler returns a
+- **Breaking:** `brokers`: a message whose handler returns a
   `contract.Error` 4xx is not retried, except 429: it goes to the dead letter
   destination at once, or is dropped with an error log without one.
 - **Breaking:** `chassis.New` takes `transport.Transport`: wrap each server, as in
@@ -376,8 +399,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `transport/grpc`: set `access_log: false`. A config given with `WithConfig`
   has it off unless it starts from `DefaultConfig`.
 - **Breaking:** `WithLogger` is removed from `admin`, `worker`, `scheduler`,
-  `database/sqldb`, `database/redb`, `messaging`, `messaging/mqtt`,
-  `messaging/redisstream` and `resilience/circuitbreaker`: they log with the
+  `database/sqldb`, `database/redb`, `brokers`, `brokers/mqtt`,
+  `brokers/redisstream` and `resilience/circuitbreaker`: they log with the
   logger of the process, which `logger.SetDefault` replaces.
 - **Breaking:** one name per log field in every module. `took` and `started_in`
   are now `duration`; `error` is `err`; `server`, `consumer`, `pool`, `scheduler`
