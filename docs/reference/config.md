@@ -32,6 +32,51 @@
 | `batch_size` | `int` |  | BatchSize is the most records sent at once. |
 | `flush_interval` | `duration` |  | FlushInterval is how long a record waits for others to fill its batch. |
 
+## `discord.ClientConfig`
+
+`github.com/bachhieu/go-micro-chassis/noti/discord.ClientConfig`: ClientConfig is the config of one client, noti.discord.\<name>.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `token` | `secret` |  | Token is the bot token of the Discord developer portal, without the "Bot " prefix. Required. |
+| `channel_id` | `string` |  | ChannelID is the channel of the messages that set none. The bot needs the permission to send messages there. |
+| `timeout` | `duration` |  | Timeout bounds sending one message. |
+| `api_url` | `string` |  | APIURL is the address of the Discord API with its version, for a proxy. |
+
+## `firebase.ClientConfig`
+
+`github.com/bachhieu/go-micro-chassis/noti/firebase.ClientConfig`: ClientConfig is the config of one client, noti.firebase.\<name>.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `credentials` | `secret` |  | Credentials is the content of the service account key file (JSON) of the Firebase project, usually ${file:/run/secrets/firebase.json}. Required. |
+| `timeout` | `duration` |  | Timeout bounds one call, the retries of the SDK included. |
+
+## `mail.ClientConfig`
+
+`github.com/bachhieu/go-micro-chassis/noti/mail.ClientConfig`: ClientConfig is the config of one client, noti.mail.\<name>.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `host` | `string` |  | Host is the SMTP server, such as email-smtp.eu-west-1.amazonaws.com. Required. |
+| `port` | `int` |  |  |
+| `tls` | `string` |  | TLS is TLSImplicit, TLSStartTLS or TLSNone. |
+| `username` | `string` |  | Username and Password log in; without a username there is no login. The server must offer AUTH PLAIN. With TLSNone they are only for this machine. |
+| `password` | `secret` |  |  |
+| `from` | `string` |  | From is the sender of the messages that set none, such as "Orders \<no-reply@example.com>". |
+| `timeout` | `duration` |  | Timeout bounds sending one message. |
+
+## `telegram.ClientConfig`
+
+`github.com/bachhieu/go-micro-chassis/noti/telegram.ClientConfig`: ClientConfig is the config of one client, noti.telegram.\<name>.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `token` | `secret` |  | Token is the bot token given by @BotFather. Required. |
+| `chat_id` | `string` |  | ChatID is the chat of the messages that set none: an ID, or @name for a public channel. |
+| `timeout` | `duration` |  | Timeout bounds sending one message. |
+| `api_url` | `string` |  | APIURL is the address of the Bot API, for a proxy or a self-hosted server. |
+
 ## `app`
 
 `github.com/bachhieu/go-micro-chassis/app.Config`: Config is the "app" config section: who this service instance is, where it runs and, in Lifecycle, how it runs its modules.

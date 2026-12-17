@@ -125,7 +125,7 @@ examples: ## Run every examples program from the repo root (CHASSIS_EXAMPLE_SMOK
 # Packages whose config docs/reference/config.md describes.
 CONFIG_PACKAGES = ./app/... ./logger/... ./logger/fluentd ./idempotency ./admin ./worker ./scheduler ./transport/... ./transport/grpc \
 	./database/sqldb ./database/redb ./messaging ./messaging/mqtt ./messaging/redisstream \
-	./resilience/retry ./observability
+	./noti/... ./noti/firebase ./resilience/retry ./observability
 
 .PHONY: docs
 docs: ## Write docs/reference/config.md from the Config structs

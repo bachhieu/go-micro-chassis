@@ -11,6 +11,7 @@ updates:
       - /messaging
       - /messaging/mqtt
       - /messaging/redisstream
+      - /noti/firebase
       - /observability
       - /resilience
       - /transport/fiber

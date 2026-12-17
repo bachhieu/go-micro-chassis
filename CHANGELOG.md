@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Package `noti`: send email over SMTP (`noti/mail`), messages as a Telegram or
+  Discord bot (`noti/telegram`, `noti/discord`) and push notifications through
+  Firebase (`noti/firebase`, its own Go module). Each channel is a module with
+  named clients from `noti.<channel>.<name>`: register `mail.Module()`, then
+  `mail.GetClient("default")`. `noti.ErrRejected` marks the errors that a retry
+  cannot fix. Metric `chassis_noti_send_duration_seconds`.
 - Package `idempotency`: with `idempotency.enabled: true`, `transport/http` and
   `transport/fiber` answer a retry with the same `Idempotency-Key` with the
   stored response instead of running the handler again. The section lists the
