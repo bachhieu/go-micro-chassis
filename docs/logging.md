@@ -67,6 +67,9 @@ Service không log lại những việc này.
 | Nguyên nhân của lỗi 5xx | `error` | `http request failed`, `grpc call failed` | `err` |
 | Panic trong handler | `error` | `http handler panic`, `grpc handler panic` | `panic`, `stack` |
 | Câu SQL chậm | `warn` | `slow query` | `client`, `operation`, `query`, `duration` |
+| Idempotency key không kiểm tra được (route `optional`), không giải phóng được | `warn` | `idempotency key not checked`, `idempotency key not released, ...` | `err` |
+| Idempotency bật, lúc server khởi động | `info` | `idempotency enabled` | `module`, `store`, `required`, `optional` |
+| Response idempotent không lưu được | `error` | `idempotent response not stored, ...` | `err` |
 | Server mở cổng, đang tắt | `info` | `... server listening`, `... server draining` | `module`, `addr` (khi mở cổng) |
 | Vòng đời app | `info` | `app running`, `app stopping`, `app stopped` | `duration` (`app running`) |
 | Vòng đời module | `info` | `module initialized`, `module ready`, `module stopped` | `module`, `duration` |

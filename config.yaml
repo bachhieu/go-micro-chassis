@@ -139,6 +139,25 @@ workers:
     drain: true # run queued tasks on shutdown, within the deadline
 
 # ---------------------------------------------------------------------------
+# idempotency: idempotency.Config, read by transport/http and transport/fiber.
+# On the listed routes, a retry with the same Idempotency-Key gets the first
+# response. A route is
+# "METHOD /path [ttl]", with the patterns of http.ServeMux, for Fiber too. The
+# service logs the routes when it starts: a misspelled one protects nothing.
+# ---------------------------------------------------------------------------
+idempotency:
+  enabled: false
+  redis_client: "" # a client of section redis, e.g. cache; empty: in memory, for one replica only
+  memory_max_bytes: 67108864 # without redis_client (64 MiB); past it, as when Redis is down
+  caller_headers: ["Authorization", "Cookie"] # a retry must send the same ones; add e.g. X-API-Key
+  ttl: 24h # how long a response is kept, for the routes without their own ttl
+  lock_ttl: 1m # longer than the slowest handler, or a retry may run it twice
+  key_prefix: "idempotency:" # one per service when they share a Redis
+  routes:
+    required: [] # at least one route when enabled; no key: 400, Redis down: 503; e.g. ["POST /orders 72h", "POST /orders/{id}/pay"]
+    optional: [] # no key or Redis down: runs unchecked; e.g. ["POST /notes"]
+
+# ---------------------------------------------------------------------------
 # observability: observability.Config (module observability.New()). The
 # Prometheus /metrics handler is always on; each OTLP export is off by
 # default. endpoint empty: OTEL_EXPORTER_OTLP_ENDPOINT, then localhost

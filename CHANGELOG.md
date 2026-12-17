@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Package `idempotency`: with `idempotency.enabled: true`, `transport/http` and
+  `transport/fiber` answer a retry with the same `Idempotency-Key` with the
+  stored response instead of running the handler again. The section lists the
+  routes, such as `"POST /orders 72h"` with an optional TTL, under
+  `routes.required` (400 without a key, 503 while the store fails) or
+  `routes.optional` (the handler runs unchecked in both cases). The keys are in
+  the Redis client `redis_client`, or in memory without one.
+- `database/memdb`: keys with a TTL in the memory of the process, with a size
+  limit.
 - Environment variables override the process config: `APP_LOG__LEVEL=debug` sets
   `log.level`. Those without `__` are ignored.
 - `app.lifecycle.drain_delay` (5s) and `app.WithDrainDelay`: once asked to stop,
@@ -233,7 +242,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `transport/http`: a request canceled because its client is gone is a 499
   (`contract.StatusClientGone`) in the logs, metrics and traces, not a 500, and
-  logs no error.
+  logs no error. `idempotency` does not store it.
 - The health report lists an optional module that failed while running once, not
   also as healthy.
 - `scheduler`: the console format shows the `module` and `job` of "scheduled job

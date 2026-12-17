@@ -23,6 +23,7 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/contract"
+	"github.com/bachhieu/go-micro-chassis/idempotency"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
 )
@@ -69,6 +70,10 @@ func (s *Server) Init(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("fiberserver: %w", err)
 	}
+	guard, err := idempotency.Load(ctx, s.Name())
+	if err != nil {
+		return fmt.Errorf("fiberserver: %w", err)
+	}
 	s.addr = config.GetString(keyConfig+".addr", DefaultAddr)
 
 	fiConf.ErrorHandler = ErrorHandler
@@ -83,6 +88,10 @@ func (s *Server) Init(ctx context.Context) error {
 		fa.Use(corsHeaders(policy)) //nolint:contextcheck // middleware uses the request context
 	}
 	fa.Use(Recover) //nolint:contextcheck // middleware uses the request context
+
+	if guard != nil {
+		fa.Use(idempotent(guard)) //nolint:contextcheck // middleware uses the request context
+	}
 	if s.routes != nil {
 		s.routes(fa)
 	}

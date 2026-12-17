@@ -27,6 +27,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/contract"
+	"github.com/bachhieu/go-micro-chassis/idempotency"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
 )
@@ -37,8 +38,9 @@ type Server struct {
 	name         string
 	addr         string // set by WithAddr: it wins over the config
 	cfg          Config
-	cfgSet       bool         // WithConfig was given: the section is not read
-	cors         *cors.Policy // built by Init; nil: CORS is off
+	cfgSet       bool               // WithConfig was given: the section is not read
+	cors         *cors.Policy       // built by Init; nil: CORS is off
+	idempotency  *idempotency.Guard // built by Init; nil: it is off
 	health       health.Prober
 	healthReport bool         // WithHealthReport was given
 	srv          *http.Server // built by Init
@@ -76,9 +78,13 @@ func (s *Server) Init(ctx context.Context) error {
 	if err != nil {
 		return s.wrap(err)
 	}
+	guard, err := idempotency.Load(ctx, s.name)
+	if err != nil {
+		return s.wrap(err)
+	}
 	appCfg, _ := app.ConfigFromContext(ctx)
 	cfg.Addr = cmp.Or(s.addr, cfg.Addr, appCfg.Addr, DefaultAddr)
-	s.cfg, s.cors = cfg, policy
+	s.cfg, s.cors, s.idempotency = cfg, policy, guard
 	s.srv = &http.Server{
 		Handler:           s.routes(),
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
@@ -154,7 +160,11 @@ func (s *Server) routes() http.Handler {
 	// Request ID, then the span (traceparent in, server span out), then the
 	// access log (which logs the trace ID), then panic recovery, so a panic
 	// is a 500 in the log and in the span.
-	h := Recover(s.handler)
+	h := s.handler
+	if s.idempotency != nil {
+		h = idempotent(h, s.idempotency)
+	}
+	h = Recover(h)
 	if s.cors != nil {
 		h = corsHeaders(s.cors, h)
 	}

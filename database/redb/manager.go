@@ -53,6 +53,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/idempotency"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -287,13 +288,14 @@ func sortedNames[V any](m map[string]V) []string {
 var defaultManager atomic.Pointer[Manager]
 
 // InstallClientManager creates the package default manager, used by
-// GetClient, and returns it to register in the app. A second call returns
-// ErrManagerAlreadyInstalled.
+// GetClient and by package idempotency, and returns it to register in the app.
+// A second call returns ErrManagerAlreadyInstalled.
 func InstallClientManager(opts ...Option) (*Manager, error) {
 	m := NewManager(opts...)
 	if !defaultManager.CompareAndSwap(nil, m) {
 		return nil, ErrManagerAlreadyInstalled
 	}
+	idempotency.RegisterRedis(openIdempotencyStore)
 	return m, nil
 }
 
