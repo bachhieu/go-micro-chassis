@@ -16,6 +16,11 @@ const (
 	MessageOK = "success"
 )
 
+// StatusClientGone is the HTTP status of a request canceled because its client
+// closed the connection. Nobody receives it: it keeps these requests apart from
+// the failures of the server in the logs and the metrics.
+const StatusClientGone = 499
+
 // Response is the body of every answer.
 type Response struct {
 	// Code is CodeOK, or the code of the Error.

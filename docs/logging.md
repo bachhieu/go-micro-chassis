@@ -62,7 +62,7 @@ Service không log lại những việc này.
 
 | Sự kiện | Level | Message | Field riêng |
 |---|---|---|---|
-| Request http, fiber | `info`; `warn` khi chậm; `error` khi 5xx | `http request` | `method`, `path`, `status`, `bytes`, `duration`, `slow` |
+| Request http, fiber | `info`; `warn` khi chậm; `error` khi 5xx; client ngắt kết nối (http) là 499, không phải lỗi | `http request` | `method`, `path`, `status`, `bytes`, `duration`, `slow` |
 | Request grpc | như trên; `error` khi lỗi phía server | `grpc call` | `method`, `code`, `duration`, `slow` |
 | Nguyên nhân của lỗi 5xx | `error` | `http request failed`, `grpc call failed` | `err` |
 | Panic trong handler | `error` | `http handler panic`, `grpc handler panic` | `panic`, `stack` |

@@ -528,6 +528,10 @@ func testOptionalRuntimeFailureKeepsRunning(t *testing.T) {
 	if got := svc.Degraded(); len(got) != 1 {
 		t.Fatalf("Degraded = %v, want [opt]", got)
 	}
+	r := svc.Health(context.Background())
+	if r.Status != health.StatusDegraded || len(r.Checks) != 2 || r.Checks[1].Name != "opt" || r.Checks[1].Status != health.StatusUnhealthy {
+		t.Errorf("Health = %+v, want a healthy and opt unhealthy, once", r)
+	}
 
 	if svc.State() != lifecycle.StateRunning {
 		t.Fatalf("state = %v, want running", svc.State())

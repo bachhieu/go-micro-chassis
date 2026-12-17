@@ -52,7 +52,7 @@ level := config.GetString("log.level")
   chỉ áp dụng cho `UnmarshalKey`; `Get*` bắt đầu từ `WithDefaults`. Nhiều file
   thì file sau ghi đè file trước.
 - **Env:** `PREFIX_` + key, `__` phân cấp, `_` đơn giữ nguyên, không phân biệt
-  hoa thường. `APP_SQL__CLIENTS__MASTER_1__DSN` → `sql.clients.master_1.dsn`.
+  hoa thường. `APP_SQL__MASTER_1__DSN` → `sql.master_1.dsn`.
   Chuỗi từ env được chuyển sang kiểu của field; `GetStringSlice` tách chuỗi
   theo dấu phẩy.
 - **`UnmarshalKey(key, &out)`:**
@@ -64,7 +64,7 @@ level := config.GetString("log.level")
     giá trị default không bị sửa.
 - **Validation: cả hai**, theo thứ tự: tag `validate:"..."`
   (go-playground/validator), rồi method `Validate() error` nếu struct có.
-  Lỗi chỉ ghi đường dẫn field và rule (`sql.clients[master_1].max_conns: gte=1`),
+  Lỗi chỉ ghi đường dẫn field và rule (`app.lifecycle.startup_timeout: gt=0`),
   không ghi giá trị.
 - **`Get*`:** `GetString`, `GetInt`, `GetInt64`, `GetFloat64`, `GetBool`,
   `GetDuration`, `GetStringSlice`, `GetStringMap`, `Exists`. Key không có (kể

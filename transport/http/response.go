@@ -1,7 +1,9 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/bachhieu/go-micro-chassis/contract"
@@ -44,8 +46,13 @@ func OKCursor(w http.ResponseWriter, data any, next string) error {
 
 // Error answers err with the status, code and message of its contract.Error.
 // For any other error the client only sees contract.ErrInternal. Errors of
-// the server (5xx) are logged with their cause.
+// the server (5xx) are logged with their cause. A request canceled because its
+// client is gone gets contract.StatusClientGone.
 func Error(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) && errors.Is(r.Context().Err(), context.Canceled) {
+		w.WriteHeader(contract.StatusClientGone)
+		return
+	}
 	e := contract.From(err)
 	if e.Kind() >= contract.KindInternal {
 		logger.Error(r.Context(), "http request failed", "err", err)

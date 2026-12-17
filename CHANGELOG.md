@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   limit of the container (cgroup v1 or v2), unless `GOMEMLIMIT` is set.
 - Package `platform`: operating system, terminal and color detection, and the
   memory limit of the container.
-- The app logs "module initialized" with how long Init took (`took`) for
+- The app logs "module initialized" with how long Init took (`duration`) for
   every module.
 - The app prints a separator line, such as "----- INIT -----", to stdout at
   each startup step: validate, init and ready.
@@ -61,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time Health runs) and `chassis.version`. Transitions and registration
   errors are counted from the start, so those that happen before the
   metrics SDK is installed are not lost. The "module ready" and "module
-  stopped" log entries carry `took`. The logger built by `logger.Init`
+  stopped" log entries carry `duration`. The logger built by `logger.Init`
   adds the chassis version (`chassis`) to every record;
   `buildinfo.Build.Chassis` reports it.
 - `sqldb` and `redb` trace every database call as a child of the span in
@@ -225,6 +225,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `transport/http`: a request canceled because its client is gone is a 499
+  (`contract.StatusClientGone`) in the logs, metrics and traces, not a 500, and
+  logs no error.
+- The health report lists an optional module that failed while running once, not
+  also as healthy.
 - `scheduler`: the console format shows the `module` and `job` of "scheduled job
   failed".
 - `transport/fiber`: a `fiber.NewError` with a 5xx status is logged.

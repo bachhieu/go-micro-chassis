@@ -25,9 +25,9 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 | 1.2 | Transport: gom phần lặp của http, fiber, grpc | Chờ chốt |
 | 1.7 | Contract: response, mã lỗi, phân trang, CORS | Chờ chốt |
 | 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Đang làm |
-| 1.4 | Tài liệu khớp với code | Đang làm |
-| 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 (làm sau 1.6) | Chưa làm |
-| 1.6 | Cấu trúc folder chung cho các module còn lại | Chưa làm |
+| 1.4 | Tài liệu khớp với code | Chờ duyệt |
+| 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 | Chờ duyệt |
+| 1.6 | Cấu trúc folder chung cho các module còn lại | Tạm hoãn, có thể không làm |
 | 2 | Config và vòng đời | Chưa làm |
 | 3 | Monitoring | Chưa làm |
 | 4 | Việc còn lại của TODO | Chưa làm |
@@ -280,19 +280,22 @@ hai tên cho cùng một field.
 
 ### 1.4 Tài liệu
 
-- [x] `docs/architecture.html`: bỏ `shutdown_timeout` vì chưa có config key
-      này (file chưa commit).
-- [ ] `docs/architecture.html`: thêm `transport/internal/{netserver,requestid}`
-      và cách console hiện field sau mục 1.3.
-- [ ] `docs/TODO.md`: sửa đường dẫn banner (`app/internal/banner`), đánh dấu
-      mục đã xong.
-- [ ] `CHANGELOG.md`: ghi các thay đổi người dùng thấy được của 1.1 đến 1.3.
+- [x] `README.md`: ví dụ theo API hiện tại, đã biên dịch thử.
+- [x] `docs/architecture.html`: khớp với code (interface `Module`, config tự
+      nạp, `transport.New`, package mới, số liệu và các hình).
+- [x] `docs/architecture-plan.html`: ghi rõ là kế hoạch ban đầu, không cập nhật.
+- [x] `docs/TODO.md`: đánh dấu banner và quy chuẩn log đã xong.
+- [x] `CHANGELOG.md`, ADR 0006: bỏ tên cũ (`took`, `sql.clients`).
 
 ### 1.5 Kiểm tra và chốt
 
-- [ ] `make check`.
-- [ ] `make dev-up`, `make test-integration`, `make dev-down`.
-- [ ] Review toàn bộ diff của Đợt 1.
+- [x] `make check` và `go test -race` ở cả 13 module.
+- [x] Integration test ở cả 13 module. Container dev chạy sẵn nên không `make dev-down`
+      (lệnh này xoá dữ liệu).
+- [x] Review phần lõi: app, config, contract, transport, log sinks, slow query.
+      Chưa đọc lại: banner, metrics, test, examples.
+- [x] Sửa 2 lỗi tìm được: client HTTP ngắt kết nối bị tính là lỗi 500, nay là 499 (Fiber không bị);
+      module optional chết lúc đang chạy xuất hiện hai lần trong health report.
 - [ ] Commit khi được yêu cầu.
 
 Bốn commit `a0512fc`, `4897959`, `b3206f9`, `e0caf6a` đã tạo trước khi có quy
