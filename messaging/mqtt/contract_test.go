@@ -11,8 +11,9 @@ import (
 )
 
 func TestIntegrationModuleContract(t *testing.T) {
+	cfg := baseConfig(t) // skips without a broker, which a subtest cannot do for t
 	var in inbox
 	chassistest.RunModuleContract(t, func(testing.TB) app.Module {
-		return newClient(baseConfig(t), mqtt.WithSubscription(prefix()+"/+/events", in.handle))
+		return newClient(cfg, mqtt.WithSubscription(prefix()+"/+/events", in.handle))
 	})
 }
