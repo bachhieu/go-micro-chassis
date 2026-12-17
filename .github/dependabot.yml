@@ -3,6 +3,8 @@ updates:
   - package-ecosystem: gomod
     directories: # every module of go.work
       - /
+      - /auth/login
+      - /auth/oidc
       - /database/redb
       - /database/sqldb
       - /examples/chassis-demo
@@ -14,6 +16,7 @@ updates:
       - /noti/firebase
       - /observability
       - /resilience
+      - /storage/s3
       - /transport/fiber
       - /transport/grpc
     schedule:

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Packages `auth`, `auth/oidc` and `auth/login` (the last two are their own Go
+  modules, ADR 0013). `auth/oidc` checks the tokens of Keycloak or another OpenID
+  Connect provider; `httpserver.Authenticate` and `fiberserver.Authenticate` put
+  the `auth.User`, with the Keycloak roles, into the context, and `RequireRole`
+  checks them. `auth/login` logs people in with Keycloak, Google, Facebook,
+  GitHub or another OpenID Connect provider; the session is up to the service.
+- `storage/s3` (own Go module): upload, download, list, delete and presigned URLs
+  for Amazon S3 and MinIO, with named clients from `storage.s3.<name>`.
+- Package `crypto`: AES-256-GCM with keys from the config that can be replaced,
+  bcrypt password hashes and HMAC-SHA256 signatures.
+- `redb.Obtain` and `redb.ObtainWait`: a lock in Redis that one process holds at a
+  time.
 - Package `noti`: send email over SMTP (`noti/mail`), messages as a Telegram or
   Discord bot (`noti/telegram`, `noti/discord`) and push notifications through
   Firebase (`noti/firebase`, its own Go module). Each channel is a module with

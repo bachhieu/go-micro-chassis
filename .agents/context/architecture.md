@@ -12,12 +12,13 @@ raise them, never decide them silently in code. Decision records: `docs/adr/`.
   adapters → core contracts, never the reverse.
 - Adapters with external drivers (`database/*`, `messaging/*`,
   `transport/grpc`, `observability/*`, `logger/fluentd`, `noti/firebase`,
-  `storage/*`) each get their own
+  `storage/*`, `auth/oidc`, `auth/login`) each get their own
   `go.mod` and are listed in `go.work`. Until the core is tagged, an adapter's
   `go.mod` has `replace github.com/bachhieu/go-micro-chassis => ../..`
   (adjust the depth).
 - Core dependency budget: fewer than 5 direct dependency families (koanf,
-  go-playground/validator, lumberjack). A new one needs a justification in
+  go-playground/validator, lumberjack, `golang.org/x/crypto` for bcrypt, which
+  validator already needs). A new one needs a justification in
   the PR.
 - No empty packages: create a package only when it is implemented.
   Implementation details that are not public API yet live under `internal/`.
@@ -87,6 +88,8 @@ and differ only in the technology.
 - A new adapter writes its `Config`, its options and that interface, nothing
   else of the sequence.
 - Extract the base once two adapters repeat the same code, not before.
+- Modules with named clients use `internal/clients` (`storage/s3`, `auth/login`):
+  it reads the section, opens, checks and closes the clients.
 - Never hide the technology behind a common public interface: return the
   native type of its library, so no feature is lost.
 - A public interface exists only where the caller treats every adapter the

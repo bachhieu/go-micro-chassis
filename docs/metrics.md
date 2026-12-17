@@ -88,6 +88,7 @@ C consumers, D database pools, K health checks.
 | `chassis_db_connection_waits_total`, `chassis_db_connection_wait_time_seconds_total` | db_system_name, db_client_connection_pool_name | D |
 | `chassis_noti_send_duration_seconds` | channel (4), client, outcome (3) | clients · 3 · buckets |
 | `http_server_request_duration_seconds` | method, status code, route template, … | methods · codes · routes · buckets |
+| `http_client_request_duration_seconds` (storage/s3, auth/oidc, auth/login) | method, status code, server address, … | methods · codes · servers · buckets |
 | `rpc_server_call_duration_seconds` | rpc_method, rpc_service, rpc_status_code | methods · codes · buckets |
 
 The transports use the OTel instrumentation (otelhttp, otelgrpc, the fiber

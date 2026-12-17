@@ -1,0 +1,8 @@
+app:
+  lifecycle:
+    drain_delay: 0s
+auth:
+  oidc:
+    issuer: http://127.0.0.1:8180/realms/shop
+    audience: orders
+    timeout: 1s

@@ -219,6 +219,57 @@ observability:
 #     connect_timeout: 5s # bounds the ping in Init; > 0
 
 # ---------------------------------------------------------------------------
+# storage.s3: storage/s3 (s3.Module()), one entry per client, one bucket each,
+# got with s3.GetClient(name). Amazon S3, or a server with its API.
+# ---------------------------------------------------------------------------
+# storage:
+#   s3:
+#     media:
+#       bucket: shop-media # required; it must exist
+#       region: us-east-1
+#       endpoint: "" # empty: AWS; MinIO: http://minio:9000. Presigned URLs start with it
+#       path_style: false # true for MinIO
+#       access_key_id: ${env:S3_ACCESS_KEY_ID} # both empty: the SDK finds a login, such as the role of the pod
+#       secret_access_key: ${env:S3_SECRET_ACCESS_KEY}
+#       response_timeout: 30s # for an answer, once the request is sent; bodies are bounded by the context
+#       presign_expiry: 15m # 1s to 168h
+
+# ---------------------------------------------------------------------------
+# crypto: crypto.Load(). No key, no start. Make a key with
+# "openssl rand -base64 32". To replace one: add the new one, make it active,
+# keep the old one until nothing encrypted with it is left.
+# ---------------------------------------------------------------------------
+# crypto:
+#   active_key: k1 # encrypts; every key of keys decrypts
+#   keys:
+#     k1: ${env:CRYPTO_KEY_K1} # 32 bytes in base64
+
+# ---------------------------------------------------------------------------
+# auth: who calls the service (auth/oidc, oidc.New()) and logging people in
+# (auth/login, login.Module()), one entry per client, got with
+# login.GetClient(name). See ADR 0013.
+# ---------------------------------------------------------------------------
+# auth:
+#   oidc: # checks Authorization: Bearer tokens
+#     issuer: https://sso.example.com/realms/shop # required; as in the claim iss
+#     audience: orders # required: this service in the claim aud; its client ID in Keycloak
+#     timeout: 10s # per request to the provider
+#   login:
+#     staff:
+#       provider: keycloak # required: keycloak | google | facebook | github | oidc
+#       issuer: https://sso.example.com/realms/shop # for keycloak and oidc only
+#       client_id: orders-web # required
+#       client_secret: ${env:KEYCLOAK_CLIENT_SECRET} # required
+#       redirect_url: https://shop.example.com/login/staff/callback # required; https, or http on localhost
+#       scopes: [] # empty: the name and the email
+#       timeout: 10s # per request to the provider
+#     google:
+#       provider: google
+#       client_id: ${env:GOOGLE_CLIENT_ID}
+#       client_secret: ${env:GOOGLE_CLIENT_SECRET}
+#       redirect_url: https://shop.example.com/login/google/callback
+
+# ---------------------------------------------------------------------------
 # noti: the channels that send notifications, each a module to register
 # (mail.Module(), telegram.Module(), discord.Module(), firebase.Module()) with
 # one entry per client, got with e.g. mail.GetClient(name). A channel that is

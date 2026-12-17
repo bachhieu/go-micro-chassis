@@ -69,6 +69,9 @@ Service không log lại những việc này.
 | Câu SQL chậm | `warn` | `slow query` | `client`, `operation`, `query`, `duration` |
 | Idempotency key không kiểm tra được (route `optional`), không giải phóng được | `warn` | `idempotency key not checked`, `idempotency key not released, ...` | `err` |
 | Kênh noti sẵn sàng | `info` | `notification clients ready` | `module`, `clients` |
+| Client S3, client đăng nhập sẵn sàng | `info` | `clients ready` | `module`, `clients` |
+| Bộ kiểm token sẵn sàng | `info` | `token verifier ready` | `module`, `issuer`, `audience` |
+| Request bị từ chối vì token (401) | `debug` | `request not authenticated` | `err` |
 | Idempotency bật, lúc server khởi động | `info` | `idempotency enabled` | `module`, `store`, `required`, `optional` |
 | Response idempotent không lưu được | `error` | `idempotent response not stored, ...` | `err` |
 | Server mở cổng, đang tắt | `info` | `... server listening`, `... server draining` | `module`, `addr` (khi mở cổng) |

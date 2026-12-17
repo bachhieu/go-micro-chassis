@@ -145,6 +145,86 @@ func charge(ctx context.Context, call func(context.Context) error) error {
 `resilience` also has a circuit breaker, a rate limiter, a bulkhead, a
 timeout and a singleflight.
 
+## Let only logged-in users in
+
+```go
+verifier := oidc.New() // auth/oidc, reads section auth.oidc
+_ = a.Register(verifier)
+
+orders := httpserver.HandlerFunc(listOrders)
+mux.Handle("GET /orders", httpserver.Authenticate(orders, verifier))
+mux.Handle("GET /admin/orders", httpserver.Authenticate(httpserver.RequireRole(orders, "order-admin"), verifier))
+```
+
+The handler gets the caller with `auth.UserFrom(r.Context())`. With Fiber:
+`r.Group("/orders", fiberserver.Authenticate(verifier))` and
+`auth.UserFrom(c.Context())`.
+
+A 401 for a good token is most often its audience: run with `log.level: debug`,
+and the record `request not authenticated` tells why. In Keycloak, add an
+audience mapper to the client that asks for the token, or give the user a role of
+this service.
+
+## Log people in
+
+```go
+_ = a.Register(login.Module()) // auth/login, reads auth.login.<name>
+
+mux.Handle("GET /login/google", httpserver.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+	google, err := login.GetClient("google")
+	if err != nil {
+		return err
+	}
+	return google.Redirect(w, r)
+}))
+mux.Handle("GET /login/google/callback", httpserver.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+	google, err := login.GetClient("google")
+	if err != nil {
+		return err
+	}
+	user, err := google.Callback(w, r)
+	if err != nil {
+		return err
+	}
+	return startSession(w, r, user) // yours
+}))
+```
+
+Find the account by `user.Issuer` and `user.ID`. Use `user.Email` for that only
+when `user.EmailVerified` is true.
+
+With Fiber, set the cookies yourself:
+
+```go
+location, cookie := google.Start()
+c.Append("Set-Cookie", cookie.String())
+return c.Redirect().To(location)
+
+// in the callback
+c.Append("Set-Cookie", google.ClearedCookie().String())
+query, err := url.ParseQuery(string(c.Request().URI().QueryString()))
+if err != nil {
+	return contract.ErrInvalidArgument.Wrap(err)
+}
+user, err := google.Finish(c.Context(), c.Cookies(google.CookieName()), query)
+```
+
+## Run something in one replica only
+
+```go
+lock, err := redb.Obtain(ctx, redis, "orders:close-day", time.Minute)
+if errors.Is(err, redb.ErrLockHeld) {
+	return nil // another replica does it
+}
+if err != nil {
+	return err
+}
+defer func() { _ = lock.Release(context.WithoutCancel(ctx)) }()
+```
+
+Longer work calls `lock.Refresh` before the time is over. Two processes can still
+hold it in rare cases, such as a Redis failover: make the work safe to run twice.
+
 ## Migrate the database
 
 Migrations run as their own step, never in `Init`: several replicas start at

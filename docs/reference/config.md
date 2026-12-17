@@ -103,6 +103,30 @@
 | `lifecycle.optional_retry.initial` | `duration` | `gt=0` | Initial is the first wait, doubled after each failure up to Max. |
 | `lifecycle.optional_retry.max` | `duration` | `gt=0` |  |
 
+## `auth.login`
+
+`github.com/bachhieu/go-micro-chassis/auth/login.ClientConfig`: ClientConfig is the config of one client, auth.login.\<name>.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `provider` | `string` |  | Provider is keycloak, google, facebook, github or oidc. Required. |
+| `issuer` | `string` |  | Issuer is the URL of the provider, for keycloak and oidc only. For Keycloak: https://\<host>/realms/\<realm>. |
+| `client_id` | `string` |  | ClientID and ClientSecret are those that the provider gave to the service. Required. |
+| `client_secret` | `secret` |  |  |
+| `redirect_url` | `string` |  | RedirectURL is the URL of the callback route of the service, exactly as it is registered at the provider. It must be https, except on this machine. Required. |
+| `scopes` | `[]string` |  | Scopes replace the default ones, which ask for the name and the email. |
+| `timeout` | `duration` |  | Timeout bounds one request to the provider. |
+
+## `auth.oidc`
+
+`github.com/bachhieu/go-micro-chassis/auth/oidc.Config`: Config is the config section auth.oidc.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `issuer` | `string` |  | Issuer is the URL of the provider, exactly as in the claim iss of its tokens. For Keycloak: https://\<host>/realms/\<realm>. Required. |
+| `audience` | `string` |  | Audience is this service in the claim aud, usually its client ID. Required: without it, a token made for another service would work here. In Keycloak, a token has it when the client that asked for the token has an audience mapper, or when the user has a role of this client. |
+| `timeout` | `duration` |  | Timeout bounds one request to the provider. |
+
 ## `consumers.<name>`
 
 `github.com/bachhieu/go-micro-chassis/messaging/redisstream.Config`: Config is the section of a consumer.
@@ -127,6 +151,15 @@
 | `retry.jitter` | `float64` |  | Jitter randomizes each wait by +/- this fraction (0 to 1), so that clients failing together do not retry together. |
 | `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
 | `dead_letter` | `string` |  | DeadLetter is the stream or topic that gets the messages the handler gave up on. Empty drops them, with an error log: set it in production. |
+
+## `crypto`
+
+`github.com/bachhieu/go-micro-chassis/crypto.Config`: Config is the config section crypto. There is no default key: a service that has none does not start.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `active_key` | `string` |  | ActiveKey is the name of the key that encrypts. Required. |
+| `keys` | `map[string]config.Secret` |  | Keys are the keys by name, each 32 random bytes in base64, as "openssl rand -base64 32" prints them. A key that no longer encrypts stays here as long as something encrypted with it is left. |
 
 ## `idempotency`
 
@@ -297,6 +330,21 @@
 | `<name>.conn_max_idle_time` | `duration` |  | ConnMaxIdleTime closes connections idle longer than this; 0 means no limit. |
 | `<name>.connect_timeout` | `duration` |  | ConnectTimeout bounds the first ping in Init. |
 | `<name>.slow_threshold` | `duration` |  | SlowThreshold logs a statement that took this long or longer at warn level, with its text but not its arguments; 0 turns it off. |
+
+## `storage.s3`
+
+`github.com/bachhieu/go-micro-chassis/storage/s3.ClientConfig`: ClientConfig is the config of one client, storage.s3.\<name>. A client uses one bucket.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `bucket` | `string` |  | Bucket is the bucket of the client. It must exist. Required. |
+| `region` | `string` |  | Region is the region of the bucket. |
+| `endpoint` | `string` |  | Endpoint is the URL of a server other than AWS, such as http://minio:9000. A presigned URL starts with it, so whoever opens the URL must be able to reach it. |
+| `path_style` | `bool` |  | PathStyle puts the bucket into the path, https://host/bucket/key, and not into the host name. MinIO needs it. |
+| `access_key_id` | `string` |  | AccessKeyID and SecretAccessKey are the login. Without both, the SDK looks for one itself, such as the IAM role of the pod; not with an endpoint. |
+| `secret_access_key` | `secret` |  |  |
+| `response_timeout` | `duration` |  | ResponseTimeout is how long the server may take to answer once it has the request. The time to send or to read a body is only bounded by the context. |
+| `presign_expiry` | `duration` |  | PresignExpiry is how long a presigned URL works, at most 7 days. |
 
 ## `workers.<name>`
 

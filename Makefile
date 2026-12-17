@@ -42,13 +42,16 @@ export CHASSIS_TEST_OTLP_ENDPOINT ?= http://127.0.0.1:14317
 export CHASSIS_TEST_JAEGER_URL    ?= http://127.0.0.1:16686
 export CHASSIS_TEST_REDIS_PASSWORD ?= chassis
 export CHASSIS_TEST_MQTT_URL      ?= mqtt://127.0.0.1:11883
+export CHASSIS_TEST_S3_ENDPOINT   ?= http://127.0.0.1:19000
+export CHASSIS_TEST_S3_ACCESS_KEY ?= chassis
+export CHASSIS_TEST_S3_SECRET_KEY ?= chassis-secret
 
 .PHONY: test-integration
 test-integration: ## Run integration tests of every module (needs make dev-up)
 	@$(call each,go test -tags integration -count=1 ./...)
 
 .PHONY: dev-up
-dev-up: ## Start PostgreSQL, MySQL, Redis, Jaeger and EMQX (compose.yaml) and wait until healthy
+dev-up: ## Start PostgreSQL, MySQL, Redis, Jaeger, EMQX and MinIO (compose.yaml) and wait until healthy
 	docker compose up -d --wait
 
 .PHONY: dev-down
@@ -123,7 +126,7 @@ examples: ## Run every examples program from the repo root (CHASSIS_EXAMPLE_SMOK
 	done
 
 # Packages whose config docs/reference/config.md describes.
-CONFIG_PACKAGES = ./app/... ./logger/... ./logger/fluentd ./idempotency ./admin ./worker ./scheduler ./transport/... ./transport/grpc \
+CONFIG_PACKAGES = ./app/... ./crypto ./auth/oidc ./auth/login ./storage/s3 ./logger/... ./logger/fluentd ./idempotency ./admin ./worker ./scheduler ./transport/... ./transport/grpc \
 	./database/sqldb ./database/redb ./messaging ./messaging/mqtt ./messaging/redisstream \
 	./noti/... ./noti/firebase ./resilience/retry ./observability
 

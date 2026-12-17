@@ -4,6 +4,8 @@ toolchain go1.26.12
 
 use (
 	.
+	./auth/login
+	./auth/oidc
 	./database/redb
 	./database/sqldb
 	./examples/chassis-demo
@@ -15,6 +17,7 @@ use (
 	./noti/firebase
 	./observability
 	./resilience
+	./storage/s3
 	./transport/fiber
 	./transport/grpc
 )

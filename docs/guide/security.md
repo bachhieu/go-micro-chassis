@@ -27,7 +27,10 @@ it, or that a proxy in front must.
 | Admin server | Pass | Listens on loopback by default. `pprof` is off by default and logs a warning when on. |
 | Authentication of the admin server | Gap | None. If it listens on another address, protect it with a NetworkPolicy. |
 | CORS | Pass | Off until `allow_origins` is set. |
-| Authentication, authorization, rate limit per user | Gap | Not part of the chassis: add middleware. |
+| Authentication, roles | Manual | `auth/oidc` with `Authenticate` and `RequireRole` of `transport/http` or `transport/fiber`. A route without them is open. Not for gRPC. |
+| Revoked tokens | Gap | A token works until it expires: the provider is not asked. Keep access tokens short-lived. |
+| Encryption of stored data, passwords, signatures | Manual | Package `crypto`. |
+| Rate limit per user | Gap | Not part of the chassis: add middleware. |
 | gRPC reflection | Pass | Off by default. |
 | Container | Pass | The example runs as a user other than root, with a read-only file system and no capabilities. |
 | Dependencies | Pass | `govulncheck` in CI, licenses checked, weekly Dependabot updates. |

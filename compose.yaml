@@ -1,7 +1,7 @@
 # Local dependencies for integration tests and examples: make dev-up starts
 # them and waits until they are healthy, make dev-down removes them with
 # their data. Ports are shifted (15432, 13306, 16379, 14317, 16686, 11883,
-# 18083) so they do not clash with services already running on the machine.
+# 18083, 19000) so they do not clash with services already running on the machine.
 #
 # The credentials are for local development only.
 name: chassis-dev
@@ -74,6 +74,20 @@ services:
       interval: 2s
       timeout: 5s
       retries: 60
+
+  # S3 server of storage/s3.
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: chassis
+      MINIO_ROOT_PASSWORD: chassis-secret
+    ports: ["127.0.0.1:19000:9000"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
 configs:
   postgres-init:

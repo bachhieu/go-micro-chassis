@@ -1,0 +1,8 @@
+storage:
+  s3:
+    media:
+      bucket: chassis-example
+      endpoint: http://127.0.0.1:19000 # MinIO of compose.yaml (make dev-up)
+      path_style: true
+      access_key_id: chassis
+      secret_access_key: ${env:ORDERS_S3_SECRET_KEY}
