@@ -71,7 +71,7 @@ Service không log lại những việc này.
 | Câu SQL chậm | `warn` | `slow query` | `client`, `operation`, `query`, `duration` |
 | Idempotency key không kiểm tra được (route `optional`), không giải phóng được | `warn` | `idempotency key not checked`, `idempotency key not released, ...` | `err` |
 | Kênh noti sẵn sàng | `info` | `notification clients ready` | `module`, `clients` |
-| Client S3, client đăng nhập sẵn sàng | `info` | `clients ready` | `module`, `clients` |
+| Client S3, đăng nhập, HTTP, gRPC sẵn sàng | `info` | `clients ready` | `module`, `clients` |
 | Bộ kiểm token sẵn sàng | `info` | `token verifier ready` | `module`, `issuer`, `audience` |
 | Request bị từ chối vì token (401) | `debug` | `request not authenticated` | `err` |
 | Idempotency bật, lúc server khởi động | `info` | `idempotency enabled` | `module`, `store`, `required`, `optional` |
@@ -91,6 +91,13 @@ Service không log lại những việc này.
 | Không gửi được vào dead letter | `error` | `dead letter publish failed, ...` | `module`, `topic`, `err` |
 | Job, task lỗi | `error` | `scheduled job failed`, `worker task failed` | `module`, `job` (scheduler), `err` |
 | Job bị bỏ qua vì lần trước chưa xong | `warn` | `scheduled job skipped: ...` | `module`, `job` |
+| Replica nhận việc chạy job (`single_replica`) | `info` | `scheduler runs the jobs of all replicas` | `module` |
+| Mất khóa, hoặc không lấy được khóa của scheduler | `warn` | `scheduler lost its lock, ...`, `scheduler cannot get its lock, ...` | `module`, `err` |
+| Không trả được khóa Redis | `warn` | `lock not released, it expires by itself` | `key`, `ttl`, `err` |
+| Gọi service khác | như request; mặc định chỉ log khi chậm | `http call`, `grpc client call`, `grpc client stream opened` | `client`, `method`, `path` và `status` (http), `code` (grpc), `duration` |
+| Outbox chưa gửi được message, sẽ thử lại | `warn` | `outbox message not sent, it is tried again` | `module`, `message_id`, `topic`, `err` |
+| Outbox gác lại message quá hạn | `error` | `outbox message set aside` | `module`, `id`, `message_id`, `topic`, `attempts`, `err` |
+| Outbox không chạy được (DB hoặc broker chết) | `error` | `outbox cannot send` | `module`, `err` |
 | Sink log lỗi, mất log, chạy lại | `warn`; `info` khi chạy lại | `log sink failed`, `log records not delivered`, `log sink recovered` | `module`, `dropped`, `err` |
 | Telemetry cuối không gửi được lúc tắt | `warn` | `last telemetry not exported` | `module`, `err` |
 | Circuit breaker đổi trạng thái | `warn` | `circuit breaker state changed` | `breaker`, `from`, `to` |

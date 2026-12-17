@@ -93,6 +93,9 @@ The scenarios the architecture plan requires, and the test of each.
 | Consumer dies with a message | `brokers/redisstream` `TestIntegrationClaimsEntryOfDeadConsumer` |
 | Message that keeps crashing its consumer | `brokers/nats`, `brokers/rabbitmq` `TestIntegrationPoisonMessageIsNotHandled` |
 | Replicas join and leave while messages flow | `brokers/kafka` `TestIntegrationGroupLosesNothingInRebalance` |
+| Replica that runs the cron jobs goes away | `database/redb` `TestIntegrationSchedulerRunsInOneReplica` |
+| Crash between sending a message and deleting it | `brokers/outbox` `TestIntegrationSlowBrokerAndCrash` |
+| Message that the broker refuses | `brokers/outbox` `TestIntegrationBadMessageDoesNotBlockOthers` |
 
 ## Load and benchmarks
 

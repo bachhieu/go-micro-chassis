@@ -52,8 +52,9 @@ func TestGoProgramsCompile(t *testing.T) {
 	overlay := struct{ Replace map[string]string }{map[string]string{}}
 	overlayFile := filepath.Join(dir, "overlay.json")
 	out := filepath.Join(dir, "bin") + string(filepath.Separator)
-	// go build ignores test files, go test -c ignores packages without any.
-	build := []string{"build", "-overlay", overlayFile, "-o", out}
+	// go build ignores test files, go test -c ignores packages without any. With a
+	// directory as -o, go build would skip the packages that are not main.
+	build := []string{"build", "-overlay", overlayFile, "-o", os.DevNull}
 	buildTests := []string{"test", "-c", "-vet=off", "-overlay", overlayFile, "-o", out}
 	for page, text := range pages(t) {
 		for i, m := range goBlock.FindAllStringSubmatch(text, -1) {

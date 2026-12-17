@@ -9,7 +9,8 @@
 // ("servers.grpc" by default) in Init, binds in Serve and calls ready once
 // it listens. Shutdown stops gracefully and, when its ctx is done (open
 // streams), stops hard. Every call goes through the request ID, access log
-// and recovery interceptors. With WithHealth it serves grpc.health.v1:
+// and recovery interceptors, and with WithAuth through the check of its token.
+// With WithHealth it serves grpc.health.v1:
 // the overall service ("") reports readiness from the app health,
 // "liveness" reports liveness and "startup" reports the end of startup.
 package grpcserver
@@ -43,6 +44,7 @@ type Server struct {
 	cfg      Config
 	cfgSet   bool // WithConfig was given: the section is not read
 	health   health.Prober
+	auth     authPolicy
 	srvOpts  []grpc.ServerOption
 	srv      *grpc.Server // built by Init
 
@@ -82,8 +84,8 @@ func (s *Server) Init(context.Context) error {
 	streamLog := streamAccessLog(contract.AccessLog{Enabled: cfg.AccessLog}) //nolint:contextcheck // interceptors use the call context
 	opts := append([]grpc.ServerOption{
 		grpc.StatsHandler(otelgrpc.NewServerHandler(noHealth)),
-		grpc.ChainUnaryInterceptor(unaryRequestID, unaryLog, unaryError, unaryRecover),
-		grpc.ChainStreamInterceptor(streamRequestID, streamLog, streamError, streamRecover), //nolint:contextcheck // interceptors use the call context
+		grpc.ChainUnaryInterceptor(unaryRequestID, unaryLog, unaryError, unaryRecover, s.auth.unary),
+		grpc.ChainStreamInterceptor(streamRequestID, streamLog, streamError, streamRecover, s.auth.stream), //nolint:contextcheck // interceptors use the call context
 	}, s.srvOpts...)
 	srv := grpc.NewServer(opts...)
 	if s.register != nil {
@@ -94,6 +96,10 @@ func (s *Server) Init(context.Context) error {
 	}
 	if cfg.Reflection {
 		reflection.Register(srv)
+	}
+
+	if err := s.auth.validate(srv); err != nil {
+		return s.wrap(err)
 	}
 
 	s.cfg, s.srv = cfg, srv

@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `client/http` and `client/grpc` (their own Go modules): named clients of other
+  services, from `clients.http.<name>` and `clients.grpc.<name>`, with a timeout, the
+  trace, metrics, the request ID and slow call logs. `client/http` reads the response
+  of `contract` and returns an `httpclient.Error`; `client/grpc` uses TLS by default
+  and spreads the calls over the servers. Retries, of calls that are safe to repeat,
+  and a circuit breaker are off by default.
+- `brokers/outbox` (own Go module, ADR 0014): `Outbox.Add` writes a message in the
+  transaction of the caller, for PostgreSQL and MySQL; the module `outbox.<name>`
+  sends it through any `brokers.Publisher`, at least once, and deletes it. A message
+  that cannot be sent does not hold up the others.
+- `schedulers.<name>.single_replica`: one replica at a time runs the jobs, the one
+  that holds a lock in Redis. Metric `chassis_scheduler_leader`.
+- `redb.Lock.Hold`: keeps a lock for as long as the work takes, and cancels the work
+  when it is lost.
+- `grpcserver.WithAuth`, `WithPublic` and `WithRole`: check the token and the roles of
+  gRPC calls.
 - `brokers/kafka` (own Go module): Kafka client (franz-go) as an app module
   (`kafka.<name>`): consumer groups with the offsets committed only up to the
   last message whose predecessors are done, dead letter topic, TLS and SASL,

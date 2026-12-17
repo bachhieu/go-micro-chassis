@@ -130,8 +130,8 @@ examples: ## Run every examples program from the repo root (CHASSIS_EXAMPLE_SMOK
 	done
 
 # Packages whose config docs/reference/config.md describes.
-CONFIG_PACKAGES = ./app/... ./crypto ./auth/oidc ./auth/login ./storage/s3 ./logger/... ./logger/fluentd ./idempotency ./admin ./worker ./scheduler ./transport/... ./transport/grpc \
-	./database/sqldb ./database/redb ./brokers ./brokers/kafka ./brokers/mqtt ./brokers/nats ./brokers/rabbitmq ./brokers/redisstream \
+CONFIG_PACKAGES = ./app/... ./crypto ./auth/oidc ./auth/login ./storage/s3 ./logger/... ./logger/fluentd ./idempotency ./admin ./worker ./scheduler ./transport/... ./transport/grpc ./client/http ./client/grpc \
+	./database/sqldb ./database/redb ./brokers ./brokers/kafka ./brokers/mqtt ./brokers/nats ./brokers/outbox ./brokers/rabbitmq ./brokers/redisstream \
 	./noti/... ./noti/firebase ./resilience/retry ./observability
 
 .PHONY: docs

@@ -5,6 +5,8 @@ updates:
       - /
       - /auth/login
       - /auth/oidc
+      - /client/grpc
+      - /client/http
       - /database/redb
       - /database/sqldb
       - /examples/chassis-demo
@@ -14,6 +16,7 @@ updates:
       - /brokers/kafka
       - /brokers/mqtt
       - /brokers/nats
+      - /brokers/outbox
       - /brokers/rabbitmq
       - /brokers/redisstream
       - /noti/firebase

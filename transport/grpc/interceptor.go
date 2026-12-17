@@ -52,6 +52,9 @@ func (s *ctxStream) Context() context.Context { return s.ctx }
 // access-logged.
 const healthPrefix = "/grpc.health.v1.Health/"
 
+// reflectionPrefix starts the methods of every version of reflection.
+const reflectionPrefix = "/grpc.reflection."
+
 func logCall(ctx context.Context, log contract.AccessLog, method string, begin time.Time, err error) {
 	if strings.HasPrefix(method, healthPrefix) {
 		return

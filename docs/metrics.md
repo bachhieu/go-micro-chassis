@@ -78,17 +78,21 @@ C consumers, D database pools, K health checks.
 | `chassis_scheduler_runs_total` | scheduler, job, result (4) | 4·J |
 | `chassis_scheduler_run_duration_seconds` | scheduler, job | J · buckets |
 | `chassis_scheduler_last_success_seconds` | scheduler, job | J |
+| `chassis_scheduler_leader` (only with `single_replica`) | scheduler | schedulers |
 | `chassis_brokers_messages_total` | consumer, messaging_system_name, outcome (4) | 4·C |
 | `chassis_brokers_process_duration_seconds` | consumer, messaging_system_name, outcome | 4·C · buckets |
 | `chassis_brokers_consumer_lag` | consumer, messaging_system_name, messaging_destination_name | C |
 | `chassis_brokers_consumer_pending` (Redis Streams, JetStream) | consumer, messaging_system_name, messaging_destination_name | C |
+| `chassis_outbox_messages_total` | outbox, result (3) | 3 · outboxes |
+| `chassis_outbox_pending`, `chassis_outbox_failed`, `chassis_outbox_oldest_age_seconds` (every replica: use `max`) | outbox | outboxes |
 | `db_client_operation_duration_seconds` (sqldb) | db_system_name, db_client_connection_pool_name, db_operation_name (the database/sql method, not the SQL) | D · methods · buckets |
 | `db_client_connection_count` (sqldb, redb) | db_system_name, db_client_connection_pool_name, db_client_connection_state (idle, used) | 2·D |
 | `db_client_connection_limit`, `db_client_connection_pending_requests` (redb), `db_client_connection_timeouts_total` (redb) | db_system_name, db_client_connection_pool_name | D |
 | `chassis_db_connection_waits_total`, `chassis_db_connection_wait_time_seconds_total` | db_system_name, db_client_connection_pool_name | D |
 | `chassis_noti_send_duration_seconds` | channel (4), client, outcome (3) | clients · 3 · buckets |
 | `http_server_request_duration_seconds` | method, status code, route template, … | methods · codes · routes · buckets |
-| `http_client_request_duration_seconds` (storage/s3, auth/oidc, auth/login) | method, status code, server address, … | methods · codes · servers · buckets |
+| `http_client_request_duration_seconds` (client/http, storage/s3, auth/oidc, auth/login) | method, status code, server address, … | methods · codes · servers · buckets |
+| `rpc_client_call_duration_seconds` (client/grpc) | rpc_method, rpc_service, rpc_status_code, … | methods · codes · buckets |
 | `rpc_server_call_duration_seconds` | rpc_method, rpc_service, rpc_status_code | methods · codes · buckets |
 
 The transports use the OTel instrumentation (otelhttp, otelgrpc, the fiber

@@ -11,6 +11,12 @@
 // The config section schedulers.<name> can change a job by name, e.g. turn
 // it off in staging. A job that fails or panics is logged and passed to the
 // error handler; it is never retried before its next scheduled time.
+//
+// Every replica of the service runs the jobs, unless the config sets
+// single_replica: then one replica runs all of them, and another takes over
+// when it stops or dies. A run that is due in between is not made up for, and
+// no job runs while Redis is down. Jobs that each replica needs, such as
+// cleaning a local cache, go to another scheduler.
 package scheduler
 
 import (
@@ -21,6 +27,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
@@ -106,11 +113,14 @@ type Scheduler struct {
 	init  bool
 	loc   *time.Location
 
+	locker  Locker      // nil: every replica runs the jobs
+	leading atomic.Bool // this replica holds the lock
+
 	stop     chan struct{}
 	stopOnce sync.Once
 	base     context.Context // cancelled when the runs must end
 	cancel   context.CancelFunc
-	loops    sync.WaitGroup // one per enabled job
+	loops    sync.WaitGroup // one per enabled job, or the one of lead
 	runs     sync.WaitGroup // running jobs
 
 	meterProvider metric.MeterProvider // nil: the global provider
@@ -194,6 +204,10 @@ func (s *Scheduler) Init(context.Context) error {
 		}
 		loc = l
 	}
+	locker, err := openLocker(cfg)
+	if err != nil {
+		return fmt.Errorf("scheduler %s: %w", s.name, err)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -232,6 +246,7 @@ func (s *Scheduler) Init(context.Context) error {
 	for _, j := range s.jobs {
 		j.attrs = s.jobAttrs(j.name, "")
 	}
+	s.locker = locker
 	m, err := s.newMetrics()
 	if err != nil {
 		return err
@@ -245,19 +260,29 @@ func (s *Scheduler) Init(context.Context) error {
 func (s *Scheduler) Start(ctx context.Context, ready func()) error {
 	base, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.base, s.cancel = base, cancel
-	s.mu.Lock()
-	for _, name := range s.order {
-		if j := s.jobs[name]; !j.disabled {
-			s.loops.Go(func() { s.loop(base, j) })
-		}
+	if s.locker != nil {
+		s.loops.Go(func() { s.lead(base) })
+	} else {
+		s.startLoops(base, &s.loops)
 	}
-	s.mu.Unlock()
 	ready()
 	select {
 	case <-s.stop:
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("scheduler %s: %w", s.name, ctx.Err())
+	}
+}
+
+// startLoops starts the loop of every enabled job in wg. base is the parent of
+// every run.
+func (s *Scheduler) startLoops(base context.Context, wg *sync.WaitGroup) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, name := range s.order {
+		if j := s.jobs[name]; !j.disabled {
+			wg.Go(func() { s.loop(base, j) })
+		}
 	}
 }
 
@@ -273,9 +298,8 @@ func (s *Scheduler) Stop(ctx context.Context) error {
 	if s.base == nil {
 		return nil // never started
 	}
-	s.loops.Wait()
 	done := make(chan struct{})
-	go func() { s.runs.Wait(); close(done) }()
+	go func() { s.loops.Wait(); s.runs.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-ctx.Done():
@@ -297,8 +321,8 @@ func (s *Scheduler) Stats(name string) (Stats, bool) {
 	return j.stats, true
 }
 
-// loop fires j at each scheduled time until Stop; base is the parent of
-// every run.
+// loop fires j at each scheduled time until Stop or the end of base, the parent
+// of every run.
 func (s *Scheduler) loop(base context.Context, j *job) {
 	for {
 		now := time.Now().In(s.loc)
@@ -311,7 +335,13 @@ func (s *Scheduler) loop(base context.Context, j *job) {
 		case <-s.stop:
 			t.Stop()
 			return
+		case <-base.Done():
+			t.Stop()
+			return
 		case <-t.C:
+			if base.Err() != nil {
+				return
+			}
 			s.fire(base, j)
 		}
 	}

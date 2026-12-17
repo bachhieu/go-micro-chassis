@@ -55,6 +55,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/idempotency"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/scheduler"
 )
 
 // Errors returned (wrapped) by GetClient, Manager.Client and
@@ -288,7 +289,7 @@ func sortedNames[V any](m map[string]V) []string {
 var defaultManager atomic.Pointer[Manager]
 
 // InstallClientManager creates the package default manager, used by
-// GetClient and by package idempotency, and returns it to register in the app.
+// GetClient and by packages idempotency and scheduler, and returns it to register in the app.
 // A second call returns ErrManagerAlreadyInstalled.
 func InstallClientManager(opts ...Option) (*Manager, error) {
 	m := NewManager(opts...)
@@ -296,6 +297,7 @@ func InstallClientManager(opts ...Option) (*Manager, error) {
 		return nil, ErrManagerAlreadyInstalled
 	}
 	idempotency.RegisterRedis(openIdempotencyStore)
+	scheduler.RegisterRedis(openSchedulerLocker)
 	return m, nil
 }
 

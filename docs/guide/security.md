@@ -22,13 +22,13 @@ it, or that a proxy in front must.
 | Message size, `transport/grpc` | Pass | The limit of grpc-go, 4 MiB for a received message. |
 | TLS of HTTP and Fiber servers | Gap | They serve plain text. End TLS at the ingress or the mesh. |
 | TLS of the gRPC server | Manual | Pass `grpc.Creds` with `grpcserver.WithServerOptions`. |
-| TLS of clients | Manual | `sqldb`: in the DSN (`sslmode=verify-full`). `mqtt` and `nats`: a `tls://` URL. `rabbitmq`: an `amqps://` URL. `kafka`: `tls: true`. OTLP and `storage/s3`: an `https://` endpoint. |
+| TLS of clients | Manual | `sqldb`: in the DSN (`sslmode=verify-full`). `mqtt` and `nats`: a `tls://` URL. `rabbitmq`: an `amqps://` URL. `kafka`: `tls: true`. `client/grpc`: on, unless `insecure: true`. `client/http`, OTLP and `storage/s3`: an `https://` endpoint. |
 | TLS of `noti` | Pass | `noti/mail` uses TLS by default. With `tls: starttls` a server that does not offer it is an error. `tls: none` with a login is refused, except to this machine. |
 | TLS of `redb` | Gap | There is no key for it. |
 | Admin server | Pass | Listens on loopback by default. `pprof` is off by default and logs a warning when on. |
 | Authentication of the admin server | Gap | None. If it listens on another address, protect it with a NetworkPolicy. |
 | CORS | Pass | Off until `allow_origins` is set. |
-| Authentication, roles | Manual | `auth/oidc` with `Authenticate` and `RequireRole` of `transport/http` or `transport/fiber`. A route without them is open. Not for gRPC. |
+| Authentication, roles | Manual | `auth/oidc` with `Authenticate` and `RequireRole` of `transport/http` or `transport/fiber`: a route without them is open. With `WithAuth` of `transport/grpc` every method needs a token, unless `WithPublic` names it. |
 | Revoked tokens | Gap | A token works until it expires: the provider is not asked. Keep access tokens short-lived. |
 | Encryption of stored data, passwords, signatures | Manual | Package `crypto`. |
 | Stored responses of `idempotency` | Manual | Sent before the service authenticates, to a caller with the same key and `caller_headers` (`Authorization` and `Cookie` by default). Add the header of your API keys. The bodies are stored as they are, not encrypted. |

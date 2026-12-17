@@ -139,6 +139,77 @@ workers:
     drain: true # run queued tasks on shutdown, within the deadline
 
 # ---------------------------------------------------------------------------
+# schedulers: scheduler.New(name), one entry per scheduler. An entry is optional.
+# ---------------------------------------------------------------------------
+# schedulers:
+#   reports:
+#     location: "" # time zone of the schedules, such as Asia/Ho_Chi_Minh; empty: UTC
+#     single_replica: false # true: one replica at a time runs the jobs
+#     redis_client: cache # with single_replica: the client of redis that has the lock
+#     lock_key: orders:scheduler:reports # with single_replica: unique in that Redis
+#     jobs: # changes jobs that the code added; an unknown name is an error
+#       count-orders:
+#         schedule: "@hourly" # or minute hour day-of-month month day-of-week
+#         timeout: 1m # 0: as in the code
+#         overlap: skip # the previous run still runs: skip, allow or replace
+#         enabled: true
+
+# ---------------------------------------------------------------------------
+# clients: other services that this one calls. client/http (httpclient.Module())
+# and client/grpc (grpcclient.Module()), got with GetClient(name).
+# ---------------------------------------------------------------------------
+# clients:
+#   http:
+#     payment:
+#       base_url: http://payment:8080 # required
+#       format: contract # the response: contract, or json for plain JSON
+#       timeout: 10s # of a call, retries included
+#       max_idle_conns_per_host: 32
+#       max_response_bytes: 10485760 # a longer response is an error
+#       access_log: false # true: log every call
+#       slow_threshold: 1s # a slower call is logged at warn; 0: off
+#       retry: # GET, PUT, DELETE, or with an Idempotency-Key; on no answer, 502, 503, 504
+#         max_attempts: 1 # every call counts; 1: no retry
+#         initial_interval: 100ms
+#         max_interval: 5s
+#         multiplier: 2
+#         jitter: 0.5
+#         max_elapsed: 30s
+#       breaker: # stops calling a service that keeps failing
+#         failure_threshold: 0 # failures in a row that open it; 0: off
+#         open_timeout: 30s # how long calls fail at once
+#   grpc:
+#     stock:
+#       target: dns:///stock-headless:50051 # required; a headless Service reaches every pod
+#       insecure: false # true: no TLS
+#       timeout: 10s # of a unary call, retries included
+#       keepalive_time: 6m # more often than 5m, a server with the default settings hangs up
+#       access_log: false
+#       slow_threshold: 1s
+#       retry: # on Unavailable
+#         methods: [] # those safe to repeat: /shop.Stock/Get, or /shop.Stock/ for all
+#         max_attempts: 3 # 2 to 5
+#         initial_interval: 100ms
+#         max_interval: 5s
+#         multiplier: 2
+#       breaker: # as for http
+#         failure_threshold: 0
+#         open_timeout: 30s
+
+# ---------------------------------------------------------------------------
+# outbox: brokers/outbox (outbox.New(name, publisher)), messages that are sent if
+# a transaction commits. The table comes from a migration of the service.
+# ---------------------------------------------------------------------------
+# outbox:
+#   orders:
+#     sql_client: master # required; the client of sql that has the table
+#     table: outbox
+#     poll_interval: 1s # the longest delay of a message, when all goes well
+#     batch_size: 100 # 1 to 1000; messages per transaction
+#     publish_timeout: 10s # per message
+#     give_up_after: 24h # a message that fails for longer is set aside
+
+# ---------------------------------------------------------------------------
 # idempotency: idempotency.Config, read by transport/http and transport/fiber.
 # On the listed routes, a retry with the same Idempotency-Key gets the first
 # response. A route is

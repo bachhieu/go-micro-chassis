@@ -66,4 +66,4 @@ Khó hơn / phải chấp nhận:
 - `Init` đọc discovery document, nên Keycloak phải chạy lúc service khởi động. Sau
   đó Keycloak chết thì token cũ vẫn kiểm được.
 - Hai tab cùng đăng nhập một lúc: tab mở sau thắng, tab trước phải bấm lại.
-- gRPC chưa có interceptor.
+- gRPC: `grpcserver.WithAuth` chặn mọi method không khai là public (thêm 2026-12-18).

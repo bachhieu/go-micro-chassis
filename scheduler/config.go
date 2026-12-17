@@ -13,6 +13,14 @@ type Config struct {
 	// Location is the time zone of the schedules, e.g. "Asia/Ho_Chi_Minh".
 	// Empty means UTC.
 	Location string `koanf:"location"`
+	// SingleReplica makes one replica at a time run the jobs, the one that holds
+	// LockKey in Redis. By default every replica runs them.
+	SingleReplica bool `koanf:"single_replica"`
+	// RedisClient is the redb client that holds the lock, such as "cache".
+	RedisClient string `koanf:"redis_client"`
+	// LockKey is the key of the lock, such as "orders:scheduler:reports". Services
+	// that share a Redis need different ones.
+	LockKey string `koanf:"lock_key"`
 	// Jobs overrides jobs by name.
 	Jobs map[string]JobConfig `koanf:"jobs"`
 }

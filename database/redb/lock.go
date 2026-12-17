@@ -8,10 +8,15 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // lockPoll is how long ObtainWait waits between two tries.
 const lockPoll = 100 * time.Millisecond
+
+// lockReleaseTimeout bounds the release at the end of Hold.
+const lockReleaseTimeout = 3 * time.Second
 
 // Errors of the locks. Match them with errors.Is.
 var (
@@ -25,17 +30,19 @@ var (
 // Lock is a key in Redis that one process holds at a time. Get it with Obtain
 // or ObtainWait:
 //
-//	lock, err := redb.Obtain(ctx, client, "orders:close-day", time.Minute)
+//	lock, err := redb.Obtain(ctx, client, "orders:close-day", 30*time.Second)
 //	if errors.Is(err, redb.ErrLockHeld) {
 //		return nil // another replica does it
 //	}
 //	if err != nil {
 //		return err
 //	}
-//	defer func() { _ = lock.Release(context.WithoutCancel(ctx)) }()
+//	ctx, release := lock.Hold(ctx)
+//	defer release()
 //
 // It expires after its TTL, so that a process that dies does not hold it
-// forever. Work that can take longer must call Refresh in time.
+// forever. Hold refreshes it for as long as the work takes; without Hold, call
+// Refresh and Release.
 //
 // It saves work from being done twice, and does not guarantee it: a process
 // that is paused past the TTL, or a Redis that fails over to a replica, lets two
@@ -44,6 +51,7 @@ var (
 type Lock struct {
 	client     redis.UniversalClient
 	key, token string
+	ttl        time.Duration
 }
 
 // Obtain takes the lock key for ttl, or returns ErrLockHeld at once.
@@ -51,7 +59,7 @@ func Obtain(ctx context.Context, client redis.UniversalClient, key string, ttl t
 	if ttl < time.Millisecond { // the unit of Redis
 		return nil, fmt.Errorf("redb: lock %q: ttl must be at least 1ms", key)
 	}
-	l := &Lock{client: client, key: key, token: rand.Text()}
+	l := &Lock{client: client, key: key, token: rand.Text(), ttl: ttl}
 	err := reserveScript.Run(ctx, client, []string{key}, l.token, ttl.Milliseconds()).Err()
 	switch {
 	case errors.Is(err, redis.Nil): // nobody else holds it
@@ -75,6 +83,58 @@ func ObtainWait(ctx context.Context, client redis.UniversalClient, key string, t
 		case <-ctx.Done():
 			return nil, fmt.Errorf("%w: %w", err, ctx.Err())
 		case <-time.After(lockPoll):
+		}
+	}
+}
+
+// Hold keeps the lock until release is called, which gives it back. The context
+// it returns is for the work that the lock protects: it is canceled, with the
+// cause ErrLockLost, when the lock is lost or Redis cannot be reached before it
+// expires.
+func (l *Lock) Hold(ctx context.Context) (held context.Context, release func()) {
+	held, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		l.keep(held, cancel)
+	}()
+	return held, func() {
+		cancel(context.Canceled)
+		<-done
+		ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), lockReleaseTimeout)
+		defer stop()
+		if err := l.Release(ctx); err != nil {
+			logger.Warn(ctx, "lock not released, it expires by itself", "key", l.key, "ttl", l.ttl, "err", err)
+		}
+	}
+}
+
+// keep refreshes the lock every third of its TTL until ctx is done. It calls
+// lost when it cannot, before the lock expires.
+func (l *Lock) keep(ctx context.Context, lost context.CancelCauseFunc) {
+	every := l.ttl / 3
+	refreshed := time.Now()
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		begin := time.Now() // the TTL counts from here at the earliest
+		try, cancel := context.WithTimeout(ctx, every/2)
+		err := l.Refresh(try, l.ttl)
+		cancel()
+		switch {
+		case err == nil:
+			refreshed = begin
+		case errors.Is(err, ErrLockLost):
+			lost(err)
+			return
+		case time.Since(refreshed)+every >= l.ttl: // the next try would be too late
+			lost(fmt.Errorf("%w: %w", ErrLockLost, err))
+			return
 		}
 	}
 }

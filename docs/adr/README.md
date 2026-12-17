@@ -58,4 +58,5 @@ order.
 | [0012](0012-drain-delay.md) | Drain delay: keep serving for a while after the stop signal | Phase 3 | B5 | Accepted |
 | 0001 | Multi-module repository | Phase 4 (first adapter) | — | Planned (already decided in AGENTS.md) |
 | [0013](0013-authentication.md) | Authentication: checking tokens and logging in are separate | Phase 5 | — | Accepted |
+| [0014](0014-outbox.md) | Outbox: store data and publish a message, or neither | Phase 5 | — | Accepted |
 | 0010 | Adapter versioning and compatibility | Phase 4 | — | Planned |

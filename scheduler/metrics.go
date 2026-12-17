@@ -25,6 +25,7 @@ const MeterName = "github.com/bachhieu/go-micro-chassis/scheduler"
 //	chassis_scheduler_runs_total{scheduler, job, result}  result: ok, error, panic, skipped
 //	chassis_scheduler_run_duration_seconds{scheduler, job} histogram of run time
 //	chassis_scheduler_last_success_seconds{scheduler, job} Unix time of the last success
+//	chassis_scheduler_leader{scheduler}                    1 when this replica runs the jobs; only with single_replica
 func WithMeterProvider(mp metric.MeterProvider) Option {
 	return func(s *Scheduler) {
 		if mp != nil {
@@ -64,6 +65,11 @@ func (s *Scheduler) newMetrics() (*schedulerMetrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("scheduler %s: metric: %w", s.name, err)
 	}
+	leader, err := meter.Int64ObservableGauge("chassis.scheduler.leader",
+		metric.WithDescription("1 when this replica runs the jobs, 0 when another one does. Only with single_replica."))
+	if err != nil {
+		return nil, fmt.Errorf("scheduler %s: metric: %w", s.name, err)
+	}
 	if m.reg, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -72,8 +78,15 @@ func (s *Scheduler) newMetrics() (*schedulerMetrics, error) {
 				o.ObserveFloat64(last, float64(t.UnixNano())/1e9, s.jobs[name].attrs)
 			}
 		}
+		if s.locker != nil {
+			var n int64
+			if s.leading.Load() {
+				n = 1
+			}
+			o.ObserveInt64(leader, n, metric.WithAttributes(attribute.String("scheduler", s.name)))
+		}
 		return nil
-	}, last); err != nil {
+	}, last, leader); err != nil {
 		return nil, fmt.Errorf("scheduler %s: metric: %w", s.name, err)
 	}
 	return m, nil

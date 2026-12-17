@@ -88,8 +88,9 @@ and differ only in the technology.
 - A new adapter writes its `Config`, its options and that interface, nothing
   else of the sequence.
 - Extract the base once two adapters repeat the same code, not before.
-- Modules with named clients use `internal/clients` (`storage/s3`, `auth/login`):
-  it reads the section, opens, checks and closes the clients. The channels of
+- Modules with named clients use `internal/clients` (`storage/s3`,
+  `auth/login`, `client/http`, `client/grpc`): it reads the section, opens, checks
+  and closes the clients. The channels of
   `noti` use `noti.Manager`, which does not check the provider.
 - Never hide the technology behind a common public interface: return the
   native type of its library, so no feature is lost.

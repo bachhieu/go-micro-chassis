@@ -2,6 +2,19 @@
 
 <!-- Written by "chassis config docs". Do not edit. -->
 
+## `outbox.Config`
+
+`github.com/bachhieu/go-micro-chassis/brokers/outbox.Config`: Config is the section of an outbox.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `sql_client` | `string` |  | SQLClient is the sqldb client of the database that has the table, such as "master". It is required. |
+| `table` | `string` |  | Table is the name of the table. |
+| `poll_interval` | `duration` |  | PollInterval is how long to wait before looking for new messages, once all are sent. |
+| `batch_size` | `int` |  | BatchSize is how many messages are sent in one transaction. That many may arrive twice after a crash. |
+| `publish_timeout` | `duration` |  | PublishTimeout bounds the sending of one message. |
+| `give_up_after` | `duration` |  | GiveUpAfter sets a message aside that could not be sent for this long: it stays in the table with failed_at set. |
+
 ## `fluentd.Config`
 
 `github.com/bachhieu/go-micro-chassis/logger/fluentd.Config`: Config is the config section of the module, log.sinks.fluentd.
@@ -126,6 +139,46 @@
 | `issuer` | `string` |  | Issuer is the URL of the provider, exactly as in the claim iss of its tokens. For Keycloak: https://\<host>/realms/\<realm>. Required. |
 | `audience` | `string` |  | Audience is this service in the claim aud, usually its client ID. Required: without it, a token made for another service would work here. In Keycloak, a token has it when the client that asked for the token has an audience mapper, or when the user has a role of this client. |
 | `timeout` | `duration` |  | Timeout bounds one request to the provider. |
+
+## `clients.grpc`
+
+`github.com/bachhieu/go-micro-chassis/client/grpc.ClientConfig`: ClientConfig is the config of one client.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `target` | `string` |  | Target is the address, such as orders:50051. It is required. With several replicas on Kubernetes, use a headless Service: the calls are spread over the addresses that its DNS name returns. |
+| `insecure` | `bool` |  | Insecure connects without TLS, for a network that is trusted. By default the server needs a certificate that the system trusts. |
+| `timeout` | `duration` |  | Timeout bounds a unary call, its retries included. A stream has no timeout: it lives as long as its context. |
+| `keepalive_time` | `duration` |  | KeepaliveTime is how long a connection with calls may be silent before it is checked, so that the loss of a server is noticed. A gRPC server closes connections that are checked more often than it allows, every 5m by default. |
+| `access_log` | `bool` |  | AccessLog logs every call. It is off by default. |
+| `slow_threshold` | `duration` |  | SlowThreshold logs a unary call that took this long or longer at warn level, also when AccessLog is false; 0 turns it off. |
+| `retry.methods` | `[]string` |  | Methods are the methods that are safe to repeat, such as "/shop.Orders/Get", or "/shop.Orders/" for all of a service. There are none by default. |
+| `retry.max_attempts` | `int` |  | MaxAttempts counts every try, the first one included: 2 to 5. |
+| `retry.initial_interval` | `duration` |  | InitialInterval is the longest wait before the second try. |
+| `retry.max_interval` | `duration` |  | MaxInterval caps one wait. |
+| `retry.multiplier` | `float64` |  | Multiplier grows the wait after each try. |
+| `breaker` | `circuitbreaker.Config` |  | Breaker stops calling a server that keeps failing: Unavailable, DeadlineExceeded, Internal, Unknown or DataLoss. It covers unary calls and is off by default: failure_threshold is 0. |
+
+## `clients.http`
+
+`github.com/bachhieu/go-micro-chassis/client/http.ClientConfig`: ClientConfig is the config of one client.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `base_url` | `string` |  | BaseURL starts the URL of every request, such as http://payment:8080. It is required. |
+| `format` | `Format` |  | Format is contract or json. |
+| `timeout` | `duration` |  | Timeout bounds one try, until the last byte of the answer. |
+| `max_idle_conns_per_host` | `int` |  | MaxIdleConnsPerHost is how many unused connections are kept for the next requests. |
+| `max_response_bytes` | `int64` |  | MaxResponseBytes bounds the answer that Get, Post, ... read. |
+| `access_log` | `bool` |  | AccessLog logs every request. It is off by default. |
+| `slow_threshold` | `duration` |  | SlowThreshold logs a request that took this long or longer at warn level, also when AccessLog is false; 0 turns it off. |
+| `retry.max_attempts` | `int` |  | MaxAttempts counts every call, the first one included; 1 disables retries. |
+| `retry.initial_interval` | `duration` |  | InitialInterval is the wait before the second attempt. |
+| `retry.max_interval` | `duration` |  | MaxInterval caps one wait. |
+| `retry.multiplier` | `float64` |  | Multiplier grows the wait after each attempt (>= 1). |
+| `retry.jitter` | `float64` |  | Jitter randomizes each wait by +/- this fraction (0 to 1), so that clients failing together do not retry together. |
+| `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
+| `breaker` | `circuitbreaker.Config` |  | Breaker stops calling a service that keeps failing: no answer, or a 5xx. It is off by default: failure_threshold is 0. |
 
 ## `consumers.<name>`
 
@@ -358,6 +411,9 @@
 | Key | Type | Rules | Description |
 | --- | --- | --- | --- |
 | `location` | `string` |  | Location is the time zone of the schedules, e.g. "Asia/Ho_Chi_Minh". Empty means UTC. |
+| `single_replica` | `bool` |  | SingleReplica makes one replica at a time run the jobs, the one that holds LockKey in Redis. By default every replica runs them. |
+| `redis_client` | `string` |  | RedisClient is the redb client that holds the lock, such as "cache". |
+| `lock_key` | `string` |  | LockKey is the key of the lock, such as "orders:scheduler:reports". Services that share a Redis need different ones. |
 | `jobs.<name>.schedule` | `string` |  | Schedule is a cron expression with five fields (minute hour day-of-month month day-of-week) or a descriptor: @hourly, @daily, @every 30s, ... |
 | `jobs.<name>.timeout` | `duration` | `gte=0` | Timeout bounds each run; 0 keeps the code value. |
 | `jobs.<name>.overlap` | `Overlap` | `omitempty,oneof=allow skip replace` | Overlap is what happens when a run is due while the previous one still runs: allow, skip or replace. |

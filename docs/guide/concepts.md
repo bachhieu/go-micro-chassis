@@ -58,7 +58,7 @@ gets a client by name with `sqldb.GetClient("orders")`. It is the native
 `*sql.DB` or `redis.UniversalClient`: nothing is hidden. See
 [ADR 0003](../adr/0003-client-managers-and-module-ordering.md).
 
-`storage/s3`, `auth/login` and the channels of `noti` work the same way, with one
+`storage/s3`, `auth/login`, `client/http`, `client/grpc` and the channels of `noti` work the same way, with one
 difference: `main` registers their `Module()`, as in
 `a.Register(s3.Module())`, then any code calls `s3.GetClient("media")`.
 

@@ -69,8 +69,22 @@ func reports(count func(context.Context) error) (*scheduler.Scheduler, error) {
 }
 ```
 
-Every replica runs the job. If it must run once, take a lock: see
-[Run something in one replica only](#run-something-in-one-replica-only).
+Every replica runs the job. To run it in one replica at a time, let them share a
+lock in Redis, with a client of `redb`:
+
+```yaml
+schedulers:
+  reports:
+    single_replica: true
+    redis_client: cache
+    lock_key: orders:scheduler:reports
+```
+
+The replica with the lock runs all jobs of the scheduler. When it stops, another one
+takes over within 5s; when it dies, within 15s. While Redis is down no replica runs
+them, and a run that was due meanwhile is not made up for: let a job look for all the
+work that is left, not for the work of its hour. In rare cases, such as a Redis
+failover, two replicas run the same job: make it safe to run twice.
 
 ## Consume messages
 
@@ -107,8 +121,6 @@ own connection:
 package orders
 
 import (
-	"context"
-
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/brokers"
 	"github.com/bachhieu/go-micro-chassis/brokers/kafka"
@@ -132,6 +144,58 @@ func register(a *app.App, handle brokers.Handler) (brokers.Publisher, error) {
 A missing topic, stream or queue of the first three fails `Init`. Set
 `declare: true` to create it instead, in development for example.
 `chassis generate consumer NAME` writes a handler with its test.
+
+## Store data and publish a message, or neither
+
+A process can die between the commit of an order and its message. With
+`brokers/outbox` the message is written in the same transaction, and sent afterwards.
+
+```go
+package orders
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/brokers"
+	"github.com/bachhieu/go-micro-chassis/brokers/kafka"
+	"github.com/bachhieu/go-micro-chassis/brokers/outbox"
+)
+
+// register adds the outbox after the database and the broker it uses. Its section
+// is outbox.orders.
+func register(a *app.App, database app.Module) (*outbox.Outbox, error) {
+	events := kafka.New("orders")
+	box := outbox.New("orders", events)
+	return box, a.Register(database, events, box)
+}
+
+func create(ctx context.Context, db *sql.DB, box *outbox.Outbox, id string, body []byte) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("create order: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after Commit
+	if _, err := tx.ExecContext(ctx, "INSERT INTO orders (id) VALUES ($1)", id); err != nil {
+		return fmt.Errorf("create order: %w", err)
+	}
+	msg := &brokers.Message{Topic: "orders.created", Key: id, Payload: body}
+	if err := box.Add(ctx, tx, msg); err != nil {
+		return fmt.Errorf("create order: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("create order: %w", err)
+	}
+	return nil
+}
+```
+
+Copy the table from `brokers/outbox/schema/postgres.sql` or `mysql.sql` into a
+migration. A message may be sent twice, with the same `Message.ID`: its handler must
+accept that. Messages with the same topic and `Key` keep their order. Watch
+`chassis_outbox_oldest_age_seconds` and `chassis_outbox_failed`.
 
 ## Trace a request
 
@@ -159,20 +223,73 @@ func price(ctx context.Context) {
 
 ## Call another service safely
 
+Register `httpclient.Module()`, and name the service in the section `clients.http`:
+
+```yaml
+clients:
+  http:
+    payment:
+      base_url: http://payment:8080
+      timeout: 5s
+      retry: { max_attempts: 3 }
+      breaker: { failure_threshold: 5 }
+```
+
 ```go
 package orders
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 
-	"github.com/bachhieu/go-micro-chassis/resilience/retry"
+	httpclient "github.com/bachhieu/go-micro-chassis/client/http"
+	"github.com/bachhieu/go-micro-chassis/contract"
 )
 
-// charge retries with a growing wait, until ctx is done. Retry only calls
-// that are safe to repeat.
-func charge(ctx context.Context, call func(context.Context) error) error {
-	return retry.Do(ctx, retry.DefaultPolicy(), call)
+// ErrNotPaid is what the caller of this service hears.
+var ErrNotPaid = contract.NotFound(404001, "the order is not paid")
+
+type payment struct {
+	Amount int `json:"amount"`
 }
+
+func paymentOf(ctx context.Context, orderID string) (payment, error) {
+	var p payment
+	client, err := httpclient.GetClient("payment")
+	if err != nil {
+		return p, err
+	}
+	err = client.Get(ctx, "/payments/"+url.PathEscape(orderID), &p)
+	if httpclient.StatusOf(err) == http.StatusNotFound {
+		return p, ErrNotPaid.Wrap(err)
+	}
+	return p, err
+}
+```
+
+The client reads the response of `contract`; set `format: json` for a service without
+it. Retries and the breaker are off by default. Only GET, PUT, DELETE and requests with
+an `Idempotency-Key` are sent again, and only without an answer or after a 502, 503 or
+504. A service that is down does not change `/readyz`.
+
+For gRPC, register `grpcclient.Module()` from `client/grpc`:
+
+```yaml
+clients:
+  grpc:
+    stock:
+      target: dns:///stock-headless:50051 # a headless Service: calls go to every pod
+      insecure: true # no TLS, inside a network that is trusted
+      retry: { methods: ["/shop.Stock/Get"] }
+```
+
+```go
+conn, err := grpcclient.GetClient("stock")
+if err != nil {
+	return err
+}
+item, err := pb.NewStockClient(conn).Get(ctx, &pb.GetRequest{Id: id})
 ```
 
 `resilience` also has a circuit breaker, a rate limiter, a bulkhead, a
@@ -192,6 +309,15 @@ mux.Handle("GET /admin/orders", httpserver.Authenticate(httpserver.RequireRole(o
 The handler gets the caller with `auth.UserFrom(r.Context())`. With Fiber:
 `r.Group("/orders", fiberserver.Authenticate(verifier))` and
 `auth.UserFrom(c.Context())`.
+
+With gRPC every method needs a token, except those named as public:
+
+```go
+srv := grpcserver.New(register,
+	grpcserver.WithAuth(verifier),
+	grpcserver.WithPublic("/shop.Orders/List"),
+	grpcserver.WithRole("/shop.Orders/Delete", "order-admin"))
+```
 
 A 401 for a good token is most often its audience: run with `log.level: debug`,
 and the record `request not authenticated` tells why. In Keycloak, add an
@@ -389,11 +515,17 @@ if errors.Is(err, redb.ErrLockHeld) {
 if err != nil {
 	return err
 }
-defer func() { _ = lock.Release(context.WithoutCancel(ctx)) }()
+ctx, release := lock.Hold(ctx)
+defer release()
+return closeDay(ctx)
 ```
 
-Longer work calls `lock.Refresh` before the time is over. Two processes can still
-hold it in rare cases, such as a Redis failover: make the work safe to run twice.
+`Hold` keeps the lock until `release`, however long the work takes. If the lock is
+lost, `ctx` ends, with `redb.ErrLockLost` as its cause: pass it to the work. Two
+processes can still hold the lock in rare cases, such as a Redis failover: make the
+work safe to run twice.
+
+For cron jobs, see `single_replica` in [Run a job on a schedule](#run-a-job-on-a-schedule).
 
 ## Migrate the database
 
