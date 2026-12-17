@@ -26,6 +26,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
 )
@@ -38,7 +39,6 @@ type Server struct {
 	cfg          Config
 	cfgSet       bool         // WithConfig was given: the section is not read
 	cors         *cors.Policy // built by Init; nil: CORS is off
-	noLog        bool         // WithoutAccessLog was given
 	health       health.Prober
 	healthReport bool         // WithHealthReport was given
 	srv          *http.Server // built by Init
@@ -158,9 +158,7 @@ func (s *Server) routes() http.Handler {
 	if s.cors != nil {
 		h = corsHeaders(s.cors, h)
 	}
-	if !s.noLog {
-		h = AccessLog(h)
-	}
+	h = AccessLog(h, contract.AccessLog{Enabled: s.cfg.AccessLog, SlowThreshold: s.cfg.SlowThreshold})
 	h = otelhttp.NewHandler(h, s.name)
 	h = RequestID(h)
 	if s.health == nil {

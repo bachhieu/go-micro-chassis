@@ -5,8 +5,8 @@
 //	})
 //	err := chassis.New(a, transport.New(srv)).Serve()
 //
-// Its config section, servers.fiber, takes addr, cors and every key of
-// fiber.Config. Every request goes through the request ID, tracing, access log
+// Its config section, servers.fiber, takes addr, access_log,
+// slow_threshold, cors and every key of fiber.Config. Every request goes through the request ID, tracing, access log
 // and recovery middleware.
 package fiberserver
 
@@ -21,6 +21,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
 )
@@ -73,7 +74,10 @@ func (s *Server) Init(ctx context.Context) error {
 	fa := fiber.New(fiConf)
 	// The probes come first, so they are not access-logged.
 	fa.Use(Health)
-	fa.Use(RequestID, fiberotel.New(), AccessLog) //nolint:contextcheck // middleware uses the request context
+	fa.Use(RequestID, fiberotel.New(), AccessLog(contract.AccessLog{ //nolint:contextcheck // middleware uses the request context
+		Enabled:       config.GetBool(keyConfig+".access_log", true),
+		SlowThreshold: config.GetDuration(keyConfig+".slow_threshold", contract.DefaultSlowThreshold),
+	}))
 	if policy != nil {
 		fa.Use(corsHeaders(policy)) //nolint:contextcheck // middleware uses the request context
 	}

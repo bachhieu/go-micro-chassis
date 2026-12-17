@@ -62,6 +62,27 @@ log:
     enable: false # true: all of them, as the other formats and the file always do
     extend: [request_id] # those shown when enable is false
 
+  # Modules that also send the logs to a log server, read only when the service
+  # registers them, first: a.Register(fluentd.New(), loki.New(), ...). Same
+  # level, sampling and redaction as above. Prefer an agent that reads stdout or
+  # the log file where there is one.
+  sinks:
+    fluentd: # logger/fluentd: forward input of Fluentd or Fluent Bit
+      addr: 127.0.0.1:24224
+      tag: "" # empty: app.name
+      tls: false
+      timeout: 3s # connection, and each write
+      queue_size: 10000 # records waiting to be sent; more are dropped, logging never blocks
+      batch_size: 500
+      flush_interval: 1s # how long a record waits for its batch to fill
+    loki: # logger/loki; also takes queue_size, batch_size and flush_interval
+      url: http://127.0.0.1:3100
+      labels: {} # added to service, env and level; only values that rarely change
+      tenant_id: "" # X-Scope-OrgID of a multi-tenant Loki
+      username: "" # basic authentication
+      password: "" # a secret reference: ${env:LOKI_PASSWORD}
+      timeout: 5s
+
 # ---------------------------------------------------------------------------
 # servers: one section per transport, keyed by the server name: "http",
 # "grpc" and "fiber" by default, or the name given with WithName (e.g.
@@ -73,6 +94,8 @@ servers:
   # read_header_timeout (5s).
   http:
     addr: ":5000"
+    access_log: true # one line per request; false turns it off
+    slow_threshold: 1s # a slower request is logged as a warning, also without access_log; 0: off
     read_timeout: 30s
     write_timeout: 30s
     idle_timeout: 120s
@@ -84,11 +107,15 @@ servers:
   grpc:
     addr: ":9090"
     reflection: false # enable only where clients may list the API (dev)
+    access_log: true # one line per call; false turns it off
+    slow_threshold: 1s # as for http; streams are never slow
 
-  # transport/fiber. Default addr ":3000". Besides addr and cors,
-  # it takes every key of fiber.Config, such as proxy_header.
+  # transport/fiber. Default addr ":3000". Besides addr, access_log,
+  # slow_threshold and cors, it takes every key of fiber.Config, such as proxy_header.
   fiber:
     addr: ":3000"
+    access_log: true # as for http
+    slow_threshold: 1s # as for http
     read_timeout: 30s
     write_timeout: 30s
     idle_timeout: 120s
@@ -160,6 +187,7 @@ observability:
 #       conn_max_lifetime: 30m # 0: no limit
 #       conn_max_idle_time: 5m # 0: no limit
 #       connect_timeout: 5s # bounds the ping in Init; > 0
+#       slow_threshold: 500ms # a slower statement is logged as a warning; 0: off
 
 # ---------------------------------------------------------------------------
 # redis: database/redb (redb.InstallClientManager), one entry per

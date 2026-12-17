@@ -3,6 +3,7 @@ package httpserver
 import (
 	"time"
 
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
 )
 
@@ -25,6 +26,11 @@ type Config struct {
 	// IdleTimeout bounds how long a keep-alive connection waits for the
 	// next request.
 	IdleTimeout time.Duration `koanf:"idle_timeout"`
+	// AccessLog logs one line per request. It is on by default.
+	AccessLog bool `koanf:"access_log"`
+	// SlowThreshold logs a request that took this long or longer at warn level,
+	// also when AccessLog is false. The default is 1s; 0 turns it off.
+	SlowThreshold time.Duration `koanf:"slow_threshold"`
 	// CORS lets web pages of other origins call the server. It is off
 	// without origins.
 	CORS cors.Config `koanf:"cors"`
@@ -37,6 +43,8 @@ func DefaultConfig() Config {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		AccessLog:         true,
+		SlowThreshold:     contract.DefaultSlowThreshold,
 		CORS:              cors.DefaultConfig(),
 	}
 }

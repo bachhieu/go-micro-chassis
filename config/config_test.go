@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -452,6 +453,48 @@ func TestDefaultsAreNotMutated(t *testing.T) {
 	}
 	if defaults["master_1"].DSN != "default" {
 		t.Fatalf("caller's defaults map was mutated: %+v", defaults)
+	}
+}
+
+func TestUnmarshalKeyMapOfAny(t *testing.T) {
+	t.Parallel()
+
+	type nested struct {
+		Free map[string]any `koanf:"free"`
+	}
+	type cfg struct {
+		Free   map[string]any `koanf:"free"`
+		Nested nested         `koanf:"nested"`
+	}
+	c, err := config.New(config.WithOverrides(map[string]any{
+		"s.free.a":        1,
+		"s.nested.free.b": map[string]any{"c": 2},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got cfg // nil maps by default
+	if err := c.UnmarshalKey("s", &got); err != nil {
+		t.Fatal(err)
+	}
+	want := cfg{Free: map[string]any{"a": 1}, Nested: nested{Free: map[string]any{"b": map[string]any{"c": 2}}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+
+	// Defaults are completed by the section, and their own maps not mutated.
+	free := map[string]any{"d": map[string]any{"e": 3}}
+	got = cfg{Free: free, Nested: nested{Free: free}}
+	if err := c.UnmarshalKey("s", &got); err != nil {
+		t.Fatal(err)
+	}
+	want.Free["d"], want.Nested.Free["d"] = free["d"], free["d"]
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("with defaults: got %+v, want %+v", got, want)
+	}
+	if len(free) != 1 {
+		t.Errorf("the default map was mutated: %v", free)
 	}
 }
 

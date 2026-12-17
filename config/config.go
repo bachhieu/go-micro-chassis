@@ -143,6 +143,7 @@ func (c *Config) unmarshalWithTag(key, tag string, out any) error {
 	if err != nil {
 		return fmt.Errorf("config: unmarshal %q: read defaults: %w", key, err)
 	}
+	defaults = withoutNilMaps(defaults)
 	for name := range defaults {
 		if !section.Exists(name) {
 			delete(defaults, name)
@@ -181,6 +182,22 @@ func (c *Config) unmarshalWithTag(key, tag string, out any) error {
 	}
 	rv.Elem().Set(result.Elem())
 	return nil
+}
+
+// withoutNilMaps returns a copy of m, and of the maps in it, without the nil
+// ones: koanf panics when it merges the section into a nil map.
+func withoutNilMaps(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if sub, ok := v.(map[string]any); ok {
+			if sub == nil {
+				continue
+			}
+			v = withoutNilMaps(sub)
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // Exists reports whether key is set by any source.

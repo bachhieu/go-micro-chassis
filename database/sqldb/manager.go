@@ -58,6 +58,7 @@ import (
 	"github.com/XSAM/otelsql"
 	_ "github.com/go-sql-driver/mysql" // registers the "mysql" database/sql driver
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
@@ -93,9 +94,9 @@ type Manager struct {
 	// minVersions is the minimum schema version per client name.
 	minVersions map[string]int64
 	// table replaces MigrationsTable; tests use their own.
-	table string
-	// otel holds the WithTracerProvider and WithMeterProvider options.
-	otel        []otelsql.Option
+	table       string
+	otel        []otelsql.Option     // of WithMeterProvider
+	tp          trace.TracerProvider // client spans; nil: the global provider
 	mp          metric.MeterProvider // pool metrics; nil: the global provider
 	noQueryText bool
 
@@ -143,7 +144,7 @@ func WithMinSchemaVersion(name string, version int64) Option {
 // WithTracerProvider sets where the client spans go. The default is the
 // global provider (otel.GetTracerProvider).
 func WithTracerProvider(tp trace.TracerProvider) Option {
-	return func(m *Manager) { m.otel = append(m.otel, otelsql.WithTracerProvider(tp)) }
+	return func(m *Manager) { m.tp = tp }
 }
 
 // WithMeterProvider sets where the db.client.operation.duration and pool
@@ -157,7 +158,7 @@ func WithMeterProvider(mp metric.MeterProvider) Option {
 }
 
 // WithoutQueryText leaves the statement text (db.query.text) out of the
-// spans, e.g. for a service that cannot guarantee its SQL holds no values.
+// spans and of the slow query logs, e.g. for a service that cannot guarantee its SQL holds no values.
 // Argument values are never recorded.
 func WithoutQueryText() Option {
 	return func(m *Manager) { m.noQueryText = true }
@@ -275,7 +276,15 @@ func (m *Manager) open(ctx context.Context, name string, c ClientConfig) (client
 	}
 	// The DSN holds the password: never pass it to otelsql.AttributesFromDSN,
 	// which keeps a key=value DSN whole.
+	tp := m.tp
+	if tp == nil {
+		tp = otel.GetTracerProvider()
+	}
+	if c.SlowThreshold > 0 {
+		tp = &slowQueries{TracerProvider: tp, module: m.section, client: name, threshold: c.SlowThreshold}
+	}
 	opts := append(slices.Clone(m.otel),
+		otelsql.WithTracerProvider(tp),
 		otelsql.WithAttributes(systemNames[c.Driver], semconv.DBClientConnectionPoolName(name)),
 		otelsql.WithSpanOptions(otelsql.SpanOptions{
 			DisableErrSkip:       true,

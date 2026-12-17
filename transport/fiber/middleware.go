@@ -29,29 +29,29 @@ func RequestID(c fiber.Ctx) error {
 }
 
 // AccessLog logs one line per request: method, path, status, bytes,
-// duration and request ID. It does not log headers, query or body. An
-// error from the handler goes through the app's error handler first, so
-// the logged status is the one sent. bytes is -1 for a stream of unknown size.
-func AccessLog(c fiber.Ctx) error {
-	begin := time.Now()
-	err := c.Next()
-	if err != nil {
-		if herr := c.App().Config().ErrorHandler(c, err); herr != nil {
-			_ = c.SendStatus(fiber.StatusInternalServerError)
+// duration and request ID, for the requests log asks for. It does not log
+// headers, query or body. An error from the handler goes through the app's
+// error handler first, so the logged status is the one sent. bytes is -1 for
+// a stream of unknown size.
+func AccessLog(log contract.AccessLog) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		begin := time.Now()
+		err := c.Next()
+		if err != nil {
+			if herr := c.App().Config().ErrorHandler(c, err); herr != nil {
+				_ = c.SendStatus(fiber.StatusInternalServerError)
+			}
 		}
+		status := c.Response().StatusCode()
+		ctx := c.Context()
+		log.Log(ctx, "http request", status >= fiber.StatusInternalServerError, time.Since(begin),
+			slog.String("method", c.Method()),
+			slog.String("path", c.Path()),
+			slog.Int("status", status),
+			slog.Int("bytes", responseSize(c)),
+		)
+		return nil
 	}
-	status := c.Response().StatusCode()
-	ctx := c.Context()
-	contract.LogAccess(ctx, status >= fiber.StatusInternalServerError, "http request",
-		slog.String("method", c.Method()),
-		slog.String("path", c.Path()),
-		slog.Int("status", status),
-		slog.Int("bytes", responseSize(c)),
-		slog.Duration("duration", time.Since(begin)),
-		slog.String("request_id", contract.RequestIDFrom(ctx)),
-	)
-
-	return nil
 }
 
 // responseSize returns the size of the body. It does not read a stream: that

@@ -3,11 +3,13 @@ package fiberserver
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -79,6 +81,46 @@ func TestRecoverAndAccessLog(t *testing.T) {
 		if strings.Contains(out, not) {
 			t.Errorf("log has %q:\n%s", not, out)
 		}
+	}
+}
+
+func TestAccessLogOff(t *testing.T) {
+	logs := recordLogs(t)
+	_, url := start(t, map[string]any{"access_log": false}, func(r *fiber.App) {
+		r.Get("/hello", func(c fiber.Ctx) error { return c.SendString("hello") })
+		r.Get("/fail", func(fiber.Ctx) error { return errors.New("db down") })
+	})
+
+	if status, _, body := get(t, url+"/hello", nil); status != http.StatusOK || body != "hello" {
+		t.Errorf("hello = %d %q", status, body)
+	}
+	if status, _, _ := get(t, url+"/fail", nil); status != http.StatusInternalServerError {
+		t.Errorf("fail = %d, want 500", status)
+	}
+	out := logs.String()
+	if strings.Contains(out, `msg="http request"`) {
+		t.Errorf("access log is on:\n%s", out)
+	}
+	if n := strings.Count(out, "db down"); n != 1 {
+		t.Errorf("the error is logged %d times, want 1:\n%s", n, out)
+	}
+}
+
+func TestSlowRequestIsLogged(t *testing.T) {
+	logs := recordLogs(t)
+	_, url := start(t, map[string]any{"access_log": false, "slow_threshold": "200ms"}, func(r *fiber.App) {
+		r.Get("/fast", func(c fiber.Ctx) error { return c.SendString("ok") })
+		r.Get("/slow", func(c fiber.Ctx) error {
+			time.Sleep(200 * time.Millisecond)
+			return c.SendString("ok")
+		})
+	})
+	get(t, url+"/fast", nil)
+	get(t, url+"/slow", nil)
+
+	out := logs.String()
+	if strings.Contains(out, "/fast") || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "path=/slow") {
+		t.Errorf("want only the slow request:\n%s", out)
 	}
 }
 

@@ -31,6 +31,7 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -41,7 +42,6 @@ type Server struct {
 	addr     string // set by WithAddr: it wins over the config
 	cfg      Config
 	cfgSet   bool // WithConfig was given: the section is not read
-	noLog    bool // WithoutAccessLog was given
 	health   health.Prober
 	srvOpts  []grpc.ServerOption
 	srv      *grpc.Server // built by Init
@@ -53,7 +53,7 @@ type Server struct {
 // New returns a server whose services are added by register, called once
 // the grpc.Server exists. It does not listen until Serve.
 func New(register func(*grpc.Server), opts ...Option) *Server {
-	s := &Server{name: "grpc", register: register}
+	s := &Server{name: "grpc", register: register, cfg: DefaultConfig()}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -78,16 +78,12 @@ func (s *Server) Init(context.Context) error {
 	// the logs) exists before the interceptors run. Health checks are not
 	// traced.
 	noHealth := otelgrpc.WithFilter(filters.Not(filters.HealthCheck()))
-	unary := []grpc.UnaryServerInterceptor{unaryRequestID}
-	stream := []grpc.StreamServerInterceptor{streamRequestID} //nolint:contextcheck // interceptors use the call context
-	if !s.noLog {
-		unary = append(unary, unaryAccessLog)
-		stream = append(stream, streamAccessLog) //nolint:contextcheck // interceptors use the call context
-	}
+	unaryLog := unaryAccessLog(contract.AccessLog{Enabled: cfg.AccessLog, SlowThreshold: cfg.SlowThreshold})
+	streamLog := streamAccessLog(contract.AccessLog{Enabled: cfg.AccessLog}) //nolint:contextcheck // interceptors use the call context
 	opts := append([]grpc.ServerOption{
 		grpc.StatsHandler(otelgrpc.NewServerHandler(noHealth)),
-		grpc.ChainUnaryInterceptor(append(unary, unaryError, unaryRecover)...),
-		grpc.ChainStreamInterceptor(append(stream, streamError, streamRecover)...), //nolint:contextcheck // interceptors use the call context
+		grpc.ChainUnaryInterceptor(unaryRequestID, unaryLog, unaryError, unaryRecover),
+		grpc.ChainStreamInterceptor(streamRequestID, streamLog, streamError, streamRecover), //nolint:contextcheck // interceptors use the call context
 	}, s.srvOpts...)
 	srv := grpc.NewServer(opts...)
 	if s.register != nil {

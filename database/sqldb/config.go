@@ -52,11 +52,14 @@ type ClientConfig struct {
 	ConnMaxIdleTime time.Duration `koanf:"conn_max_idle_time"`
 	// ConnectTimeout bounds the first ping in Init.
 	ConnectTimeout time.Duration `koanf:"connect_timeout"`
+	// SlowThreshold logs a statement that took this long or longer at warn
+	// level, with its text but not its arguments; 0 turns it off.
+	SlowThreshold time.Duration `koanf:"slow_threshold"`
 }
 
 // DefaultClientConfig returns the values a client gets for the keys its
 // section does not set: 10 open and 5 idle connections, a 30m lifetime, a
-// 5m idle time and a 5s connect timeout.
+// 5m idle time, a 5s connect timeout and a 500ms slow threshold.
 func DefaultClientConfig() ClientConfig {
 	return ClientConfig{
 		MaxOpenConns:    10,
@@ -64,6 +67,7 @@ func DefaultClientConfig() ClientConfig {
 		ConnMaxLifetime: 30 * time.Minute,
 		ConnMaxIdleTime: 5 * time.Minute,
 		ConnectTimeout:  5 * time.Second,
+		SlowThreshold:   500 * time.Millisecond,
 	}
 }
 
@@ -88,6 +92,9 @@ func (c ClientConfig) Validate() error {
 	}
 	if c.ConnectTimeout <= 0 {
 		errs = append(errs, errors.New("connect_timeout must be > 0"))
+	}
+	if c.SlowThreshold < 0 {
+		errs = append(errs, errors.New("slow_threshold must be >= 0"))
 	}
 	return errors.Join(errs...)
 }

@@ -71,6 +71,7 @@ C consumers, D database pools, K health checks.
 | `chassis_registration_errors_total` | reason (3) | 3 |
 | `chassis_health_check_status` | check, optional | K |
 | `chassis_version` | version | 1 |
+| `chassis_log_dropped_total` | module (fluentd, loki, …) | log sinks |
 | `chassis_worker_tasks_total` | pool, result (4) | 4·P |
 | `chassis_worker_task_duration_seconds` | pool | P · buckets |
 | `chassis_worker_queue_length` | pool | P |

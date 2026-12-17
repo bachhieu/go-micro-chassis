@@ -32,13 +32,3 @@ func Ensure(ctx context.Context, incoming string) (context.Context, string) {
 	ctx = context.WithValue(ctx, requestIDKey{}, id)
 	return logger.WithAttrs(ctx, "request_id", id), id
 }
-
-// LogAccess logs the access record of a request: at error when it failed on
-// the server side, else at info.
-func LogAccess(ctx context.Context, failed bool, msg string, attrs ...any) {
-	if failed {
-		logger.Error(ctx, msg, attrs...)
-		return
-	}
-	logger.Info(ctx, msg, attrs...)
-}

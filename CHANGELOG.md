@@ -36,8 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every module.
 - The app prints a separator line, such as "----- INIT -----", to stdout at
   each startup step: validate, init and ready.
-- `transport/grpc`: options `WithConfig` and `WithoutAccessLog`, as
-  `transport/http` has. `WithAddr` wins over `WithConfig` whatever their order.
+- `logger/fluentd` (own Go module) and `logger/loki`: modules that also send the
+  logs to Fluentd or Fluent Bit, and to Grafana Loki. They queue, batch and
+  retry in the background: a server that is down never blocks or stops the
+  service. Their sections are `log.sinks.fluentd` and `log.sinks.loki`.
+  `logger/sink` is their common part; another log server needs only a
+  `sink.Sender`. `chassis.log.dropped` counts the records not delivered.
+- Slow logs, at warn level and never sampled. `servers.<name>.slow_threshold`
+  (1s) marks an http, fiber or unary grpc request that took this long with
+  `slow=true` in the access log, and logs it even with `access_log: false`.
+  `sql.clients.<name>.slow_threshold` (500ms) logs "slow query" with the text
+  of the statement, without its arguments. 0 turns either off.
+- `servers.<name>.access_log: false` turns the access log of an http, fiber or
+  grpc server off. It is on by default.
+- `transport/grpc`: option `WithConfig`, as `transport/http` has. `WithAddr` wins over `WithConfig` whatever their order.
 - `transport.New` turns a server (http, fiber, grpc, admin) into the module that
   `chassis.New` runs.
 - `contract.RequestIDFrom` returns the request ID, whatever the transport.
@@ -152,7 +164,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `observability` (own Go module): OTel metrics SDK with the Prometheus
   exporter, Go runtime and process collectors; `Handler()` serves
   `/metrics`.
-- `httpserver.WithConfig` and `httpserver.WithoutAccessLog`; JSON tags on
+- `httpserver.WithConfig`; JSON tags on
   `buildinfo.Build`.
 - `database/sqldb` (package `sqldb`, own Go module): named SQL clients as
   `*sql.DB`, per ADR 0003. Each client picks its `driver`: `postgres` (pgx)
@@ -213,6 +225,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `config.UnmarshalKey` panicked when a field of type `map[string]any` was nil by
+  default and the section set it.
 - `transport/fiber` is ready only once its port is bound: with the port in use,
   the app no longer reports that it runs.
 - `transport/fiber`: the request ID kept by a task after the response is no
@@ -277,6 +291,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `app.Validator` and `app.HealthChecker` are removed. A module without
   anything to validate or check returns nil. The health report lists every
   module that runs.
+- **Breaking:** `contract.LogAccess` is replaced by `contract.AccessLog`, which
+  the `AccessLog` middleware of `transport/http` and `transport/fiber` take.
+- **Breaking:** `WithoutAccessLog` is removed from `transport/http` and
+  `transport/grpc`: set `access_log: false`. A config given with `WithConfig`
+  has it off unless it starts from `DefaultConfig`.
 - **Breaking:** `WithLogger` is removed from `admin`, `worker`, `scheduler`,
   `database/sqldb`, `database/redb`, `messaging`, `messaging/mqtt`,
   `messaging/redisstream` and `resilience/circuitbreaker`: they log with the

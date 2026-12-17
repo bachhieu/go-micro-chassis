@@ -206,7 +206,7 @@ tạo interface public thứ hai.
       Serve và Shutdown. Mỗi transport chỉ viết `Backend` (`4897959`).
 - [x] `transport/internal/requestid`: một context key chung cho cả ba
       (`4897959`).
-- [x] `WithConfig` và `WithoutAccessLog` cho Fiber và gRPC; `WithAddr` luôn
+- [x] `WithConfig` cho gRPC, `access_log` trong config của cả ba; `WithAddr` luôn
       thắng `WithConfig` (`e0caf6a`).
 - [x] Tên, `WithAddr`, `WithConfig` và quy tắc chọn địa chỉ chuyển vào
       `netserver` (`ChooseAddr`); hàm option public chỉ còn là lớp mỏng.
@@ -259,6 +259,10 @@ Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác)
       cũng ghi đủ, vì log agent (Fluentd, Fluent Bit) đọc từ đó.
 - [x] Thống nhất tên field: `app` dùng `took`, còn transport và `sqldb` dùng
       `duration`; log của `app` ghi `env`, còn style guide ghi `environment`.
+- [x] `access_log` và `slow_threshold` trong config của http, fiber, grpc;
+      `slow_threshold` cho từng SQL client.
+- [x] Gửi log thẳng tới Fluentd và Loki: `logger/fluentd`, `logger/loki`, phần
+      chung ở `logger/sink`. Chưa thử với server thật.
 - [ ] (TODO) Viết `docs/logging.md`: sự kiện nào phải log, level nào, field
       chuẩn nào. `.agents/context/go-style.md` trỏ tới file này.
 
@@ -348,8 +352,6 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 ## Để sau
 
 - (TODO) Xoay vòng secret lúc chạy: cần ADR riêng.
-- Gửi log thẳng tới Fluentd: viết adapter ở module riêng trên `logger.AddSink`.
-  Chưa gấp, vì Fluentd đọc được stdout hoặc file log.
 - Gom phần giống nhau của `database/sqldb` và `database/redb`: chờ có adapter
   thứ ba mới rõ phần nào thật sự chung.
 

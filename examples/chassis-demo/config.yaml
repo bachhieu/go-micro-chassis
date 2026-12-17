@@ -68,6 +68,7 @@ sql:
       conn_max_lifetime: 30m
       conn_max_idle_time: 5m
       connect_timeout: 5s # first ping in Init
+      slow_threshold: 500ms # a slower statement is logged as a warning; 0: off
 
 # --- Redis (database/redb): optional cache. ---------------------------------
 redis:
@@ -108,6 +109,8 @@ schedulers:
 # --- Servers, one section per transport name. -------------------------------
 servers:
   api: # public API and the probes /healthz, /startupz, /readyz
+    access_log: false # true: one line per request
+    slow_threshold: 1s # a slower request is logged as a warning, also without access_log; 0: off
     addr: ":8088"
     read_header_timeout: 5s
     read_timeout: 30s

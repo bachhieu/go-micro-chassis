@@ -20,6 +20,10 @@ type Config struct {
 	Sampling SamplingConfig `koanf:"sampling"`
 	// Context chooses which context attributes the console format shows.
 	Context ContextConfig `koanf:"context"`
+	// Sinks holds one section per module that also sends the logs to a log
+	// server, such as logger/fluentd. Each reads its own; the logger only
+	// accepts the key. It may hold passwords: do not log it.
+	Sinks map[string]any `koanf:"sinks"`
 }
 
 // ContextConfig is the "context" part of the log section. It keeps the lines of

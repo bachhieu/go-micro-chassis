@@ -132,13 +132,14 @@ func (s *Server) Init(ctx context.Context) error {
 
 	httpCfg := httpserver.DefaultConfig()
 	httpCfg.Addr = cfg.Addr
-	httpCfg.WriteTimeout = 0 // pprof profiles stream for up to 30s, or longer
+	httpCfg.WriteTimeout = 0  // pprof profiles stream for up to 30s, or longer
+	httpCfg.AccessLog = false // probed and scraped every few seconds
+	httpCfg.SlowThreshold = 0 // a pprof profile takes as long as asked
 	s.cfg = cfg
 	s.http = httpserver.New(mux,
 		httpserver.WithName(s.name),
 		httpserver.WithConfig(httpCfg),
 		httpserver.WithHealthReport(s.prober),
-		httpserver.WithoutAccessLog(),
 	)
 	return s.http.Init(ctx) //nolint:wrapcheck // already names the server
 }

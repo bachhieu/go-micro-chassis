@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
@@ -25,6 +26,7 @@ type fakeDriver struct {
 	mu     sync.Mutex
 	errs   map[string]error // guarded by mu: ping error per DSN
 	closed atomic.Int64     // closed connections
+	delay  atomic.Int64     // how long ExecContext takes
 	epoch  atomic.Int64     // connections opened before the current epoch are dead
 }
 
@@ -71,8 +73,9 @@ func (c *fakeConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New
 func (c *fakeConn) Close() error                        { c.d.closed.Add(1); return nil }
 func (c *fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("not supported") }
 
-// ExecContext succeeds without doing anything, so tests can trace a query.
+// ExecContext succeeds after the delay of the driver, so tests can trace a query.
 func (c *fakeConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	time.Sleep(time.Duration(c.d.delay.Load()))
 	return driver.RowsAffected(1), nil
 }
 

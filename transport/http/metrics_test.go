@@ -23,7 +23,7 @@ func TestRequestMetricsUseRouteTemplate(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /orders/{id}", func(http.ResponseWriter, *http.Request) {})
-	h := New(mux, WithoutAccessLog()).routes()
+	h := New(mux, WithConfig(Config{})).routes()
 	for _, path := range []string{"/orders/41", "/orders/42"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 	}

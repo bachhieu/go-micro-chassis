@@ -78,7 +78,7 @@ func TestResponses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			logs.Reset()
 			rec := httptest.NewRecorder()
-			New(tt.handler, WithoutAccessLog()).routes().ServeHTTP(rec,
+			New(tt.handler, WithConfig(Config{})).routes().ServeHTTP(rec,
 				httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/?page=2&limit=101", nil))
 			if rec.Code != tt.status || rec.Body.String() != tt.body {
 				t.Errorf("got  %d %s\nwant %d %s", rec.Code, rec.Body, tt.status, tt.body)
