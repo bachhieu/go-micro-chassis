@@ -88,17 +88,25 @@ func (s *Server) Init(ctx context.Context) error {
 	return nil
 }
 
-// Serve calls ready, then listens on the configured address and serves until
-// Shutdown. It returns nil after Shutdown, or the error that stopped it. A
-// done ctx aborts the server without waiting for in-flight requests.
+// Serve listens on the configured address, calls ready and serves until
+// Shutdown. It returns nil after Shutdown, or the error that stopped it
+// (address in use, ...). A done ctx stops the server too, waiting for
+// in-flight requests at most 10s, the default of Fiber.
 func (s *Server) Serve(ctx context.Context, ready func()) error {
 	fa := s.App()
 	if fa == nil {
 		return errors.New("fiber server: Serve called before Init")
 	}
 
-	ready()
-	if err := fa.Listen(s.addr, fiber.ListenConfig{DisableStartupMessage: true, GracefulContext: ctx}); err != nil {
+	cfg := fiber.ListenConfig{
+		DisableStartupMessage: true,
+		GracefulContext:       ctx,
+		BeforeServeFunc: func(*fiber.App) error { // the port is bound
+			ready()
+			return nil
+		},
+	}
+	if err := fa.Listen(s.addr, cfg); err != nil {
 		return fmt.Errorf("fiber server: %w", err)
 	}
 	return nil

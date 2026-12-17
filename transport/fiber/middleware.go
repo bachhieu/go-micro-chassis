@@ -3,6 +3,7 @@ package fiberserver
 import (
 	"log/slog"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -19,7 +20,9 @@ const RequestIDHeader = "X-Request-ID"
 // stores it in the request context and sets it on the response. Records
 // logged with c.Context() carry it as request_id.
 func RequestID(c fiber.Ctx) error {
-	ctx, id := contract.Ensure(c.Context(), c.Get(RequestIDHeader))
+	// Fiber reuses the memory of the header for the next request, and the
+	// context may outlive this one: keep a copy.
+	ctx, id := contract.Ensure(c.Context(), strings.Clone(c.Get(RequestIDHeader)))
 	c.Set(RequestIDHeader, id)
 	c.SetContext(ctx)
 	return c.Next() //nolint:wrapcheck // middleware passes the chain error through
@@ -28,7 +31,7 @@ func RequestID(c fiber.Ctx) error {
 // AccessLog logs one line per request: method, path, status, bytes,
 // duration and request ID. It does not log headers, query or body. An
 // error from the handler goes through the app's error handler first, so
-// the logged status is the one sent.
+// the logged status is the one sent. bytes is -1 for a stream of unknown size.
 func AccessLog(c fiber.Ctx) error {
 	begin := time.Now()
 	err := c.Next()
@@ -43,12 +46,21 @@ func AccessLog(c fiber.Ctx) error {
 		slog.String("method", c.Method()),
 		slog.String("path", c.Path()),
 		slog.Int("status", status),
-		slog.Int("bytes", len(c.Response().Body())),
+		slog.Int("bytes", responseSize(c)),
 		slog.Duration("duration", time.Since(begin)),
 		slog.String("request_id", contract.RequestIDFrom(ctx)),
 	)
 
 	return nil
+}
+
+// responseSize returns the size of the body. It does not read a stream: that
+// would hold the whole response back until the stream ends.
+func responseSize(c fiber.Ctx) int {
+	if c.Response().IsBodyStream() {
+		return max(c.Response().Header.ContentLength(), -1)
+	}
+	return len(c.Response().Body())
 }
 
 // corsHeaders adds the headers of p and answers the preflight requests.

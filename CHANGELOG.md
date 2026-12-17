@@ -213,6 +213,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `transport/fiber` is ready only once its port is bound: with the port in use,
+  the app no longer reports that it runs.
+- `transport/fiber`: the request ID kept by a task after the response is no
+  longer overwritten by the next request.
+- `transport/fiber`: the access log no longer reads a streamed response, which
+  held server-sent events back until the end. It logs `bytes=-1` when the size is
+  unknown.
 - Records logged with the request context in a handler carry the request
   ID (`request_id`) on every transport; before, only the access log did.
   A context attribute whose key the record already has is not added twice.

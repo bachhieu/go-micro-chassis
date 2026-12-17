@@ -46,7 +46,7 @@ observability:
     endpoint: http://127.0.0.1:14317 # Jaeger of make dev-up
     sampling_ratio: 1 # share of new traces kept; callers' decisions are kept
   metrics:
-    enabled: false # Jaeger takes no metrics: scrape /metrics on the admin server
+    enabled: true # Jaeger takes no metrics: scrape /metrics on the admin server
     protocol: grpc
     endpoint: http://127.0.0.1:14317
     interval: 30s
@@ -105,7 +105,7 @@ schedulers:
 
 # --- Servers, one section per transport name. -------------------------------
 servers:
-  fiber: # public API and the probes /healthz, /startupz, /readyz
+  http: # public API and the probes /healthz, /startupz, /readyz
     addr: ":8088"
     read_header_timeout: 5s
     read_timeout: 30s

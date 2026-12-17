@@ -220,7 +220,7 @@ tạo interface public thứ hai.
 - [x] Bỏ `transport/internal` (thay các mục `netserver`, `requestid` ở trên): mỗi
       server tự mở cổng và tắt; request ID và `LogAccess` nằm ở `contract`.
 - [x] `server.go` của http, grpc đổi tên thành `http.go`, `grpc.go`.
-- [ ] Viết lại test cho fiber.
+- [x] Viết lại test cho fiber.
 - [x] fiber dùng thẳng `fiber.Config`, đọc từ `servers.fiber`; bỏ `Config`
       riêng và `WithFiberConfig`; đổi `server.go` thành `fiber.go`.
 - Giữ nguyên port mặc định: http `:5000`, fiber `:3000` (trước là
