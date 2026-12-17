@@ -1,3 +1,7 @@
+app:
+  lifecycle:
+    drain_delay: 0s # local runs stop at once; the default is 5s
+
 # Section read by sqldb.InstallClientManager(): one entry per client.
 # Clients may use different drivers, e.g. a PostgreSQL primary and a MySQL
 # legacy database.

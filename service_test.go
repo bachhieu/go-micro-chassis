@@ -119,7 +119,7 @@ func TestServeRunsTransportsLast(t *testing.T) {
 	t.Parallel()
 
 	var log callLog
-	a := app.Instance(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"), app.WithDrainDelay(0))
 	if err := a.Register(dbModule{&log}); err != nil {
 		t.Fatal(err)
 	}

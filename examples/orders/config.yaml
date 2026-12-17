@@ -6,6 +6,8 @@ app:
   name: orders
   environment: dev
   datacenter: local
+  lifecycle:
+    drain_delay: 0s # local runs stop at once; the default is 5s
 
 log:
   level: info

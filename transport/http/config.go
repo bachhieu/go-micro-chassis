@@ -9,12 +9,12 @@ import (
 
 // DefaultAddr is the listen address when neither the config section, an
 // option nor the app config (app.addr) sets one.
-const DefaultAddr = ":5000"
+const DefaultAddr = ":3000"
 
 // Config is the config section of a server. Durations are strings such as
 // "5s" in the file.
 type Config struct {
-	// Addr is the listen address, such as ":5000". Empty means app.addr,
+	// Addr is the listen address, such as ":3000". Empty means app.addr,
 	// then DefaultAddr.
 	Addr string `koanf:"addr"`
 	// ReadHeaderTimeout bounds reading the request headers.

@@ -21,6 +21,7 @@ type options struct {
 	files        []string
 	envPrefix    string
 	envSet       bool
+	envSections  bool // only variables with "__": those inside a section
 	environ      func() []string
 	overrides    map[string]any
 	allowUnknown bool
@@ -50,6 +51,16 @@ func WithEnv(prefix string) Option {
 	return func(o *options) {
 		o.envPrefix = prefix
 		o.envSet = true
+	}
+}
+
+// withProcessEnv is WithEnv for the config of the process. It ignores variables
+// without "__": APP_LOG, or the APP_PORT that Kubernetes sets for a Service named
+// "app", must not replace a whole section.
+func withProcessEnv() Option {
+	return func(o *options) {
+		WithEnv(envPrefix)(o)
+		o.envSections = true
 	}
 }
 
@@ -102,13 +113,13 @@ func loadFile(k *koanf.Koanf, path string) error {
 	return nil
 }
 
-func envProvider(prefix string, environ func() []string) *env.Env {
+func envProvider(prefix string, sectionsOnly bool, environ func() []string) *env.Env {
 	full := strings.ToUpper(prefix) + "_"
 	return env.Provider(delim, env.Opt{
 		Prefix: full,
 		TransformFunc: func(k, v string) (string, any) {
 			key := strings.TrimPrefix(k, full)
-			if key == "" {
+			if key == "" || sectionsOnly && !strings.Contains(key, envDelim) {
 				return "", nil
 			}
 			key = strings.ReplaceAll(strings.ToLower(key), envDelim, delim)

@@ -4,6 +4,9 @@
 # another one. examples/orders has its own manifest,
 # examples/orders/config.yaml.
 #
+# An environment variable overrides a key: APP_LOG__LEVEL=debug sets log.level
+# ("__" goes one level down; a key with "-" cannot be set this way).
+#
 # A key that no module reads is ignored: check the spelling. Durations are strings such as "5s", "1m30s".
 
 # ---------------------------------------------------------------------------
@@ -27,7 +30,11 @@ app:
   lifecycle: # how the app runs its modules; the options (app.WithStartupTimeout, ...) win over it
     startup_timeout: 30s # per module and step: Validate, Init, Start until ready
     total_startup_timeout: 0s # whole startup; 0: no limit
-    shutdown_timeout: 30s # all modules together
+    shutdown_timeout: 25s # whole shutdown: drain_delay, then all modules; keep it below terminationGracePeriodSeconds (30s)
+    # How long the service still answers, with /readyz at 503, before it stops:
+    # load balancers stop sending requests meanwhile. 0 here for local runs; the
+    # default, for production, is 5s.
+    drain_delay: 0s
     health_timeout: 2s # per health check
     health_cache_ttl: 3s # health results are reused; 0: no cache
     optional_retry: # an optional module whose Init failed is retried
@@ -90,10 +97,10 @@ log:
 # is ignored.
 # ---------------------------------------------------------------------------
 servers:
-  # transport/http. Empty addr: app.addr, then ":5000". It also takes
+  # transport/http. Empty addr: app.addr, then ":3000". It also takes
   # read_header_timeout (5s).
   http:
-    addr: ":5000"
+    addr: ":3000"
     access_log: true # one line per request; false turns it off
     slow_threshold: 1s # a slower request is logged as a warning, also without access_log; 0: off
     read_timeout: 30s
@@ -103,14 +110,15 @@ servers:
       allow_origins: [] # e.g. ["https://admin.example.com"]; empty: CORS is off
       allow_credentials: false # true: they may send cookies; not with "*"
 
-  # transport/grpc. Default addr ":9090".
+  # transport/grpc. Default addr ":50051".
   grpc:
-    addr: ":9090"
+    addr: ":50051"
     reflection: false # enable only where clients may list the API (dev)
     access_log: true # one line per call; false turns it off
     slow_threshold: 1s # as for http; streams are never slow
 
-  # transport/fiber. Default addr ":3000". Besides addr, access_log,
+  # transport/fiber. Default addr ":3000", as http: set another one
+  # to run both. Besides addr, access_log,
   # slow_threshold and cors, it takes every key of fiber.Config, such as proxy_header.
   fiber:
     addr: ":3000"

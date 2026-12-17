@@ -24,7 +24,7 @@ func TestStartRunsAppAndStopShutsItDown(t *testing.T) {
 		chassistest.WithInitError(errors.New("redis down")))
 	http := chassistest.NewFakeModule("http", chassistest.WithRecorder(rec))
 
-	a := app.Instance()
+	a := app.Instance(app.WithDrainDelay(0))
 	if err := a.Register(db); err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,8 @@ app:
   environment: dev # name and version come from app.WithName / app.WithVersion
   datacenter: local
   addr: ":8080"
+  lifecycle:
+    drain_delay: 0s # local runs stop at once; the default is 5s
 
 log:
   level: debug # stdout

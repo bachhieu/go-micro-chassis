@@ -21,14 +21,14 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 
 | Đợt | Nội dung | Trạng thái |
 |---|---|---|
-| 1.1 | App: tách file, rút gọn hàm dài | Chờ chốt |
-| 1.2 | Transport: gom phần lặp của http, fiber, grpc | Chờ chốt |
-| 1.7 | Contract: response, mã lỗi, phân trang, CORS | Chờ chốt |
-| 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Đang làm |
-| 1.4 | Tài liệu khớp với code | Chờ duyệt |
-| 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 | Chờ duyệt |
+| 1.1 | App: tách file, rút gọn hàm dài | Xong |
+| 1.2 | Transport: gom phần lặp của http, fiber, grpc | Xong |
+| 1.7 | Contract: response, mã lỗi, phân trang, CORS | Xong |
+| 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Xong |
+| 1.4 | Tài liệu khớp với code | Xong |
+| 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 | Xong, duyệt 2026-12-17 |
 | 1.6 | Cấu trúc folder chung cho các module còn lại | Tạm hoãn, có thể không làm |
-| 2 | Config và vòng đời | Chưa làm |
+| 2 | Config và vòng đời | Chờ duyệt; `WithConfigOptions` chờ chốt có dời sang Đợt 4 không |
 | 3 | Monitoring | Chưa làm |
 | 4 | Việc còn lại của TODO | Chưa làm |
 
@@ -296,7 +296,7 @@ hai tên cho cùng một field.
       Chưa đọc lại: banner, metrics, test, examples.
 - [x] Sửa 2 lỗi tìm được: client HTTP ngắt kết nối bị tính là lỗi 500, nay là 499 (Fiber không bị);
       module optional chết lúc đang chạy xuất hiện hai lần trong health report.
-- [ ] Commit khi được yêu cầu.
+- [x] Commit khi được yêu cầu (`6ccf1a3`).
 
 Bốn commit `a0512fc`, `4897959`, `b3206f9`, `e0caf6a` đã tạo trước khi có quy
 tắc không tự commit; hiện chỉ ở local, chưa push.
@@ -320,23 +320,16 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 
 - [ ] (TODO) `app.WithConfigOptions(...)`: truyền option của `config` vào
       bootstrap của `app.Instance` mà vẫn giữ `--config`.
-- [ ] Biến môi trường ghi đè config: `config.WithEnv` đã có nhưng bootstrap
-      của `app.Instance` chưa bật.
+- [x] Biến môi trường ghi đè config của process, prefix `APP`; chỉ nhận biến có
+      `__`.
 - [x] Timeout khởi động, tắt và health đặt được trong `config.yaml`, section
       `app.lifecycle` (làm ở 1.1 bước d).
-- [ ] Drain delay: readiness báo không sẵn sàng, chờ một khoảng rồi mới đóng
+- [x] Drain delay (`app.lifecycle.drain_delay`, 5s, ADR 0012): readiness báo không sẵn sàng, chờ một khoảng rồi mới đóng
       server, để load balancer kịp ngừng gửi request.
-- [ ] Port mặc định của gRPC (`:9090`) trùng với admin (`127.0.0.1:9090`).
-- [ ] Cập nhật ADR 0006: `Init` lần hai chỉ cảnh báo chứ không trả lỗi, và
-      secret reference đã có. Thay đổi về vòng đời cần ADR trước khi code
+- [x] Port mặc định: http và fiber `:3000`, gRPC `:50051`, admin
+      `127.0.0.1:5000`. Trước đó gRPC và admin trùng `:9090`.
+- [x] Cập nhật ADR 0006: env ghi đè config của process, secret reference đã có. Thay đổi về vòng đời cần ADR trước khi code
       (xem CONTRIBUTING).
-
-**Cần chốt:**
-
-1. Drain delay mặc định. Đề xuất: 5s, đặt 0 được khi dev.
-2. Port mặc định của gRPC. Đề xuất: `:50051`. Service đang dựa vào `:9090` sẽ
-   phải đổi theo.
-3. Prefix của biến môi trường. Đề xuất: `APP`, như ví dụ trong ADR 0006.
 
 ## Đợt 3: monitoring
 

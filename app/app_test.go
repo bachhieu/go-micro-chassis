@@ -52,7 +52,7 @@ app:
   name: from-file
   version: 1.0.0
   lifecycle:
-    shutdown_timeout: 5s
+    shutdown_timeout: 9s
     health_timeout: 4s
     optional_retry:
       max: 7s
@@ -78,6 +78,7 @@ func TestNewPanicsOnInvalidConfig(t *testing.T) {
 		"unknown app key":       "app:\n  unknown_key: orders\n",
 		"unknown lifecycle key": "app:\n  lifecycle:\n    unknown_key: 1s\n",
 		"invalid timeout":       "app:\n  lifecycle:\n    shutdown_timeout: -5s\n",
+		"drain delay too long":  "app:\n  lifecycle:\n    shutdown_timeout: 5s\n",
 	}
 	for name, yaml := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -97,7 +98,7 @@ func TestOptionsIgnoreInvalidValues(t *testing.T) {
 	t.Parallel()
 
 	cfg := DefaultConfig()
-	for _, opt := range []Option{WithStartupTimeout(0), WithShutdownTimeout(-1), WithHealthCacheTTL(-1)} {
+	for _, opt := range []Option{WithStartupTimeout(0), WithShutdownTimeout(-1), WithDrainDelay(-1), WithHealthCacheTTL(-1)} {
 		opt(&cfg)
 	}
 	if cfg != DefaultConfig() {
@@ -204,7 +205,7 @@ func (bannerTransport) Addr() string { return "[::]:8090" }
 func TestBannerInfo(t *testing.T) {
 	t.Parallel()
 
-	a := newApp([]Option{WithName("orders"), WithVersion("2.0.0")})
+	a := newApp([]Option{WithName("orders"), WithVersion("2.0.0"), WithDrainDelay(0)})
 	_ = a.Register(bannerModule{name: "db"})
 	_ = a.RegisterOptional(bannerModule{name: "cache", failInit: true})
 	_ = a.Register(bannerTransport{bannerModule{name: "http-main"}})

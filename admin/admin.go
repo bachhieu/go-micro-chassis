@@ -19,7 +19,7 @@
 //
 //	servers:
 //	  admin:
-//	    addr: 127.0.0.1:9090 # the default; ":9090" exposes it on every interface
+//	    addr: 127.0.0.1:5000 # the default; ":5000" exposes it on every interface
 //	    pprof: false
 package admin
 
@@ -39,7 +39,7 @@ import (
 
 // DefaultAddr is the listen address when the config sets none: localhost,
 // so the admin endpoints are not exposed unless the config says so.
-const DefaultAddr = "127.0.0.1:9090"
+const DefaultAddr = "127.0.0.1:5000"
 
 // Config is the section servers.<name>.
 type Config struct {

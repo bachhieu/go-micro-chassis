@@ -187,14 +187,15 @@ var instance struct {
 var newAppMu sync.Mutex
 
 // newTestApp returns an App of its own: an App runs once, and app.Instance
-// always returns the same one, so it forgets the previous App first.
+// always returns the same one, so it forgets the previous App first. It has no
+// drain delay, unless opts set one.
 func newTestApp(opts ...app.Option) *app.App {
 	newAppMu.Lock()
 	defer newAppMu.Unlock()
 	instance.mu.Lock()
 	instance.app = nil
 	instance.mu.Unlock()
-	return app.Instance(opts...)
+	return app.Instance(append([]app.Option{app.WithDrainDelay(0)}, opts...)...)
 }
 
 // runApp starts Run in a goroutine and returns a channel with its result.
@@ -569,6 +570,72 @@ func testPassiveModuleIsReady(t *testing.T) {
 	assertEvents(t, rec,
 		"validate:client", "validate:b", "init:client", "init:b",
 		"start:client", "start:b", "stop:b", "stop:client")
+}
+
+func TestDrainDelay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rec := &recorder{}
+		svc := newTestApp(app.WithDrainDelay(5 * time.Second))
+		_ = svc.Register(newFake(t, rec, "api"))
+		done := runApp(context.Background(), svc)
+		waitRunning(t, svc)
+
+		begin := time.Now()
+		go func() { _ = svc.Shutdown(context.Background()) }()
+		time.Sleep(4 * time.Second)
+		if svc.Ready() || !svc.Live() || rec.has("stop:api") {
+			t.Errorf("while draining: ready %v, live %v, stopped %v, want only live", svc.Ready(), svc.Live(), rec.has("stop:api"))
+		}
+		if err := result(t, done); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if took := time.Since(begin); took != 5*time.Second || !rec.has("stop:api") {
+			t.Errorf("stopped after %s, api stopped %v", took, rec.has("stop:api"))
+		}
+	})
+}
+
+// TestDrainDelayIsPartOfTheShutdownTimeout: a module that hangs does not get
+// more than what the drain delay leaves.
+func TestDrainDelayIsPartOfTheShutdownTimeout(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rec := &recorder{}
+		m := newFake(t, rec, "api")
+		m.stopHang = true
+		svc := newTestApp(app.WithDrainDelay(5*time.Second), app.WithShutdownTimeout(8*time.Second))
+		_ = svc.Register(m)
+		done := runApp(context.Background(), svc)
+		waitRunning(t, svc)
+
+		begin := time.Now()
+		_ = svc.Shutdown(context.Background())
+		_ = aggregate(t, result(t, done), 1)
+		if took := time.Since(begin); took != 9*time.Second { // and the grace of 1s
+			t.Errorf("shutdown took %s, want 9s", took)
+		}
+		m.unblock()
+	})
+}
+
+func TestNoDrainDelayAfterAFailure(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rec := &recorder{}
+		m := newFake(t, rec, "db")
+		svc := newTestApp(app.WithDrainDelay(5 * time.Second))
+		_ = svc.Register(m)
+		done := runApp(context.Background(), svc)
+		waitRunning(t, svc)
+
+		begin := time.Now()
+		m.crash <- errors.New("gone")
+		_ = aggregate(t, result(t, done), 1)
+		if took := time.Since(begin); took != 0 {
+			t.Errorf("stopped after %s, want at once", took)
+		}
+	})
 }
 
 func TestStopFailures(t *testing.T) {

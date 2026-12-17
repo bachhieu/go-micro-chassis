@@ -18,6 +18,7 @@ app:
   # version comes from the binary (-ldflags "-X main.version=...").
   # pod_name, pod_ip, node: from POD_NAME, POD_IP, NODE_NAME (Downward API).
   lifecycle: # how the modules run (timeouts: see the root config.yaml)
+    drain_delay: 0s # local runs stop at once; leave it out in Kubernetes (5s)
     optional_retry: # an optional module (redis) whose Init failed is retried
       enabled: true
       initial: 1s # first wait, doubled after each failure

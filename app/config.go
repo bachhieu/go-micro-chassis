@@ -72,6 +72,9 @@ func (c *Config) load(opts ...Option) error {
 	for _, opt := range opts {
 		opt(c)
 	}
+	if l := c.Lifecycle; l.DrainDelay >= l.ShutdownTimeout {
+		return fmt.Errorf("app: app.lifecycle.drain_delay (%s) must be shorter than shutdown_timeout (%s)", l.DrainDelay, l.ShutdownTimeout)
+	}
 
 	c.PodName = cmp.Or(c.PodName, os.Getenv("POD_NAME"), os.Getenv("K8S_POD_NAME"))
 	c.PodIP = cmp.Or(c.PodIP, os.Getenv("POD_IP"), os.Getenv("K8S_POD_IP"))

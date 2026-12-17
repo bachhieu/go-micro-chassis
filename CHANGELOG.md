@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Environment variables override the process config: `APP_LOG__LEVEL=debug` sets
+  `log.level`. Those without `__` are ignored.
+- `app.lifecycle.drain_delay` (5s) and `app.WithDrainDelay`: once asked to stop,
+  the app still serves for that long with `/readyz` at 503, so that load
+  balancers stop sending requests first (ADR 0012). Set it to 0 for local runs
+  and tests.
 - Package `contract`: the convention between a service and its callers,
   whatever the transport. One response (`code`, `message`, `data`, `paging`),
   errors declared once with a numeric code whose first three digits are the
@@ -158,7 +164,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `chassis.module.up`, `chassis.degraded.modules`, `chassis.worker.*`,
   `chassis.scheduler.*`; `WithMeterProvider` on app, worker and scheduler;
   `chassistest.NewMetrics` reads them in tests.
-- `admin`: admin server on `127.0.0.1:9090` by default (`servers.admin`):
+- `admin`: admin server on `127.0.0.1:5000` by default (`servers.admin`):
   probes, `/buildinfo`, extra handlers such as `/metrics`, `/debug/pprof/`
   only with `pprof: true`.
 - `observability` (own Go module): OTel metrics SDK with the Prometheus
@@ -254,6 +260,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** new default addresses: `transport/http` `:3000` (was `:5000`),
+  `transport/grpc` `:50051` (was `:9090`) and `admin` `127.0.0.1:5000` (was
+  `127.0.0.1:9090`). gRPC and admin used the same port. Update the probes and the
+  Prometheus scrape of a service that sets no `addr`.
+- **Breaking:** `app.lifecycle.shutdown_timeout` is 25s by default (30s before)
+  and includes the drain delay. A value of 5s or less needs a shorter
+  `drain_delay`, else the app does not start.
 - **Breaking:** the `json` format writes durations as text, such as `"525µs"`,
   as `text` and `console` do, instead of nanoseconds. So do the log file and
   the sinks (Fluentd, Loki, OTLP).
@@ -287,9 +300,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `httpserver.WithHealthReport` keep the JSON report.
 - **Breaking:** the first read loads the process config: the file given by
   `--config`, else `config.yaml`, else an empty config. `config.Init`,
-  `config.MustInit` and `ErrNotInitialized` are removed, so the process config no
-  longer reads environment overrides (`WithEnv`). The `--config` flag moves from
-  `app` to `config`.
+  `config.MustInit` and `ErrNotInitialized` are removed. The `--config` flag
+  moves from `app` to `config`.
 - **Breaking:** the process config ignores a key that matches no field.
   `config.New` still reports it.
 - **Breaking:** `transport/http`, `transport/fiber` and `transport/grpc` log

@@ -42,6 +42,35 @@ func TestFirstReadLoadsDefaultFile(t *testing.T) {
 	}
 }
 
+func TestEnvOverridesTheFile(t *testing.T) {
+	writeDefaultFile(t, "http:\n  addr: :9090\n  read_timeout: 2s\nlog:\n  level: info\n")
+	t.Setenv("APP_HTTP__ADDR", ":1111")
+	t.Setenv("APP_HTTP__HOSTS", "a.example,b.example")
+	t.Setenv("APP_LOG", "not a section") // without "__": ignored
+
+	cfg := defaultHTTP()
+	if err := config.UnmarshalKey("http", &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Addr != ":1111" || cfg.ReadTimeout != 2*time.Second || len(cfg.Hosts) != 2 {
+		t.Errorf("cfg = %+v, want addr and hosts of the environment, read_timeout of the file", cfg)
+	}
+	if got := config.GetString("log.level"); got != "info" {
+		t.Errorf("log.level = %q, want info: APP_LOG replaced the section", got)
+	}
+}
+
+func TestEnvWithoutFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Cleanup(config.ReplaceCfg(nil))
+	t.Setenv("APP_HTTP__ADDR", ":1111")
+	t.Setenv("APP_POOL__SIZE", "8")
+
+	if got := config.GetString("http.addr"); got != ":1111" || config.GetInt("pool.size") != 8 {
+		t.Errorf("http.addr = %q, pool.size = %d, want those of the environment", got, config.GetInt("pool.size"))
+	}
+}
+
 func TestFirstReadWithoutFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Cleanup(config.ReplaceCfg(nil))

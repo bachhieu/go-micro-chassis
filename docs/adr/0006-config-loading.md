@@ -53,6 +53,9 @@ level := config.GetString("log.level")
   thì file sau ghi đè file trước.
 - **Env:** `PREFIX_` + key, `__` phân cấp, `_` đơn giữ nguyên, không phân biệt
   hoa thường. `APP_SQL__MASTER_1__DSN` → `sql.master_1.dsn`.
+  Config của process luôn đọc env với prefix `APP`, nhưng chỉ nhận biến có `__`:
+  một biến như `APP_LOG`, hay `APP_PORT` mà Kubernetes tự đặt cho Service tên
+  `app`, không được đè lên cả section. Key có dấu `-` không ghi đè được bằng env.
   Chuỗi từ env được chuyển sang kiểu của field; `GetStringSlice` tách chuỗi
   theo dấu phẩy.
 - **`UnmarshalKey(key, &out)`:**
@@ -71,12 +74,13 @@ level := config.GetString("log.level")
   cả gõ nhầm) thì trả zero value, không báo lỗi; các hàm kiểu đơn nhận thêm giá
   trị mặc định: `GetInt("pool.size", 10)`.
 - **Global state:** lần đọc đầu tiên tự nạp config: file của `--config`, nếu
-  không có thì `config.yaml`, nếu không có file thì config rỗng. Không còn
-  `Init`, nên config của process không đọc env ghi đè (`WithEnv` chỉ dùng với
-  `New`); secret trong file vẫn lấy từ env. File hỏng: `UnmarshalKey` trả lỗi, `Get*` panic.
+  không có thì `config.yaml`, nếu không có file thì config rỗng; rồi tới env
+  `APP_...` ghi đè. Không còn `Init`. File hỏng: `UnmarshalKey` trả lỗi, `Get*` panic.
   API global bọc kiểu `*config.Config` có export (`config.New`), cùng pattern
   với ADR 0003. Test dùng `config.New` hoặc `t.Cleanup(config.ReplaceCfg(c))`.
-- **Secret reference:** để sau (ADR 0009). Trong lúc chờ, secret truyền qua env.
+- **Secret reference:** `${env:NAME}` và `${file:/path}`, giải một lần khi nạp;
+  nguồn khác thêm bằng `WithSecretProvider` (chỉ với `New`). Không giải được thì
+  service không khởi động.
 - **Không hot reload.**
 
 ## Consequences

@@ -274,7 +274,7 @@ func TestDefaultManager(t *testing.T) {
 	}
 	_, m.driver = newFakeDriver(t)
 
-	a := app.Instance(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"), app.WithDrainDelay(0))
 	if err := a.Register(m); err != nil {
 		t.Fatal(err)
 	}

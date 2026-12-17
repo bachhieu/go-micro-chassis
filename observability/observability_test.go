@@ -34,7 +34,7 @@ func scrape(t *testing.T, h http.Handler) string {
 func TestExportsChassisMetrics(t *testing.T) {
 	obs := observability.New()
 	pool := worker.New("emails", worker.WithConfig(worker.Config{Size: 1, QueueSize: 1, Drain: true}))
-	a := app.Instance(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"), app.WithDrainDelay(0))
 	_ = a.Register(obs, chassistest.NewFakeModule("db"), pool)
 	stop := chassistest.Start(t, a)
 
