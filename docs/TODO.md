@@ -42,3 +42,12 @@ commit tương ứng.
 ## Logging
 
 - [ ] Quy chuẩn log: xác định log những metric nào.
+
+## Sau phase cuối (Phase 7)
+
+- [ ] Thông số Go runtime đặt được trong config: phần trăm memory limit (hiện
+      cố định 80% trong `app/internal/bootstrap/memory.go`), `GOGC`,
+      `GOMAXPROCS`. Env (`GOMEMLIMIT`, `GOGC`, `GOMAXPROCS`) vẫn thắng config.
+      Mặc định giữ như hiện tại: service không phải đặt gì, chỉ cần memory
+      limit của pod. Chỉ làm khi có service cần khác mặc định, vì env đã đủ
+      cho phần lớn trường hợp.

@@ -52,7 +52,7 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 
 | Folder | Đã xong | Còn lại |
 |---|---|---|
-| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file | Đổi tên `server.go` theo folder |
+| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file | Đổi tên `server.go` theo folder (fiber xong) |
 | `logger` | Một logger cho cả process, `Close` | Console gọn, tên field (1.3); `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
 
 **Chưa refactor:**
@@ -217,7 +217,14 @@ tạo interface public thứ hai.
 - [x] Bỏ `WithLogger`, `WithTracerProvider`, `WithMeterProvider`,
       `WithPropagator`: dùng logger và provider chung của process.
 - [x] Tách `server.go` thành `config.go`, `option.go`, `server.go`, `health.go`.
-- Giữ nguyên port mặc định: http `:5000`, fiber `:8080`, grpc `:9090` (trùng
+- [x] `transport.New(backend, ...)` lo phần chung (tên, địa chỉ, mở cổng, option);
+      mỗi loại server chỉ là một `transport.Backend`. fiber đã chuyển.
+- [ ] Chuyển http và grpc sang `transport.New`, rồi xoá `transport/internal`.
+- [ ] `examples/serve` không build: `MockTransport` đã bỏ.
+- [x] fiber dùng thẳng `fiber.Config`, đọc từ `servers.fiber`; bỏ `Config`
+      riêng và `WithFiberConfig`; đổi `server.go` thành `fiber.go`.
+- Giữ nguyên port mặc định: http `:5000`, fiber `:3000` (trước là
+  `:8080`), grpc `:9090` (trùng
   port với admin `127.0.0.1:9090`).
 - Giữ riêng: middleware, route health và cách drain, vì mỗi giao thức khác
   nhau thật.

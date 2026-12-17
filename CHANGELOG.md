@@ -34,9 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every module.
 - The app prints a separator line, such as "----- INIT -----", to stdout at
   each startup step: validate, init and ready.
-- `transport/fiber` and `transport/grpc`: options `WithConfig` and
-  `WithoutAccessLog`, as `transport/http` has. `WithAddr` wins over
-  `WithConfig` whatever their order, on all three.
+- `transport/grpc`: options `WithConfig` and `WithoutAccessLog`, as
+  `transport/http` has. `WithAddr` wins over `WithConfig` whatever their order.
+- `transport.New` makes a server of any type that implements
+  `transport.Backend`.
 - Chassis self-observability metrics: `chassis.module.state` (one series
   per lifecycle state: created, initialized, running, stopping, stopped,
   failed), `chassis.lifecycle.transitions`, `chassis.startup.duration` and
@@ -232,6 +233,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `messaging`: a message whose handler returns a
   `contract.Error` 4xx is not retried, except 429: it goes to the dead letter
   destination at once, or is dropped with an error log without one.
+- **Breaking:** `chassis.Transport` is now `transport.Transport`, and
+  `MockTransport` is removed.
+- **Breaking:** a Fiber server is made with
+  `transport.New(fiberserver.Routes(routes), ...)` instead of
+  `fiberserver.New(routes, ...)`. The options `WithName`, `WithAddr`,
+  `WithHealth` and `WithoutAccessLog` move to package `transport`;
+  `WithFiberConfig`, `WithConfig` and `App` are removed.
+- **Breaking:** `transport/fiber` is named `fiber` by default instead of `http`,
+  so it reads `servers.fiber`, and its default address is `:3000` instead of
+  `:8080`. Its section takes every key of `fiber.Config`, such as
+  `proxy_header`.
 - **Breaking:** `transport/http`, `transport/fiber` and `transport/grpc` log
   with the logger of the process and use the global OpenTelemetry providers.
   `WithLogger`, `WithTracerProvider`, `WithMeterProvider` and `WithPropagator`

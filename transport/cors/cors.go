@@ -16,24 +16,27 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bachhieu/go-micro-chassis/config"
 )
 
 // Config is the key cors of a server section. CORS is off without
-// AllowOrigins.
+// AllowOrigins. It has json tags too, for transport/fiber: a fiber.Config
+// section is read by them.
 type Config struct {
 	// AllowOrigins are the origins that may call the server, such as
 	// "https://admin.example.com", or "*" for all of them.
-	AllowOrigins []string `koanf:"allow_origins"`
+	AllowOrigins []string `koanf:"allow_origins" json:"allow_origins"`
 	// AllowMethods are the methods they may use.
-	AllowMethods []string `koanf:"allow_methods"`
+	AllowMethods []string `koanf:"allow_methods" json:"allow_methods"`
 	// AllowHeaders are the request headers they may send.
-	AllowHeaders []string `koanf:"allow_headers"`
+	AllowHeaders []string `koanf:"allow_headers" json:"allow_headers"`
 	// ExposeHeaders are the response headers they may read.
-	ExposeHeaders []string `koanf:"expose_headers"`
+	ExposeHeaders []string `koanf:"expose_headers" json:"expose_headers"`
 	// AllowCredentials lets them send cookies. It cannot go with "*".
-	AllowCredentials bool `koanf:"allow_credentials"`
+	AllowCredentials bool `koanf:"allow_credentials" json:"allow_credentials"`
 	// MaxAge is how long a browser may remember the answer to a preflight.
-	MaxAge time.Duration `koanf:"max_age"`
+	MaxAge time.Duration `koanf:"max_age" json:"max_age"`
 }
 
 // DefaultConfig returns the settings used when the config sets nothing: CORS
@@ -49,6 +52,14 @@ func DefaultConfig() Config {
 
 // Policy is a checked Config. A nil Policy means CORS is off.
 type Policy struct{ cfg Config }
+
+func NewWithKey(key string) (*Policy, error) {
+	c := DefaultConfig()
+	if err := config.UnmarshalKey(key, &c); err != nil {
+		return nil, fmt.Errorf("cors: %w", err)
+	}
+	return New(c)
+}
 
 // New checks cfg. It returns nil without AllowOrigins.
 func New(cfg Config) (*Policy, error) {

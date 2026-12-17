@@ -82,8 +82,6 @@ func main() {
 func run() error {
 	flag.Parse() // --config is defined by the app package
 	devDefaults()
-	config.MustInit(config.WithFile(configPath()))
-	logger.MustInit()
 	defer logger.Close()
 
 	ctx := context.Background()

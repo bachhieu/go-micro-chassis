@@ -1,33 +1,25 @@
 package fiberserver
 
 import (
-	"context"
 	"log/slog"
 	"runtime/debug"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
 
 // RequestIDHeader is the header that carries the request ID.
 const RequestIDHeader = "X-Request-ID"
 
-// RequestIDFrom returns the request ID stored in ctx (c.Context()) by
-// RequestID, or "".
-func RequestIDFrom(ctx context.Context) string {
-	return requestid.From(ctx)
-}
-
 // RequestID keeps the X-Request-ID of the request, or makes a new one,
 // stores it in the request context and sets it on the response. Records
 // logged with c.Context() carry it as request_id.
 func RequestID(c fiber.Ctx) error {
-	ctx, id := requestid.Ensure(c.Context(), c.Get(RequestIDHeader))
+	ctx, id := contract.Ensure(c.Context(), c.Get(RequestIDHeader))
 	c.Set(RequestIDHeader, id)
 	c.SetContext(ctx)
 	return c.Next() //nolint:wrapcheck // middleware passes the chain error through
@@ -47,14 +39,15 @@ func AccessLog(c fiber.Ctx) error {
 	}
 	status := c.Response().StatusCode()
 	ctx := c.Context()
-	netserver.LogAccess(ctx, status >= fiber.StatusInternalServerError, "http request",
+	contract.LogAccess(ctx, status >= fiber.StatusInternalServerError, "http request",
 		slog.String("method", c.Method()),
 		slog.String("path", c.Path()),
 		slog.Int("status", status),
 		slog.Int("bytes", len(c.Response().Body())),
 		slog.Duration("duration", time.Since(begin)),
-		slog.String("request_id", RequestIDFrom(ctx)),
+		slog.String("request_id", contract.RequestIDFrom(ctx)),
 	)
+
 	return nil
 }
 
@@ -84,7 +77,7 @@ func Recover(c fiber.Ctx) (err error) {
 		logger.Error(ctx, "http handler panic",
 			"panic", rec,
 			"stack", string(debug.Stack()),
-			"request_id", RequestIDFrom(ctx),
+			"request_id", contract.RequestIDFrom(ctx),
 		)
 		err = fiber.ErrInternalServerError
 	}()

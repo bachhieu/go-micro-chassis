@@ -33,6 +33,7 @@ func Init(opts ...Option) error {
 	if err != nil {
 		return err
 	}
+	c.allowUnknown = true // allow unknown keys in the config file, for forward compatibility
 	cfg = c
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
+	"github.com/bachhieu/go-micro-chassis/transport"
 )
 
 func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
@@ -160,16 +161,16 @@ func TestServeErrors(t *testing.T) {
 	tr := newFakeTransport(&log)
 	tests := map[string]struct {
 		app        *fakeApp
-		transports []Transport
+		transports []transport.Transport
 		wantErr    error
 	}{
-		"nil app":               {transports: []Transport{tr}, wantErr: ErrNilApp},
+		"nil app":               {transports: []transport.Transport{tr}, wantErr: ErrNilApp},
 		"no transport":          {app: newFakeApp(), wantErr: ErrNilTransport},
-		"nil transport":         {app: newFakeApp(), transports: []Transport{nil}, wantErr: ErrNilTransport},
-		"nil transport in list": {app: newFakeApp(), transports: []Transport{tr, nil}, wantErr: ErrNilTransport},
+		"nil transport":         {app: newFakeApp(), transports: []transport.Transport{nil}, wantErr: ErrNilTransport},
+		"nil transport in list": {app: newFakeApp(), transports: []transport.Transport{tr, nil}, wantErr: ErrNilTransport},
 		"registration fails": {
 			app:        &fakeApp{registerErr: apperr.ErrDuplicateModule},
-			transports: []Transport{tr}, wantErr: apperr.ErrDuplicateModule,
+			transports: []transport.Transport{tr}, wantErr: apperr.ErrDuplicateModule,
 		},
 	}
 	for name, tt := range tests {
@@ -193,30 +194,27 @@ func TestServiceAccessors(t *testing.T) {
 	t.Parallel()
 
 	a := newFakeApp()
-	tr := &MockTransport{}
+	tr := newFakeTransport(&callLog{})
 	s := New(a, tr)
 	if s.App() != a || len(s.Transports()) != 1 || s.Transports()[0] != tr {
 		t.Error("accessors do not return the app and transport given to New")
 	}
 }
 
-func TestServeWithMockTransport(t *testing.T) {
+func TestServeUntilCancelled(t *testing.T) {
 	t.Parallel()
 
 	a := newFakeApp()
-	tr := &MockTransport{Label: "http"}
+	var log callLog
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- New(a, tr).serve(ctx) }()
+	go func() { done <- New(a, newFakeTransport(&log)).serve(ctx) }()
 	<-a.running
-	if !tr.Served() {
-		t.Error("mock not served")
-	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("serve = %v", err)
 	}
-	if !tr.ShutDown() {
-		t.Error("mock not shut down")
+	if got, want := log.String(), "http.serve,http.shutdown"; got != want {
+		t.Errorf("calls = %s, want %s", got, want)
 	}
 }

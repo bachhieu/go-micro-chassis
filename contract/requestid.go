@@ -1,6 +1,6 @@
 // Package requestid holds the request ID in the request context, under one
 // key for every transport.
-package requestid
+package contract
 
 import (
 	"context"
@@ -16,7 +16,8 @@ const maxLen = 128
 type ctxKey struct{}
 
 // From returns the request ID in ctx, or "".
-func From(ctx context.Context) string {
+
+func RequestIDFrom(ctx context.Context) string {
 	id, _ := ctx.Value(ctxKey{}).(string)
 	return id
 }
@@ -33,4 +34,12 @@ func Ensure(ctx context.Context, incoming string) (context.Context, string) {
 	}
 	ctx = context.WithValue(ctx, ctxKey{}, id)
 	return logger.WithAttrs(ctx, "request_id", id), id
+}
+
+func LogAccess(ctx context.Context, failed bool, msg string, attrs ...any) {
+	if failed {
+		logger.Error(ctx, msg, attrs...)
+		return
+	}
+	logger.Info(ctx, msg, attrs...)
 }

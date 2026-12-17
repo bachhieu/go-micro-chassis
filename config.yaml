@@ -70,9 +70,8 @@ log:
 # is ignored.
 # ---------------------------------------------------------------------------
 servers:
-  # Default name of transport/http (empty addr: app.addr, then ":5000") and
-  # of transport/fiber (empty addr: app.addr, then ":8080"). Keep only the
-  # keys both accept here; net/http alone also takes read_header_timeout (5s).
+  # transport/http. Empty addr: app.addr, then ":5000". It also takes
+  # read_header_timeout (5s).
   http:
     addr: ":5000"
     read_timeout: 30s
@@ -87,13 +86,16 @@ servers:
     addr: ":9090"
     reflection: false # enable only where clients may list the API (dev)
 
-  # transport/fiber named "fiber" (fiberserver.WithName("fiber")).
+  # transport/fiber. Empty addr: app.addr, then ":3000". Besides addr and cors,
+  # it takes every key of fiber.Config, such as proxy_header.
   fiber:
-    addr: ":8080"
+    addr: ":3000"
     read_timeout: 30s
     write_timeout: 30s
     idle_timeout: 120s
     body_limit: 4194304 # bytes (4 MiB)
+    cors:
+      allow_origins: [] # as for http
 
   # examples/orders: public API (transport/http named "http-main").
   http-main:

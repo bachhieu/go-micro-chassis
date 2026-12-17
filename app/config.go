@@ -21,7 +21,7 @@ const ConfigSection = "app"
 // ServersSection is the config section that holds one section per server
 // (transport), keyed by the server name: servers.http, servers.grpc,
 // servers.http-admin, ...
-const ServersSection = "servers"
+// const ServersSection = "servers"
 
 // Config is the "app" config section: who this service instance is, where it
 // runs and, in Lifecycle, how it runs its modules.
