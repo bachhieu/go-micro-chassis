@@ -225,6 +225,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scheduler`: the console format shows the `module` and `job` of "scheduled job
+  failed".
+- `transport/fiber`: a `fiber.NewError` with a 5xx status is logged.
 - `config.UnmarshalKey` panicked when a field of type `map[string]any` was nil by
   default and the section set it.
 - `transport/fiber` logs "fiber server listening" with its address, as http and
@@ -246,6 +249,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the `json` format writes durations as text, such as `"525µs"`,
+  as `text` and `console` do, instead of nanoseconds. So do the log file and
+  the sinks (Fluentd, Loki, OTLP).
 - **Breaking:** the clients of `sqldb` and `redb` sit directly under their
   section: `sql.<name>` and `redis.<name>` instead of `sql.clients.<name>` and
   `redis.clients.<name>`. A config with the old level fails at startup.

@@ -51,7 +51,7 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 | Folder | Đã xong | Còn lại |
 |---|---|---|
 | `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file, test của fiber | |
-| `logger` | Một logger cho cả process, `Close` | `docs/logging.md` (1.3); `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
+| `logger` | Một logger cho cả process, `Close`, `docs/logging.md` | `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
 
 **Chưa refactor:**
 
@@ -263,7 +263,7 @@ Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác)
       `slow_threshold` cho từng SQL client.
 - [x] Gửi log thẳng tới Fluentd và Loki: `logger/fluentd`, `logger/loki`, phần
       chung ở `logger/sink`. Chưa thử với server thật.
-- [ ] (TODO) Viết `docs/logging.md`: sự kiện nào phải log, level nào, field
+- [x] (TODO) Viết `docs/logging.md`: sự kiện nào phải log, level nào, field
       chuẩn nào. `.agents/context/go-style.md` trỏ tới file này.
 
 **Cần chốt:**

@@ -1,8 +1,11 @@
 package scheduler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +17,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
+	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/scheduler"
 )
 
@@ -177,6 +181,32 @@ func TestTimeoutAndPanic(t *testing.T) {
 		}
 		_ = stop(context.Background())
 	})
+}
+
+// TestFailureLogNamesTheJob replaces the logger of the process, so it is not
+// parallel. The console hides what comes from the context.
+func TestFailureLogNamesTheJob(t *testing.T) {
+	var out bytes.Buffer
+	cfg := logger.DefaultConfig()
+	cfg.Format = "console"
+	l, _, err := logger.NewSlog(cfg, logger.WithStdout(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := slog.Default()
+	logger.SetDefault(l)
+	t.Cleanup(func() { logger.SetDefault(prev) })
+
+	synctest.Test(t, func(t *testing.T) {
+		s := newScheduler()
+		_ = s.Add("report", "@every 1m", func(context.Context) error { return errors.New("boom") })
+		stop := start(t, s)
+		advance(time.Minute)
+		_ = stop(context.Background())
+	})
+	if !strings.Contains(out.String(), "scheduled job failed") || !strings.Contains(out.String(), "module=jobs job=report err=boom") {
+		t.Errorf("logs = %s", out.String())
+	}
 }
 
 func TestStopWaitsForRunningJob(t *testing.T) {

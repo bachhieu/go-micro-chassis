@@ -123,6 +123,8 @@ If this file and the code disagree, stop and ask before "fixing" either.
 
 ## Logging
 
+- Follow [`docs/logging.md`](../../docs/logging.md): which level, which field
+  names, what the chassis already logs and what is never logged.
 - The process has one logger. Call the package functions:
   `logger.Debug/Info/Warn/Error(ctx, msg, args...)`, or `logger.With(args...)`
   for fixed attributes. Do not add a `WithLogger` option, a logger
@@ -139,10 +141,6 @@ If this file and the code disagree, stop and ask before "fixing" either.
 - Log attributes, not interpolated strings: `log.Info(ctx, "started", "addr", addr)`,
   never `log.Info(ctx, fmt.Sprintf("started %s", addr))`.
 - One log per event, at the layer with the most context.
-- Standard fields: `service`, `version`, `env`, `instance`, `request_id`,
-  `trace_id` and `span_id` are added for you. Log `module` (the name of the
-  module: server, consumer, pool, ...), `err` (an error) and `duration` (how
-  long something took) under these names only.
 - Never log: passwords, tokens, API keys, `Authorization`, `Cookie`,
   `Set-Cookie`, request/response bodies (unless explicitly enabled with
   redaction).

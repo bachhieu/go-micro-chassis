@@ -1,0 +1,100 @@
+# Quy chuẩn log
+
+Áp dụng cho chassis và mọi service viết trên nó. Cách cấu hình (`log.*`,
+`servers.<name>.access_log`, `slow_threshold`) nằm trong
+[`config.yaml`](../config.yaml), trang này chỉ nói **log cái gì, level nào,
+field tên gì**.
+
+## Cách gọi
+
+```go
+logger.Info(ctx, "order created", "order_id", o.ID)
+logger.Error(ctx, "charge failed", "order_id", o.ID, "err", err)
+```
+
+- Luôn truyền `ctx` của request: `request_id`, `trace_id` và `span_id` lấy từ đó.
+- Message là câu cố định, viết thường, tiếng Anh. Giá trị thay đổi nằm ở field,
+  không ghép vào message: lọc và đếm log dựa vào message.
+- Trả lỗi lên trên **hoặc** log, không làm cả hai. Mỗi sự kiện chỉ một dòng log.
+- Field dùng cho nhiều dòng: `ctx = logger.WithAttrs(ctx, "order_id", id)`.
+
+## Level
+
+| Level | Khi nào | Ví dụ |
+|---|---|---|
+| `error` | Một việc đã hỏng hẳn, cần người xem | Request trả 5xx, message bị bỏ hoặc vào dead letter, module bắt buộc lỗi, panic |
+| `warn` | Có vấn đề nhưng service vẫn chạy hoặc sẽ tự thử lại | Request hoặc câu SQL chậm, message đang thử lại, mất kết nối, module tùy chọn lỗi |
+| `info` | Mốc bình thường của service và của nghiệp vụ | Server mở cổng, module sẵn sàng, đơn hàng được tạo |
+| `debug` | Chi tiết để tìm lỗi, tắt ở production | Giá trị trung gian, nhánh đã đi qua |
+
+Lỗi do client (4xx) **không** phải `error`: access log của nó ở `info`.
+
+## Field chuẩn
+
+Chassis tự thêm, không log giá trị khác dưới các tên này:
+
+| Field | Ý nghĩa |
+|---|---|
+| `service`, `version`, `env`, `instance` | Process nào |
+| `chassis` | Phiên bản chassis, khi binary có |
+| `request_id` | Request nào |
+| `trace_id`, `span_id` | Trace nào, khi có span |
+
+Tự log, và chỉ dùng đúng tên này:
+
+| Field | Ý nghĩa |
+|---|---|
+| `err` | Lỗi, truyền nguyên `error`, không gọi `err.Error()` |
+| `duration` | Việc đó mất bao lâu, kiểu `time.Duration` |
+| `module` | Tên module: server, consumer, pool, sink |
+
+- Tên field viết `snake_case`. ID ghi rõ là ID của gì: `order_id`, không phải `id`.
+- `duration` được ghi dạng `525µs`, `1.2s` ở mọi format. Trên Loki lọc được bằng
+  `| json | duration > 1s`.
+- `err` của module là một nhóm: `err.module`, `err.phase`, `err.code`, `err.cause`.
+- `format: console` ẩn field lấy từ `ctx` (các field tự thêm ở trên và field của
+  `logger.WithAttrs`), trừ `request_id`. Muốn hiện thêm thì khai trong
+  `log.context.extend`. `json`, `text`, file và sinks luôn có đủ.
+
+## Chassis đã log sẵn
+
+Service không log lại những việc này.
+
+| Sự kiện | Level | Message | Field riêng |
+|---|---|---|---|
+| Request http, fiber | `info`; `warn` khi chậm; `error` khi 5xx | `http request` | `method`, `path`, `status`, `bytes`, `duration`, `slow` |
+| Request grpc | như trên; `error` khi lỗi phía server | `grpc call` | `method`, `code`, `duration`, `slow` |
+| Nguyên nhân của lỗi 5xx | `error` | `http request failed`, `grpc call failed` | `err` |
+| Panic trong handler | `error` | `http handler panic`, `grpc handler panic` | `panic`, `stack` |
+| Câu SQL chậm | `warn` | `slow query` | `client`, `operation`, `query`, `duration` |
+| Server mở cổng, đang tắt | `info` | `... server listening`, `... server draining` | `module`, `addr` (khi mở cổng) |
+| Vòng đời app | `info` | `app running`, `app stopping`, `app stopped` | `duration` (`app running`) |
+| Vòng đời module | `info` | `module initialized`, `module ready`, `module stopped` | `module`, `duration` |
+| Module lỗi | `error`; `warn` nếu tùy chọn | `module failed`, `optional module failed, app degraded` | `err` |
+| Health check lỗi | `warn` | `health check failed` | `module`, `optional`, `err` |
+| Message thử lại | `warn` | `message handler failed, retrying` | `topic`, `message_id`, `attempt`, `wait`, `err` |
+| Message bị bỏ hoặc vào dead letter | `error` | `message handler gave up, ...` | `topic`, `message_id`, `attempts`, `err` |
+| Job, task lỗi | `error` | `scheduled job failed`, `worker task failed` | `module`, `job` (scheduler), `err` |
+| Circuit breaker đổi trạng thái | `warn` | `circuit breaker state changed` | `breaker`, `from`, `to` |
+
+- Access log tắt bằng `access_log: false`; request chậm vẫn được log.
+
+## Service nên log
+
+- Việc nghiệp vụ đã xong và đáng nhớ: tạo đơn, hủy đơn, đổi quyền (`info`).
+- Nhánh dự phòng: cache lỗi nên đọc thẳng database (`warn`).
+- Lỗi mà không ai ở trên nhận được, như trong goroutine chạy nền (`error`).
+
+Không log: bước vào và ra khỏi từng func (dùng span), từng phần tử trong vòng
+lặp (log một dòng tổng kết), số liệu để đếm (dùng metric, xem
+[`metrics.md`](metrics.md)).
+
+## Không bao giờ log
+
+Mật khẩu, token, API key, `Authorization`, `Cookie`, DSN, dữ liệu cá nhân, body
+của request và response.
+
+Logger thay bằng `[REDACTED]` giá trị của field có **tên** chứa `password`,
+`passwd`, `secret`, `token`, `authorization`, `cookie`, `api_key`, `apikey`,
+`private_key`, `credential` hoặc `dsn`. Thêm từ khác bằng `log.redact_keys`. Nó
+không đọc nội dung: mật khẩu nằm trong message hoặc trong `err` vẫn lộ.

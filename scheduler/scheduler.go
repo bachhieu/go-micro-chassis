@@ -384,7 +384,7 @@ func (s *Scheduler) run(ctx context.Context, j *job, r *run) {
 	if err == nil {
 		return
 	}
-	args := []any{"err", err}
+	args := []any{"module", s.name, "job", j.name, "err", err}
 	if pe, ok := errors.AsType[*apperr.Error](err); ok && len(pe.Stack) > 0 {
 		args = append(args, "stack", string(pe.Stack))
 	}

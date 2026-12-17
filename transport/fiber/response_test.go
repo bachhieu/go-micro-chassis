@@ -38,6 +38,7 @@ func TestResponses(t *testing.T) {
 		})
 		r.Get("/sql", func(fiber.Ctx) error { return errors.New("sql: secret") })
 		r.Get("/encode", func(c fiber.Ctx) error { return OK(c, make(chan int)) })
+		r.Get("/down", func(fiber.Ctx) error { return fiber.NewError(fiber.StatusServiceUnavailable, "down") })
 		r.Get("/teapot", func(fiber.Ctx) error { return fiber.NewError(fiber.StatusTeapot, "short") })
 	})
 	tests := []struct {
@@ -53,6 +54,7 @@ func TestResponses(t *testing.T) {
 		{"/missing", 404, `{"code":404201,"message":"order not found"}`},
 		{"/sql", 500, `{"code":500000,"message":"internal server error"}`},
 		{"/encode", 500, `{"code":500000,"message":"internal server error"}`},
+		{"/down", 503, `{"code":503000,"message":"down"}`},
 		{"/teapot", 418, `{"code":418000,"message":"short"}`},
 		{"/unknown", 404, `{"code":404000,"message":"Not Found"}`},
 	}
@@ -65,5 +67,8 @@ func TestResponses(t *testing.T) {
 	}
 	if n := strings.Count(logs.String(), "sql: secret"); n != 1 {
 		t.Errorf("the cause is logged %d times, want once:\n%s", n, logs)
+	}
+	if got := logs.String(); !strings.Contains(got, "err=down") || strings.Contains(got, "err=short") {
+		t.Errorf("want the fiber.Error logged only with a 5xx status:\n%s", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
@@ -37,6 +38,7 @@ func TestSinkGetsRedactedRecordsWithContextAttrs(t *testing.T) {
 	ctx := logger.WithAttrs(withSpan(t, "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"), "request_id", "r-1")
 	l.With("api_key", "s3cr3t-with").WithGroup("req").InfoContext(ctx, "login",
 		"user", "bob",
+		"duration", 2*time.Second,
 		"Password", "s3cr3t-pass",
 		"otp_code", "s3cr3t-extra",
 		"session_token", secretValuer{},
@@ -48,7 +50,7 @@ func TestSinkGetsRedactedRecordsWithContextAttrs(t *testing.T) {
 	if strings.Contains(out, "s3cr3t") {
 		t.Fatalf("secret leaked to the sink: %s", out)
 	}
-	for _, want := range []string{`"request_id":"r-1"`, `"user":"bob"`, `"Password":"[REDACTED]"`, `"otp_code":"[REDACTED]"`,
+	for _, want := range []string{`"request_id":"r-1"`, `"user":"bob"`, `"duration":"2s"`, `"Password":"[REDACTED]"`, `"otp_code":"[REDACTED]"`,
 		`"Authorization":"[REDACTED]"`, `"api_key":"[REDACTED]"`, `"session_token":"[REDACTED]"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("sink misses %s: %s", want, out)
