@@ -24,15 +24,15 @@ func TestRenderBannerBoxIsAligned(t *testing.T) {
 		want []string
 	}{
 		"full": {
-			info: Info{Name: "orders", Version: "1.0.0", Environment: "dev", Datacenter: "hn1", Addr: ":8080", InstanceID: "abc",
+			info: Info{Name: "orders", Version: "1.0.0", Environment: "dev", Datacenter: "hn1", InstanceID: "abc",
 				Hostname: "host-a", Node: "node-1", PodName: "orders-7d9", PodIP: "10.1.2.3",
 				Chassis: "v0.5.0", CommitTime: time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC),
 				Modules: modules("", "db", "opt-cache")},
-			want: []string{"orders · 1.0.0 · dev", "Datacenter", "hn1", "Addr", ":8080", "host-a", "node-1", "orders-7d9", "10.1.2.3", "v0.5.0", "2026-12-16 08:00:00", "db, opt-cache (optional)"},
+			want: []string{" orders · 1.0.0 ─", "Env", "Datacenter", "hn1", "host-a", "node-1", "orders-7d9", "10.1.2.3", "v0.5.0", "2026-12-16 08:00:00", "● db   ● opt-cache (optional)", "Ready in 2ms"},
 		},
 		"minimal": {
 			info: Info{InstanceID: "abc"},
-			want: []string{"Modules", "none", "GOMEMLIMIT"},
+			want: []string{"Instance", "GOMEMLIMIT"},
 		},
 		"degraded and long module list grows the box": {
 			info: Info{Name: "orders", InstanceID: "abc",
@@ -65,7 +65,7 @@ func TestRenderBannerBoxIsAligned(t *testing.T) {
 			width := -1
 			for _, l := range strings.Split(out, "\n") {
 				trimmed := strings.TrimSpace(l)
-				if !strings.HasPrefix(trimmed, "╭") && !strings.HasPrefix(trimmed, "│") && !strings.HasPrefix(trimmed, "╰") {
+				if !strings.HasPrefix(trimmed, "╭") && !strings.HasPrefix(trimmed, "│") && !strings.HasPrefix(trimmed, "├") && !strings.HasPrefix(trimmed, "╰") {
 					continue
 				}
 				if w := utf8.RuneCountInString(l); width == -1 {
@@ -123,8 +123,75 @@ func TestRenderGroupsModulesByCategory(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"database sqldb, redb (optional)", "worker emails", "other mine"}
+	want := []string{"database ● sqldb ● redb (optional)", "worker ● emails", "other ● mine"}
 	if !slices.Equal(got, want) {
 		t.Errorf("modules = %q, want %q:\n%s", got, want, out)
+	}
+}
+
+func TestRenderTransports(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		":3000":          ":3000",
+		"[::]:3000":      ":3000",
+		"0.0.0.0:3000":   ":3000",
+		"127.0.0.1:9090": "127.0.0.1:9090",
+		"[::1]:9090":     "[::1]:9090",
+		"localhost:80":   "localhost:80",
+	}
+	for addr, want := range tests {
+		out := Render(Info{Modules: []Module{
+			{Name: "sqldb", Category: "database"},
+			{Name: "admin", Category: "Transport", Addr: "127.0.0.1:1"},
+			{Name: "http-main", Category: "Transport", Addr: addr},
+		}}, false)
+		var got []string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.Contains(l, "│") {
+				got = append(got, strings.Join(strings.Fields(strings.Trim(strings.TrimSpace(l), "│")), " "))
+			}
+		}
+		if rows := []string{"database ● sqldb", "admin ● 127.0.0.1:1", "http-main ● " + want}; !slices.Equal(got[len(got)-3:], rows) {
+			t.Errorf("%s: rows = %q, want %q at the end:\n%s", addr, got, rows, out)
+		}
+	}
+}
+
+func TestRenderUntaggedBuildFits80Columns(t *testing.T) {
+	t.Parallel()
+
+	const version = "v0.0.0-20261217110006-caea2701cfcd+dirty"
+	out := Render(Info{
+		Name: "orders", Version: version, Environment: "dev", InstanceID: "05c3eb5de7230f10", Datacenter: "local",
+		GoVersion: "go1.26.12", Chassis: version, Commit: "caea2701cfcd-dirty", CommitTime: time.Now(),
+	}, false)
+	for _, l := range strings.Split(out, "\n") {
+		if w := utf8.RuneCountInString(l); w > 80 {
+			t.Errorf("line of %d columns: %q", w, l)
+		}
+	}
+	if !strings.Contains(out, "v0.0.0-20261217110006…") {
+		t.Errorf("version not shortened:\n%s", out)
+	}
+}
+
+func TestRenderSectionTitles(t *testing.T) {
+	t.Parallel()
+
+	out := Render(Info{InstanceID: "abc", Modules: []Module{
+		{Name: "sqldb", Category: "database"},
+		{Name: "http-main", Addr: ":1"},
+	}}, false)
+	last := 0
+	for _, title := range []string{"├─ Instance ─", "├─ Modules ─", "├─ Transports ─"} {
+		i := strings.Index(out, title)
+		if i < last {
+			t.Errorf("%q missing or out of order:\n%s", title, out)
+		}
+		last = i
+	}
+	if out := Render(Info{}, false); strings.Contains(out, "├") {
+		t.Errorf("title of an empty section:\n%s", out)
 	}
 }

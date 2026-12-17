@@ -49,6 +49,8 @@ func newFakeTransport(log *callLog) *fakeTransport {
 
 func (t *fakeTransport) Name() string { return t.name }
 
+func (t *fakeTransport) Addr() string { return ":0" }
+
 func (t *fakeTransport) Init(context.Context) error { return nil }
 
 func (t *fakeTransport) Serve(ctx context.Context, ready func()) error {

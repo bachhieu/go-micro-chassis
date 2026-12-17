@@ -51,6 +51,9 @@ func New(routes func(*fiber.App)) *Server {
 // Name returns the server name.
 func (s *Server) Name() string { return "Fiber" }
 
+// Addr returns the address of the config, or "" before Init.
+func (s *Server) Addr() string { return s.addr }
+
 // Init reads the config section and builds the fiber.App with the middleware
 // and then the routes.
 func (s *Server) Init(ctx context.Context) error {

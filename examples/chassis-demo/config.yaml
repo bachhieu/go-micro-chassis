@@ -13,7 +13,7 @@
 # --- Identity of this instance: logs, traces and metrics carry it. ---------
 app:
   name: chassis-demo
-  environment: dev # dev | staging | prod
+  environment: staging # dev | staging | prod
   datacenter: local
   # version comes from the binary (-ldflags "-X main.version=...").
   # pod_name, pod_ip, node: from POD_NAME, POD_IP, NODE_NAME (Downward API).

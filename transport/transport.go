@@ -15,6 +15,7 @@ type Transport struct {
 // listens and returns nil after Shutdown.
 type transport interface {
 	Name() string
+	Addr() string
 	Init(ctx context.Context) error
 	Serve(ctx context.Context, ready func()) error
 	Shutdown(ctx context.Context) error
@@ -30,6 +31,9 @@ func (m Transport) Init(ctx context.Context) error {
 
 // Name returns the name of the server.
 func (m Transport) Name() string { return m.t.Name() }
+
+// Addr returns the address the server listens on; the banner shows it.
+func (m Transport) Addr() string { return m.t.Addr() }
 
 // Category returns "Transport".
 func (m Transport) Category() string { return "Transport" }

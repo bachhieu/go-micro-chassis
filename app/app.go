@@ -241,9 +241,16 @@ func (a *App) Started() bool {
 func (a *App) bannerInfo(startedIn time.Duration) banner.Info {
 	degraded := a.Degraded()
 	snapshot := a.lifecycle.Snapshot()
+	addrs := a.lifecycle.Addrs()
 	modules := make([]banner.Module, len(snapshot.Modules))
 	for i, m := range snapshot.Modules {
-		modules[i] = banner.Module{Name: m.Name, Category: m.Category, Optional: m.Optional, Degraded: slices.Contains(degraded, m.Name)}
+		modules[i] = banner.Module{
+			Name:     m.Name,
+			Category: m.Category,
+			Addr:     addrs[m.Name],
+			Optional: m.Optional,
+			Degraded: slices.Contains(degraded, m.Name),
+		}
 	}
 	build := buildinfo.Read()
 	return banner.Info{
@@ -252,7 +259,6 @@ func (a *App) bannerInfo(startedIn time.Duration) banner.Info {
 		Environment: a.config.Environment,
 		InstanceID:  a.config.InstanceID,
 		Datacenter:  a.config.Datacenter,
-		Addr:        a.config.Addr,
 		Hostname:    a.config.Hostname,
 		Node:        a.config.Node,
 		PodName:     a.config.PodName,

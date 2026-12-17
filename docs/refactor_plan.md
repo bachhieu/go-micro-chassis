@@ -340,7 +340,7 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 
 ## Đợt 4: việc còn lại của TODO
 
-- [ ] (TODO) Banner khởi động đẹp hơn, tách `banner.Render`.
+- [x] Banner khởi động đẹp hơn, có địa chỉ của transport; tách `banner.Render`.
 - [ ] (TODO) `config.WithSource`: nguồn config ngoài (Vault, Consul, etcd).
 - [ ] (TODO) Hot reload. Đề xuất: chỉ cho lúc dev (chạy lại khi code đổi), vì
       ADR 0006 đã quyết định không reload config lúc chạy.

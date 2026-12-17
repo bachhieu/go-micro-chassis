@@ -206,3 +206,17 @@ func (l *Lifecycle) Snapshot() metrics.Snapshot {
 	}
 	return metrics.Snapshot{Modules: modules, Degraded: len(l.degraded)}
 }
+
+// Addrs returns the listen address of every module that has one, by module
+// name: the transports.
+func (l *Lifecycle) Addrs() map[string]string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	addrs := map[string]string{}
+	for _, m := range l.modules {
+		if t, ok := m.impl.(interface{ Addr() string }); ok {
+			addrs[m.name] = t.Addr()
+		}
+	}
+	return addrs
+}

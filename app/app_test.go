@@ -196,12 +196,18 @@ func (m bannerModule) Init(context.Context) error {
 func (bannerModule) Start(context.Context, func()) error { return nil }
 func (bannerModule) Stop(context.Context) error          { return nil }
 
+// bannerTransport is a module with a listen address.
+type bannerTransport struct{ bannerModule }
+
+func (bannerTransport) Addr() string { return "[::]:8090" }
+
 func TestBannerInfo(t *testing.T) {
 	t.Parallel()
 
 	a := newApp([]Option{WithName("orders"), WithVersion("2.0.0")})
 	_ = a.Register(bannerModule{name: "db"})
 	_ = a.RegisterOptional(bannerModule{name: "cache", failInit: true})
+	_ = a.Register(bannerTransport{bannerModule{name: "http-main"}})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var got string
@@ -213,7 +219,7 @@ func TestBannerInfo(t *testing.T) {
 	if err := a.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"orders", "2.0.0", a.Config().InstanceID, "PID", "GOMAXPROCS", "database", "db, cache (degraded)", "Started in"} {
+	for _, want := range []string{"orders", "2.0.0", a.Config().InstanceID, "PID", "GOMAXPROCS", "database", "● db   ● cache (degraded)", "http-main   ● :8090", "Ready in 1s"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("banner missing %q:\n%s", want, got)
 		}

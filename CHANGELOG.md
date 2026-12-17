@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   library, named by its own struct tag, such as `json`.
 - CORS on `transport/http` and `transport/fiber`, from `servers.<name>.cors`.
   It is off without `allow_origins`.
+- The banner shows the address of every transport and groups its lines
+  in titled sections, transports last. It no longer shows `app.addr`.
 - The banner shows `GOMEMLIMIT`, the soft memory limit of the Go runtime, or
   "none" when there is no limit.
 - `app.Instance` sets the soft memory limit of the Go runtime to 80% of the memory
