@@ -243,8 +243,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   falling back to `app.addr`.
 - **Breaking:** `RequestIDFrom` of the transports is now
   `contract.RequestIDFrom`, and `app.ServersSection` is removed.
-- **Breaking:** the config loaded by `config.Init` ignores a key that matches no
-  field. `config.New` still reports it.
+- **Breaking:** the first read loads the process config: the file given by
+  `--config`, else `config.yaml`, else an empty config. `config.Init`,
+  `config.MustInit` and `ErrNotInitialized` are removed, so the process config no
+  longer reads environment overrides (`WithEnv`). The `--config` flag moves from
+  `app` to `config`.
+- **Breaking:** the process config ignores a key that matches no field.
+  `config.New` still reports it.
 - **Breaking:** `transport/http`, `transport/fiber` and `transport/grpc` log
   with the logger of the process and use the global OpenTelemetry providers.
   `WithLogger`, `WithTracerProvider`, `WithMeterProvider` and `WithPropagator`

@@ -6,16 +6,13 @@ package main
 
 import (
 	"context"
+	"flag"
 
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 func main() {
-	config.MustInit(
-		config.WithFile("logger/examples/service.yaml"),
-		config.WithEnv("APP"), // e.g. APP_LOG__FORMAT=console
-	)
+	_ = flag.Set("config", "logger/examples/service.yaml") // the default; --config wins
 	logger.MustInit()
 	defer logger.Close()
 

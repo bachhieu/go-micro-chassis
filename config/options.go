@@ -13,7 +13,7 @@ import (
 	"github.com/knadh/koanf/v2"
 )
 
-// Option configures New and Init.
+// Option configures New.
 type Option func(*options)
 
 type options struct {

@@ -1,8 +1,6 @@
 package config
 
 import (
-	"fmt"
-	"log/slog"
 	"sync"
 	"time"
 )
@@ -15,46 +13,20 @@ var (
 	cfg   *Config
 )
 
-// Init loads the package config instance. Call it in main, before any module
-// reads its section.
-//
-// Only the first successful call loads the config: later calls do nothing,
-// return nil and log a warning, so the config never changes after modules
-// have read it. Use ReplaceCfg in tests to swap it.
-func Init(opts ...Option) error {
-	cfgMu.Lock()
-	defer cfgMu.Unlock()
-	if cfg != nil {
-		slog.Warn("config: Init called again, ignored; the config loaded first is kept")
-		return nil
-	}
-
-	c, err := New(opts...)
+// Cfg returns the package config instance. The first read loads
+// it. It panics if the file cannot be loaded, as the Get* functions do;
+// UnmarshalKey returns the error.
+func Cfg() *Config {
+	c, err := instance()
 	if err != nil {
-		return err
-	}
-	c.allowUnknown = true // allow unknown keys in the config file, for forward compatibility
-	cfg = c
-	return nil
-}
-
-// MustInit is like Init but panics on error. Use it only in main.
-func MustInit(opts ...Option) {
-	if err := Init(opts...); err != nil {
-		slog.Error("config: MustInit failed", "error", err)
 		panic(err)
 	}
+	return c
 }
 
-// Cfg returns the package config instance, or nil before Init.
-func Cfg() *Config {
-	cfgMu.RLock()
-	defer cfgMu.RUnlock()
-	return cfg
-}
-
-// ReplaceCfg sets c as the package config instance, even if Init already ran, and
-// returns a function that restores the previous one. It is meant for tests:
+// ReplaceCfg sets c as the package config instance, even if one is loaded, and
+// returns a function that restores the previous one. With nil, the next read
+// loads it again. It is meant for tests:
 //
 //	t.Cleanup(config.ReplaceCfg(c))
 //
@@ -76,9 +48,9 @@ func ReplaceCfg(c *Config) (restore func()) {
 // UnmarshalKey decodes the section at key of the package config instance into out.
 // See Config.UnmarshalKey.
 func UnmarshalKey(key string, out any) error {
-	c := Cfg()
-	if c == nil {
-		return fmt.Errorf("config: unmarshal %q: %w", key, ErrNotInitialized)
+	c, err := instance()
+	if err != nil {
+		return err
 	}
 	return c.UnmarshalKey(key, out)
 }
@@ -86,19 +58,19 @@ func UnmarshalKey(key string, out any) error {
 // UnmarshalWithTag decodes the section at key of the package config instance
 // into out, a struct whose keys are named by tag. See Config.UnmarshalWithTag.
 func UnmarshalWithTag(key, tag string, out any) error {
-	c := Cfg()
-	if c == nil {
-		return fmt.Errorf("config: unmarshal %q: %w", key, ErrNotInitialized)
+	c, err := instance()
+	if err != nil {
+		return err
 	}
 	return c.UnmarshalWithTag(key, tag, out)
 }
 
-// The Get* functions read the package config instance. Before Init every key
-// is not set. A key that is not set gives def, or the zero value without def;
-// so does a misspelled key: prefer UnmarshalKey, which validates the section.
+// The Get* functions read the package config instance. A key that is not set
+// gives def, or the zero value without def; so does a misspelled key: prefer
+// UnmarshalKey, which validates the section.
 
 // Exists reports whether key is set in the package config instance.
-func Exists(key string) bool { return get(func(c *Config) bool { return c.Exists(key) }) }
+func Exists(key string) bool { return Cfg().Exists(key) }
 
 // GetString returns the value at key of the package config instance as a string.
 func GetString(key string, def ...string) string { return Cfg().GetString(key, def...) }
@@ -122,19 +94,10 @@ func GetDuration(key string, def ...time.Duration) time.Duration {
 
 // GetStringSlice returns the value at key of the package config instance as a []string.
 func GetStringSlice(key string) []string {
-	return get(func(c *Config) []string { return c.GetStringSlice(key) })
+	return Cfg().GetStringSlice(key)
 }
 
 // GetStringMap returns the value at key of the package config instance as a map[string]string.
 func GetStringMap(key string) map[string]string {
-	return get(func(c *Config) map[string]string { return c.GetStringMap(key) })
-}
-
-func get[T any](fn func(*Config) T) T {
-	c := Cfg()
-	if c == nil {
-		var zero T
-		return zero
-	}
-	return fn(c)
+	return Cfg().GetStringMap(key)
 }

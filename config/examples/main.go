@@ -5,6 +5,7 @@
 package main
 
 import (
+	"flag"
 	"log"
 	"os"
 	"time"
@@ -39,10 +40,8 @@ func main() {
 	if os.Getenv("ORDERS_DB_PASSWORD") == "" {
 		_ = os.Setenv("ORDERS_DB_PASSWORD", "example-only")
 	}
-	config.MustInit(
-		config.WithFile("config/examples/service.yaml"),
-		config.WithEnv("APP"), // e.g. APP_HTTP__ADDR=:9090
-	)
+	// The first read below loads the file.
+	_ = flag.Set("config", "config/examples/service.yaml") // the default; --config wins
 
 	httpCfg := HTTPConfig{Addr: ":8080", ReadTimeout: 5 * time.Second} // defaults
 	if err := config.UnmarshalKey("http", &httpCfg); err != nil {

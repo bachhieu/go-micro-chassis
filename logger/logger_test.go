@@ -331,9 +331,6 @@ func TestInitReadsConfigAndSetsDefault(t *testing.T) {
 
 func TestInitErrors(t *testing.T) {
 	t.Cleanup(config.ReplaceCfg(nil))
-	if err := logger.Init(); err == nil {
-		t.Fatal("Init without config succeeded, want error")
-	}
 	if err := logger.Init("a", "b"); err == nil {
 		t.Fatal("Init with two sections succeeded, want error")
 	}

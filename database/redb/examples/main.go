@@ -8,11 +8,11 @@ package main
 
 import (
 	"context"
+	"flag"
 	"os"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/database/redb"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
@@ -21,7 +21,8 @@ func main() {
 	if _, ok := os.LookupEnv("ORDERS_REDIS_PASSWORD"); !ok { // the platform sets it in production
 		_ = os.Setenv("ORDERS_REDIS_PASSWORD", "")
 	}
-	config.MustInit(config.WithFile("database/redb/examples/config.yaml"))
+	_ = flag.Set("config", "database/redb/examples/config.yaml") // the default; --config wins
+	a := app.Instance(app.WithName("orders"))
 	log := logger.Default()
 
 	rc, err := redb.InstallClientManager()
@@ -29,7 +30,6 @@ func main() {
 		log.Error(context.Background(), "install", "err", err)
 		return
 	}
-	a := app.Instance(app.WithName("orders"))
 	_ = a.RegisterOptional(rc) // a cache: the app runs degraded without it
 
 	ctx, cancel := context.WithCancel(context.Background())

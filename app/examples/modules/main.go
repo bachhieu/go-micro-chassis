@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"slices"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/apperr"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -77,12 +77,7 @@ func (w *worker) Stop(context.Context) error {
 }
 
 func main() {
-	config.MustInit(
-		config.WithFile("app/examples/service.yaml"),
-		config.WithEnv("APP"), // e.g. APP_LOG__FORMAT=json
-	)
-	logger.MustInit()
-	defer logger.Close()
+	_ = flag.Set("config", "app/examples/service.yaml") // the default; --config wins
 
 	// In a service: ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)

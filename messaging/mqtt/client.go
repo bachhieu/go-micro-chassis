@@ -158,7 +158,7 @@ func (*Client) Validate(context.Context) error { return nil }
 func (c *Client) Init(ctx context.Context) error {
 	cfg := c.cfg
 	if !c.cfgSet {
-		if err := config.UnmarshalKey(Section+"."+c.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if err := config.UnmarshalKey(Section+"."+c.name, &cfg); err != nil {
 			return fmt.Errorf("mqtt %s: %w", c.name, err)
 		}
 	}

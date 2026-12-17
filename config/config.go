@@ -1,14 +1,11 @@
 // Package config loads service configuration once and lets every module read
 // its own section (ADR 0006).
 //
-// The process-wide config is initialized once in main:
+// The process-wide config is loaded by the first read, from the file given by
+// --config, else config.yaml when it exists, else it is empty. main has nothing
+// to call.
 //
-//	config.MustInit(
-//	    config.WithFile("configs/service.yaml"),
-//	    config.WithEnv("APP"), // APP_HTTP__ADDR=:9090 -> http.addr
-//	)
-//
-// Each module then unmarshals its section into a typed struct whose current
+// Each module unmarshals its section into a typed struct whose current
 // field values act as defaults:
 //
 //	cfg := HTTPConfig{Addr: ":8080"}
@@ -55,8 +52,6 @@ const (
 var (
 	// ErrValidation means an unmarshaled section failed validation.
 	ErrValidation = errors.New("config validation failed")
-	// ErrNotInitialized means the package config instance is used before Init.
-	ErrNotInitialized = errors.New("config not initialized")
 )
 
 // Config holds merged configuration values. It is immutable after New and
@@ -68,6 +63,8 @@ var (
 type Config struct {
 	k            *koanf.Koanf
 	allowUnknown bool
+	auto         bool   // the package instance, loaded by a read (AutoLoaded)
+	autoFile     string // the file it was loaded from
 }
 
 // New loads every source given by opts and returns the merged config.
@@ -114,7 +111,7 @@ func New(opts ...Option) (*Config, error) {
 //
 // Fields already set in *out are defaults: they are kept when the section does
 // not set them. A key inside the section that matches no field is ignored in
-// the config loaded by Init, and an error in one made by New without
+// the config of the process, and an error in one made by New without
 // WithAllowUnknownKeys. The result is validated before *out is
 // changed; on error *out is left untouched.
 func (c *Config) UnmarshalKey(key string, out any) error {
@@ -244,9 +241,8 @@ func (c *Config) GetDuration(key string, def ...time.Duration) time.Duration {
 	return c.k.Duration(key)
 }
 
-// has reports whether key is set. A nil Config, the package config before Init,
-// has no key.
-func (c *Config) has(key string) bool { return c != nil && c.k.Exists(key) }
+// has reports whether key is set.
+func (c *Config) has(key string) bool { return c.k.Exists(key) }
 
 // first returns the first of values, or the zero value.
 func first[T any](values []T) T {

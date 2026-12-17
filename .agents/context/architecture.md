@@ -110,8 +110,9 @@ and differ only in the technology.
   (ADR 0006), the process logger (`logger`), the App of the process
   (`app.Instance`) and the error codes in use (`contract`, to refuse a code
   declared twice). The first two are thin
-  wrappers over an exported type, set once, and return errors (never panic)
-  when used before initialization.
+  wrappers over an exported type, set once. A client manager returns errors
+  (never panics) when used before initialization; the config loads itself on the
+  first read.
 - Every exported identifier has a doc comment starting with its name.
 
 ## Responses and errors
@@ -129,4 +130,4 @@ and differ only in the technology.
 - Defaults are the struct's field values before `UnmarshalKey`.
 - Simple rules go in `validate` tags; cross-field rules in `Validate() error`.
 - Prefer `UnmarshalKey` over `Get*` for module config: it validates the
-  section. Unknown keys are ignored in the config loaded by `Init`.
+  section. Unknown keys are ignored in the config of the process.

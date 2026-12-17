@@ -4,7 +4,6 @@
 // The process has one logger, slog.Default(). Init builds it from config, and
 // the package functions (Info, With, ...) write with it.
 //
-//	config.MustInit(config.WithFile("configs/service.yaml"))
 //	logger.MustInit("log") // reads the "log" section, sets slog.Default
 //	defer logger.Close()
 //

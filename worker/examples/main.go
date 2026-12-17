@@ -8,18 +8,16 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/worker"
 )
 
 func main() {
-	config.MustInit(config.WithFile("worker/examples/config.yaml"))
-	logger.MustInit()
-	defer logger.Close()
+	_ = flag.Set("config", "worker/examples/config.yaml") // the default; --config wins
 	a := app.Instance()
 	pool := worker.New("emails") // reads workers.emails
 	_ = a.Register(pool)

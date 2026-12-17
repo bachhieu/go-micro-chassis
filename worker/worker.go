@@ -130,7 +130,7 @@ func (*Pool) Check(context.Context) error { return nil }
 func (p *Pool) Init(context.Context) error {
 	cfg := p.cfg
 	if !p.cfgSet {
-		if err := config.UnmarshalKey(Section+"."+p.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if err := config.UnmarshalKey(Section+"."+p.name, &cfg); err != nil {
 			return fmt.Errorf("worker %s: %w", p.name, err)
 		}
 	}

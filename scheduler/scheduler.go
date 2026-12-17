@@ -191,7 +191,7 @@ func (*Scheduler) Check(context.Context) error { return nil }
 func (s *Scheduler) Init(context.Context) error {
 	cfg := s.cfg
 	if !s.cfgSet {
-		if err := config.UnmarshalKey(Section+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if err := config.UnmarshalKey(Section+"."+s.name, &cfg); err != nil {
 			return fmt.Errorf("scheduler %s: %w", s.name, err)
 		}
 	}

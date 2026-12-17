@@ -8,18 +8,17 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/scheduler"
 )
 
 func main() {
-	config.MustInit(config.WithFile("scheduler/examples/config.yaml"))
-	logger.MustInit()
-	defer logger.Close()
+	_ = flag.Set("config", "scheduler/examples/config.yaml") // the default; --config wins
+	a := app.Instance()
 	log := logger.Default()
 
 	s := scheduler.New("jobs") // reads schedulers.jobs
@@ -35,7 +34,6 @@ func main() {
 		return nil
 	})
 
-	a := app.Instance()
 	_ = a.Register(s)
 	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
 	defer cancel()

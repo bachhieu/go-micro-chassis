@@ -62,10 +62,9 @@ var instance struct {
 // A process has one App, because the config, the logger and the meter provider
 // are shared by the whole process.
 //
-// Unless the config is already initialized, the first call loads the file given
-// by --config and configures the logger of the process from it. Without the
-// flag, it loads config.yaml if the file exists and runs on the defaults
-// otherwise. The log file is closed when Run returns.
+// The first call configures the logger of the process from the config, which its
+// first read loads: the file given by
+// --config, else config.yaml if it exists, else the defaults. The log file is closed when Run returns.
 //
 // In a container with a memory limit, it sets the soft memory limit of the Go
 // runtime to 80% of it, unless GOMEMLIMIT or main has set one.

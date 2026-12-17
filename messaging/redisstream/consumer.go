@@ -135,7 +135,7 @@ func (*Consumer) Validate(context.Context) error { return nil }
 func (c *Consumer) Init(ctx context.Context) error {
 	cfg := c.cfg
 	if !c.cfgSet {
-		if err := config.UnmarshalKey(Section+"."+c.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if err := config.UnmarshalKey(Section+"."+c.name, &cfg); err != nil {
 			return fmt.Errorf("redisstream %s: %w", c.name, err)
 		}
 	}

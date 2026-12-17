@@ -25,7 +25,6 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/pprof"
@@ -119,7 +118,7 @@ func (s *Server) Name() string { return s.name }
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
 	if !s.cfgSet {
-		if err := config.UnmarshalKey("servers."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if err := config.UnmarshalKey("servers."+s.name, &cfg); err != nil {
 			return fmt.Errorf("admin %s: %w", s.name, err)
 		}
 	}

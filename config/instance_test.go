@@ -1,9 +1,7 @@
 package config_test
 
 import (
-	"bytes"
-	"errors"
-	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -14,30 +12,65 @@ import (
 
 // Tests in this file touch the package config instance, so they do not call t.Parallel.
 
-func TestCfgBeforeInit(t *testing.T) {
+// writeDefaultFile moves to a new folder that holds config.yaml with this
+// content, and makes the next read load the config.
+func writeDefaultFile(t *testing.T, yaml string) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("config.yaml", []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(config.ReplaceCfg(nil))
+}
 
-	if config.Cfg() != nil {
-		t.Fatal("Cfg() != nil before Init")
-	}
+func TestFirstReadLoadsDefaultFile(t *testing.T) {
+	writeDefaultFile(t, "http:\n  addr: :9090\n  unknown: 1\n")
+
 	cfg := defaultHTTP()
-	if err := config.UnmarshalKey("http", &cfg); !errors.Is(err, config.ErrNotInitialized) {
-		t.Fatalf("UnmarshalKey error = %v, want ErrNotInitialized", err)
+	if err := config.UnmarshalKey("http", &cfg); err != nil || cfg.Addr != ":9090" {
+		t.Fatalf("UnmarshalKey = %v, addr %q, want the one of the file", err, cfg.Addr)
 	}
-	if config.GetString("http.addr") != "" || config.GetInt("x") != 0 || config.Exists("x") ||
-		config.GetDuration("x") != 0 || config.GetBool("x") || config.GetFloat64("x") != 0 ||
-		config.GetInt64("x") != 0 || config.GetStringSlice("x") != nil || config.GetStringMap("x") != nil {
-		t.Fatal("Get* before Init must return zero values")
+	if file, auto := config.AutoLoaded(); !auto || file != "config.yaml" {
+		t.Errorf("AutoLoaded = %q %v, want config.yaml true", file, auto)
 	}
-	if config.GetInt("x", 5) != 5 || config.GetString("x", "y") != "y" {
-		t.Fatal("Get* before Init must return the default")
+
+	if err := os.WriteFile("config.yaml", []byte("http:\n  addr: :1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.GetString("http.addr"); got != ":9090" {
+		t.Errorf("addr = %q: a later read loaded the file again", got)
 	}
 }
 
-func TestInitOnceAndRead(t *testing.T) {
+func TestFirstReadWithoutFile(t *testing.T) {
+	t.Chdir(t.TempDir())
 	t.Cleanup(config.ReplaceCfg(nil))
 
-	err := config.Init(
+	if config.GetString("http.addr") != "" || config.GetInt("x", 5) != 5 || config.Exists("x") {
+		t.Error("want an empty config")
+	}
+	if file, auto := config.AutoLoaded(); !auto || file != "" {
+		t.Errorf("AutoLoaded = %q %v, want no file", file, auto)
+	}
+}
+
+func TestFirstReadOfBrokenFile(t *testing.T) {
+	writeDefaultFile(t, "http: [")
+
+	cfg := defaultHTTP()
+	if err := config.UnmarshalKey("http", &cfg); err == nil || !strings.Contains(err.Error(), "config.yaml") {
+		t.Errorf("UnmarshalKey = %v, want an error that names the file", err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("GetString did not panic")
+		}
+	}()
+	config.GetString("http.addr")
+}
+
+func TestPackageGetters(t *testing.T) {
+	c, err := config.New(
 		config.WithOverrides(map[string]any{
 			"http.addr":         ":9090",
 			"http.read_timeout": "2s",
@@ -50,8 +83,9 @@ func TestInitOnceAndRead(t *testing.T) {
 		}),
 	)
 	if err != nil {
-		t.Fatalf("Init: %v", err)
+		t.Fatalf("New: %v", err)
 	}
+	t.Cleanup(config.ReplaceCfg(c))
 
 	cfg := defaultHTTP()
 	if err := config.UnmarshalKey("http", &cfg); err != nil {
@@ -68,52 +102,6 @@ func TestInitOnceAndRead(t *testing.T) {
 		!config.Exists("pool.size") {
 		t.Fatal("package getters returned unexpected values")
 	}
-}
-
-func TestInitErrorLeavesCfgUnset(t *testing.T) {
-	t.Cleanup(config.ReplaceCfg(nil))
-
-	if err := config.Init(config.WithFile("missing.yaml")); err == nil {
-		t.Fatal("Init succeeded with a missing file, want error")
-	}
-	if config.Cfg() != nil {
-		t.Fatal("Cfg() set after failed Init")
-	}
-}
-
-func TestSecondInitIsIgnoredWithWarning(t *testing.T) {
-	t.Cleanup(config.ReplaceCfg(nil))
-	prevLog := slog.Default()
-	t.Cleanup(func() { slog.SetDefault(prevLog) })
-	var logs bytes.Buffer
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-
-	config.MustInit(config.WithOverrides(map[string]any{"app.name": "first"}))
-	first := config.Cfg()
-
-	// Different options, even a missing file: ignored, no error, no panic.
-	if err := config.Init(config.WithFile("missing.yaml")); err != nil {
-		t.Fatalf("second Init error = %v, want nil", err)
-	}
-	config.MustInit(config.WithOverrides(map[string]any{"app.name": "second"}))
-
-	if config.Cfg() != first || config.GetString("app.name") != "first" {
-		t.Fatalf("config changed by a later Init: app.name = %q", config.GetString("app.name"))
-	}
-	if got := strings.Count(logs.String(), "Init called again"); got != 2 {
-		t.Errorf("warnings = %d, want 2; logs: %s", got, logs.String())
-	}
-}
-
-func TestMustInitPanicsOnError(t *testing.T) {
-	t.Cleanup(config.ReplaceCfg(nil))
-
-	defer func() {
-		if recover() == nil {
-			t.Fatal("MustInit did not panic on a missing file")
-		}
-	}()
-	config.MustInit(config.WithFile("missing.yaml"))
 }
 
 func TestReplaceCfgRestores(t *testing.T) {
@@ -138,9 +126,6 @@ func TestReplaceCfgRestores(t *testing.T) {
 		t.Fatal("restore did not bring back the previous config")
 	}
 	restoreFirst()
-	if config.Cfg() != nil {
-		t.Fatal("restore did not bring back nil")
-	}
 }
 
 func TestConcurrentReads(t *testing.T) {

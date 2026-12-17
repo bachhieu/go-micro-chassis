@@ -2,7 +2,6 @@ package observability
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -129,7 +128,7 @@ func (p *Provider) readConfig() (Config, error) {
 	if p.cfgSet {
 		return cfg, nil
 	}
-	if err := config.UnmarshalKey(Section, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+	if err := config.UnmarshalKey(Section, &cfg); err != nil {
 		return cfg, fmt.Errorf("observability: %w", err)
 	}
 	return cfg, nil

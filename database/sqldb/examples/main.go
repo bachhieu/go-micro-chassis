@@ -15,10 +15,10 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"flag"
 	"os"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/database/sqldb"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
@@ -33,7 +33,7 @@ func main() {
 	if os.Getenv("ORDERS_DB_DSN") == "" { // the platform sets it in production
 		_ = os.Setenv("ORDERS_DB_DSN", "postgres://chassis:chassis@127.0.0.1:15432/chassis?sslmode=disable")
 	}
-	config.MustInit(config.WithFile("database/sqldb/examples/config.yaml"))
+	_ = flag.Set("config", "database/sqldb/examples/config.yaml") // the default; --config wins
 
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if err := migrate(context.Background(), os.Args[2:]); err != nil {
@@ -76,13 +76,13 @@ func migrate(ctx context.Context, args []string) error {
 }
 
 func serve() {
+	a := app.Instance(app.WithName("orders"))
 	log := logger.Default()
 	db, err := sqldb.InstallClientManager(sqldb.WithMinSchemaVersion("master", schemaVersion))
 	if err != nil {
 		log.Error(context.Background(), "install", "err", err)
 		return
 	}
-	a := app.Instance(app.WithName("orders"))
 	_ = a.Register(db) // infrastructure first, transports after it
 
 	ctx, cancel := context.WithCancel(context.Background())

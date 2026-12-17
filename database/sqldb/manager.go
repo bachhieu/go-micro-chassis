@@ -64,7 +64,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -200,7 +199,7 @@ func (m *Manager) Init(ctx context.Context) error {
 	cfg := m.cfg
 	if !m.cfgSet {
 		var err error
-		if cfg, err = load(m.section); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if cfg, err = load(m.section); err != nil {
 			return fmt.Errorf("sqldb %s: %w", m.section, err)
 		}
 	}

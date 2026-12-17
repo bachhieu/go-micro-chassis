@@ -2,7 +2,6 @@ package observability
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
@@ -53,7 +52,7 @@ func newLoggerProvider(ctx context.Context, cfg LogsConfig, res *resource.Resour
 // asks for the source location, which the exported records then carry too.
 func addSource() (bool, error) {
 	cfg := logger.DefaultConfig()
-	if err := config.UnmarshalKey(logger.DefaultSection, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+	if err := config.UnmarshalKey(logger.DefaultSection, &cfg); err != nil {
 		return false, fmt.Errorf("observability: logs: %w", err)
 	}
 	return cfg.AddSource, nil

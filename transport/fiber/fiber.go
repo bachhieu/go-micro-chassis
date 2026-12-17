@@ -56,7 +56,7 @@ func (s *Server) Name() string { return "Fiber" }
 func (s *Server) Init(ctx context.Context) error {
 	fiConf := DefaultConfig()
 	err := config.UnmarshalWithTag(keyConfig, tagConfig, &fiConf)
-	if err != nil && !errors.Is(err, config.ErrNotInitialized) {
+	if err != nil {
 		return fmt.Errorf("fiberserver: %w", err)
 	}
 

@@ -69,9 +69,9 @@ func main() {
 // run returns once the service has stopped; main exits after the deferred
 // cleanup ran.
 func run() error {
-	flag.Parse() // --config is defined by the app package
+	_ = flag.Set("config", defaultConfig) // --config wins
+	flag.Parse()
 	devDefaults()
-	config.MustInit(config.WithFile(configPath()))
 	logger.MustInit()
 	defer logger.Close()
 
@@ -110,16 +110,6 @@ func devDefaults() {
 			_ = os.Setenv(name, value)
 		}
 	}
-}
-
-func configPath() string {
-	path := defaultConfig
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "config" {
-			path = f.Value.String()
-		}
-	})
-	return path
 }
 
 // migrate runs "migrate up" or "migrate status" without starting the app.

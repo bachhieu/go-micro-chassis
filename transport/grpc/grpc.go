@@ -68,8 +68,7 @@ func (s *Server) Name() string { return s.name }
 func (s *Server) Init(context.Context) error {
 	cfg := s.cfg
 	if !s.cfgSet {
-		err := config.UnmarshalKey("servers."+s.name, &cfg)
-		if err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if err := config.UnmarshalKey("servers."+s.name, &cfg); err != nil {
 			return s.wrap(err)
 		}
 	}

@@ -32,11 +32,7 @@ mình**. Theo cùng hướng với ADR 0003, module tự lấy config khi đư�
 có thêm `Get*` kiểu Viper. Bỏ API `Load` không global — chỉ một cách dùng.**
 
 ```go
-// main.go — đọc file và env đúng một lần
-config.MustInit(
-    config.WithFile("configs/service.yaml"),
-    config.WithEnv("APP"),               // APP_HTTP__ADDR=:9090 -> http.addr
-)
+// main.go không gọi gì: lần đọc đầu tiên nạp file của --config, hoặc config.yaml
 
 // trong module: giá trị hiện có của struct là default
 cfg := HTTPConfig{Addr: ":8080", ReadTimeout: 5 * time.Second}
@@ -62,7 +58,7 @@ level := config.GetString("log.level")
 - **`UnmarshalKey(key, &out)`:**
   - `out` phải là con trỏ tới struct; key rỗng là toàn bộ config.
   - Field đã có giá trị trong `*out` là default.
-  - **Key thừa:** config nạp bằng `Init` bỏ qua key không khớp field nào. Config
+  - **Key thừa:** config của process bỏ qua key không khớp field nào. Config
     tạo bằng `New` thì báo lỗi (tắt bằng `WithAllowUnknownKeys()`). Key của section khác không bị kiểm.
   - Validate xong mới ghi vào `*out`; lỗi thì `*out` giữ nguyên. Map/slice của
     giá trị default không bị sửa.
@@ -74,8 +70,10 @@ level := config.GetString("log.level")
   `GetDuration`, `GetStringSlice`, `GetStringMap`, `Exists`. Key không có (kể
   cả gõ nhầm) thì trả zero value, không báo lỗi; các hàm kiểu đơn nhận thêm giá
   trị mặc định: `GetInt("pool.size", 10)`.
-- **Global state:** `Init` lần hai trả `ErrAlreadyInitialized`; `UnmarshalKey`
-  trước `Init` trả `ErrNotInitialized`; `Get*` trước `Init` trả zero value.
+- **Global state:** lần đọc đầu tiên tự nạp config: file của `--config`, nếu
+  không có thì `config.yaml`, nếu không có file thì config rỗng. Không còn
+  `Init`, nên config của process không đọc env ghi đè (`WithEnv` chỉ dùng với
+  `New`); secret trong file vẫn lấy từ env. File hỏng: `UnmarshalKey` trả lỗi, `Get*` panic.
   API global bọc kiểu `*config.Config` có export (`config.New`), cùng pattern
   với ADR 0003. Test dùng `config.New` hoặc `t.Cleanup(config.ReplaceCfg(c))`.
 - **Secret reference:** để sau (ADR 0009). Trong lúc chờ, secret truyền qua env.
@@ -84,15 +82,14 @@ level := config.GetString("log.level")
 ## Consequences
 
 Dễ hơn:
-- File và env chỉ đọc một lần; module tự lấy section của nó, `main` gọn.
+- File và env chỉ đọc một lần, không cần gọi gì trước; module tự lấy section của nó, `main` gọn.
 - Section có kiểu, có default trong code module, được validate và strict.
 - Ai quen Viper dùng được `GetString`… ngay.
 
 Khó hơn / phải chấp nhận:
 - Config là global state — thêm ngoại lệ thứ hai bên cạnh client manager của
   ADR 0003. Test dùng config global không chạy `t.Parallel()` với nhau.
-- `MustInit` phải chạy trước khi tạo module; gọi sai thứ tự thì
-  `UnmarshalKey` trả `ErrNotInitialized`.
+- Env mà `main` đặt phải có trước lần đọc đầu tiên.
 - Strict chỉ trong từng section: key gõ nhầm ở cấp section (`htpp:`) không bị
   phát hiện vì không module nào đọc nó. `Get*` gõ nhầm key cũng không báo lỗi —
   ưu tiên `UnmarshalKey` cho config của module.

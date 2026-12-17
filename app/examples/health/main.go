@@ -8,10 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -30,10 +30,7 @@ func (d *dep) Stop(context.Context) error          { return nil }
 func (d *dep) Check(context.Context) error         { return d.err }
 
 func main() {
-	config.MustInit(config.WithFile("app/examples/service.yaml"))
-	logger.MustInit()
-	defer logger.Close()
-
+	_ = flag.Set("config", "app/examples/service.yaml") // the default; --config wins
 	svc := app.Instance()
 	_ = svc.Register(&dep{name: "db"})                                           // required
 	_ = svc.RegisterOptional(&dep{name: "cache", err: errors.New("redis down")}) // optional
