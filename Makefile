@@ -123,7 +123,7 @@ examples: ## Run every examples program from the repo root (CHASSIS_EXAMPLE_SMOK
 	done
 
 # Packages whose config docs/reference/config.md describes.
-CONFIG_PACKAGES = ./app/... ./logger ./admin ./worker ./scheduler ./transport/... ./transport/grpc \
+CONFIG_PACKAGES = ./app/... ./logger/... ./logger/fluentd ./idempotency ./admin ./worker ./scheduler ./transport/... ./transport/grpc \
 	./database/sqldb ./database/redb ./messaging ./messaging/mqtt ./messaging/redisstream \
 	./resilience/retry ./observability
 

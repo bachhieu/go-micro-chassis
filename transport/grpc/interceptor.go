@@ -52,32 +52,34 @@ func (s *ctxStream) Context() context.Context { return s.ctx }
 // access-logged.
 const healthPrefix = "/grpc.health.v1.Health/"
 
-func logCall(ctx context.Context, method string, begin time.Time, err error) {
+func logCall(ctx context.Context, log contract.AccessLog, method string, begin time.Time, err error) {
 	if strings.HasPrefix(method, healthPrefix) {
 		return
 	}
 	code := status.Code(err)
 	failed := code == codes.Internal || code == codes.Unknown || code == codes.DataLoss || code == codes.Unavailable
-	contract.LogAccess(ctx, failed, "grpc call",
+	log.Log(ctx, "grpc call", failed, time.Since(begin),
 		slog.String("method", method),
 		slog.String("code", code.String()),
-		slog.Duration("duration", time.Since(begin)),
-		slog.String("request_id", contract.RequestIDFrom(ctx)),
 	)
 }
 
-func unaryAccessLog(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-	begin := time.Now()
-	resp, err := next(ctx, req)
-	logCall(ctx, info.FullMethod, begin, err)
-	return resp, err
+func unaryAccessLog(log contract.AccessLog) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		begin := time.Now()
+		resp, err := next(ctx, req)
+		logCall(ctx, log, info.FullMethod, begin, err)
+		return resp, err
+	}
 }
 
-func streamAccessLog(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) error {
-	begin := time.Now()
-	err := next(srv, ss)
-	logCall(ss.Context(), info.FullMethod, begin, err)
-	return err
+func streamAccessLog(log contract.AccessLog) grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) error {
+		begin := time.Now()
+		err := next(srv, ss)
+		logCall(ss.Context(), log, info.FullMethod, begin, err)
+		return err
+	}
 }
 
 // recovered turns a panic into an Internal error and logs it with its

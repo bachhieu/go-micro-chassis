@@ -1,6 +1,8 @@
 app:
   name: mailer
   environment: dev
+  lifecycle:
+    drain_delay: 0s # local runs stop at once; the default is 5s
 
 log:
   level: info

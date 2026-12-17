@@ -5,8 +5,8 @@
 //	})
 //	err := chassis.New(a, transport.New(srv)).Serve()
 //
-// Its config section, servers.fiber, takes addr, cors and every key of
-// fiber.Config. Every request goes through the request ID, tracing, access log
+// Its config section, servers.fiber, takes addr, access_log,
+// slow_threshold, cors and every key of fiber.Config. Every request goes through the request ID, tracing, access log
 // and recovery middleware.
 package fiberserver
 
@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 
 	fiberotel "github.com/gofiber/contrib/v3/otel"
@@ -21,6 +22,8 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/contract"
+	"github.com/bachhieu/go-micro-chassis/idempotency"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
 )
@@ -67,17 +70,28 @@ func (s *Server) Init(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("fiberserver: %w", err)
 	}
+	guard, err := idempotency.Load(ctx, s.Name())
+	if err != nil {
+		return fmt.Errorf("fiberserver: %w", err)
+	}
 	s.addr = config.GetString(keyConfig+".addr", DefaultAddr)
 
 	fiConf.ErrorHandler = ErrorHandler
 	fa := fiber.New(fiConf)
 	// The probes come first, so they are not access-logged.
 	fa.Use(Health)
-	fa.Use(RequestID, fiberotel.New(), AccessLog) //nolint:contextcheck // middleware uses the request context
+	fa.Use(RequestID, fiberotel.New(), AccessLog(contract.AccessLog{ //nolint:contextcheck // middleware uses the request context
+		Enabled:       config.GetBool(keyConfig+".access_log", true),
+		SlowThreshold: config.GetDuration(keyConfig+".slow_threshold", contract.DefaultSlowThreshold),
+	}))
 	if policy != nil {
 		fa.Use(corsHeaders(policy)) //nolint:contextcheck // middleware uses the request context
 	}
 	fa.Use(Recover) //nolint:contextcheck // middleware uses the request context
+
+	if guard != nil {
+		fa.Use(idempotent(guard)) //nolint:contextcheck // middleware uses the request context
+	}
 	if s.routes != nil {
 		s.routes(fa)
 	}
@@ -101,6 +115,9 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	cfg := fiber.ListenConfig{
 		DisableStartupMessage: true,
 		GracefulContext:       ctx,
+		ListenerAddrFunc: func(addr net.Addr) {
+			logger.Info(ctx, "fiber server listening", "module", s.Name(), "addr", addr.String())
+		},
 		BeforeServeFunc: func(*fiber.App) error { // the port is bound
 			ready()
 			return nil
@@ -119,7 +136,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if fa == nil {
 		return nil
 	}
-	logger.Info(ctx, "fiber server draining")
+	logger.Info(ctx, "fiber server draining", "module", s.Name())
 	if err := fa.ShutdownWithContext(ctx); err != nil && !errors.Is(err, fiber.ErrNotRunning) {
 		return fmt.Errorf("fiber server: %w", err)
 	}

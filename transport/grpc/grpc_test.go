@@ -3,6 +3,7 @@ package grpcserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -303,12 +304,11 @@ func TestTracing(t *testing.T) {
 	}
 }
 
-func TestWithConfigAndWithoutAccessLog(t *testing.T) {
+func TestWithConfigAccessLogOff(t *testing.T) {
 	var logs strings.Builder
 	useLogger(t, slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
 	s := newTestServer(&testService{},
-		WithConfig(Config{Addr: ":1", Reflection: true}), // WithAddr wins, although it comes first
-		WithoutAccessLog())
+		WithConfig(Config{Addr: ":1", Reflection: true})) // WithAddr wins, although it comes first
 	conn := start(t, s)
 
 	if _, ok := s.srv.GetServiceInfo()["grpc.reflection.v1.ServerReflection"]; !ok {
@@ -319,5 +319,49 @@ func TestWithConfigAndWithoutAccessLog(t *testing.T) {
 	}
 	if out := logs.String(); strings.Contains(out, `"grpc call"`) || !strings.Contains(out, "grpc handler panic") {
 		t.Errorf("want the panic and no access log:\n%s", out)
+	}
+}
+
+// TestAccessLogConfig replaces the package config instance: not parallel.
+func TestAccessLogConfig(t *testing.T) {
+	for value, want := range map[any]bool{nil: true, true: true, false: false} {
+		t.Run(fmt.Sprint(value), func(t *testing.T) {
+			section := map[string]any{}
+			if value != nil {
+				section["servers.grpc.access_log"] = value
+			}
+			c, err := config.New(config.WithOverrides(section))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(config.ReplaceCfg(c))
+			var logs strings.Builder
+			useLogger(t, slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
+
+			s := newTestServer(&testService{})
+			_ = invoke(context.Background(), start(t, s), "Echo")
+			if err := s.Shutdown(context.Background()); err != nil { // the call has returned
+				t.Fatal(err)
+			}
+			if got := strings.Contains(logs.String(), "grpc call"); got != want {
+				t.Errorf("access log = %v, want %v:\n%s", got, want, logs.String())
+			}
+		})
+	}
+}
+
+func TestSlowCallIsLogged(t *testing.T) {
+	var logs strings.Builder
+	useLogger(t, slog.New(slog.NewTextHandler(&lockedWriter{w: &logs}, nil)))
+	s := newTestServer(&testService{entered: make(chan struct{})}, WithConfig(Config{SlowThreshold: 10 * time.Millisecond}))
+	conn := start(t, s)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_ = invoke(ctx, conn, "Block")
+	if err := s.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if out := logs.String(); !strings.Contains(out, `level=WARN msg="grpc call"`) || !strings.Contains(out, "slow=true") {
+		t.Errorf("slow call not logged:\n%s", out)
 	}
 }

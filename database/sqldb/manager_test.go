@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
@@ -25,6 +26,7 @@ type fakeDriver struct {
 	mu     sync.Mutex
 	errs   map[string]error // guarded by mu: ping error per DSN
 	closed atomic.Int64     // closed connections
+	delay  atomic.Int64     // how long ExecContext takes
 	epoch  atomic.Int64     // connections opened before the current epoch are dead
 }
 
@@ -71,8 +73,9 @@ func (c *fakeConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New
 func (c *fakeConn) Close() error                        { c.d.closed.Add(1); return nil }
 func (c *fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("not supported") }
 
-// ExecContext succeeds without doing anything, so tests can trace a query.
+// ExecContext succeeds after the delay of the driver, so tests can trace a query.
 func (c *fakeConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	time.Sleep(time.Duration(c.d.delay.Load()))
 	return driver.RowsAffected(1), nil
 }
 
@@ -98,12 +101,12 @@ func clients(names ...string) Config {
 
 func TestInitReadsClientsWithDefaults(t *testing.T) {
 	c, err := config.New(config.WithOverrides(map[string]any{
-		"sql.clients.master.driver":         "postgres",
-		"sql.clients.master.dsn":            "dsn-master",
-		"sql.clients.master.max_open_conns": 3,
-		"sql.clients.master.max_idle_conns": 2,
-		"sql.clients.replica.driver":        "mysql",
-		"sql.clients.replica.dsn":           "dsn-replica",
+		"sql.master.driver":         "postgres",
+		"sql.master.dsn":            "dsn-master",
+		"sql.master.max_open_conns": 3,
+		"sql.master.max_idle_conns": 2,
+		"sql.replica.driver":        "mysql",
+		"sql.replica.dsn":           "dsn-replica",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -134,13 +137,14 @@ func TestInitRejectsInvalidConfig(t *testing.T) {
 		want      string
 	}{
 		{"no clients", map[string]any{"other.key": 1}, "no clients configured"},
-		{"unknown section key", map[string]any{"sql.other": 1}, "invalid keys: other"},
-		{"missing dsn", map[string]any{"sql.clients.master.driver": "mysql"}, "dsn is required"},
-		{"unknown driver", map[string]any{"sql.clients.master.driver": "oracle", "sql.clients.master.dsn": "x"}, "driver must be"},
-		{"missing driver", map[string]any{"sql.clients.master.dsn": "x"}, "driver must be"},
-		{"idle above open", map[string]any{"sql.clients.master.driver": "postgres", "sql.clients.master.dsn": "x", "sql.clients.master.max_open_conns": 1, "sql.clients.master.max_idle_conns": 2}, "max_idle_conns (2)"},
-		{"unknown key", map[string]any{"sql.clients.master.driver": "postgres", "sql.clients.master.dsn": "x", "sql.clients.master.max_conns": 2}, "max_conns"},
-		{"zero connect timeout", map[string]any{"sql.clients.master.driver": "postgres", "sql.clients.master.dsn": "x", "sql.clients.master.connect_timeout": "0s"}, "connect_timeout"},
+		{"not a client", map[string]any{"sql.timeout": "5s"}, "sql.timeout: driver must be"},
+		{"old clients level", map[string]any{"sql.clients.master.dsn": "x"}, `"sql.clients"`},
+		{"missing dsn", map[string]any{"sql.master.driver": "mysql"}, "dsn is required"},
+		{"unknown driver", map[string]any{"sql.master.driver": "oracle", "sql.master.dsn": "x"}, "driver must be"},
+		{"missing driver", map[string]any{"sql.master.dsn": "x"}, "driver must be"},
+		{"idle above open", map[string]any{"sql.master.driver": "postgres", "sql.master.dsn": "x", "sql.master.max_open_conns": 1, "sql.master.max_idle_conns": 2}, "max_idle_conns (2)"},
+		{"unknown key", map[string]any{"sql.master.driver": "postgres", "sql.master.dsn": "x", "sql.master.max_conns": 2}, "max_conns"},
+		{"zero connect timeout", map[string]any{"sql.master.driver": "postgres", "sql.master.dsn": "x", "sql.master.connect_timeout": "0s"}, "connect_timeout"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,7 +274,7 @@ func TestDefaultManager(t *testing.T) {
 	}
 	_, m.driver = newFakeDriver(t)
 
-	a := app.Instance(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"), app.WithDrainDelay(0))
 	if err := a.Register(m); err != nil {
 		t.Fatal(err)
 	}

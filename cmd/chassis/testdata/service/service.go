@@ -21,6 +21,9 @@ type Config struct {
 	Hidden   string                  `koanf:"-"`
 	Untagged string
 
+	// Others are keyed by their name in the section itself.
+	Others map[string]ClientConfig `koanf:",remain"`
+
 	Shared `koanf:",squash"`
 }
 

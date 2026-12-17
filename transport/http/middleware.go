@@ -26,8 +26,9 @@ func RequestID(next http.Handler) http.Handler {
 }
 
 // AccessLog logs one line per request: method, path, status, bytes,
-// duration and request ID. It does not log headers, query or body.
-func AccessLog(next http.Handler) http.Handler {
+// duration and request ID, for the requests log asks for. It does not log
+// headers, query or body.
+func AccessLog(next http.Handler, log contract.AccessLog) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		rw := &statusWriter{ResponseWriter: w}
@@ -37,13 +38,11 @@ func AccessLog(next http.Handler) http.Handler {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			contract.LogAccess(ctx, status >= http.StatusInternalServerError, "http request",
+			log.Log(ctx, "http request", status >= http.StatusInternalServerError, time.Since(begin),
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", status),
 				slog.Int("bytes", rw.bytes),
-				slog.Duration("duration", time.Since(begin)),
-				slog.String("request_id", contract.RequestIDFrom(ctx)),
 			)
 		}()
 		next.ServeHTTP(rw, r)

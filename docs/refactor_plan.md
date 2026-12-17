@@ -21,14 +21,14 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 
 | Đợt | Nội dung | Trạng thái |
 |---|---|---|
-| 1.1 | App: tách file, rút gọn hàm dài | Chờ chốt |
-| 1.2 | Transport: gom phần lặp của http, fiber, grpc | Chờ chốt |
-| 1.7 | Contract: response, mã lỗi, phân trang, CORS | Chờ chốt |
-| 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Đang làm |
-| 1.4 | Tài liệu khớp với code | Đang làm |
-| 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 (làm sau 1.6) | Chưa làm |
-| 1.6 | Cấu trúc folder chung cho các module còn lại | Chưa làm |
-| 2 | Config và vòng đời | Chưa làm |
+| 1.1 | App: tách file, rút gọn hàm dài | Xong |
+| 1.2 | Transport: gom phần lặp của http, fiber, grpc | Xong |
+| 1.7 | Contract: response, mã lỗi, phân trang, CORS | Xong |
+| 1.3 | Logs: console gọn, tên field thống nhất, quy chuẩn log | Xong |
+| 1.4 | Tài liệu khớp với code | Xong |
+| 1.5 | Kiểm tra toàn bộ và chốt Đợt 1 | Xong, duyệt 2026-12-17 |
+| 1.6 | Cấu trúc folder chung cho các module còn lại | Tạm hoãn, có thể không làm |
+| 2 | Config và vòng đời | Chờ duyệt; `WithConfigOptions` chờ chốt có dời sang Đợt 4 không |
 | 3 | Monitoring | Chưa làm |
 | 4 | Việc còn lại của TODO | Chưa làm |
 
@@ -50,21 +50,21 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 
 | Folder | Đã xong | Còn lại |
 |---|---|---|
-| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file | Test của fiber |
-| `logger` | Một logger cho cả process, `Close` | Console gọn, tên field (1.3); `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
+| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file, test của fiber | |
+| `logger` | Một logger cho cả process, `Close`, `docs/logging.md`, tách `option.go`, `interface.go` | |
 
 **Chưa refactor:**
 
 | Folder | Bỏ `WithLogger` (1.3) | Cấu trúc folder (1.6) |
 |---|---|---|
-| `admin` | Cần | Tách `Config`, `Option` khỏi `admin.go` |
-| `worker` | Cần | Tách `Option` khỏi `worker.go` |
-| `scheduler` | Cần | Tách `Option` khỏi `scheduler.go` |
-| `database/sqldb`, `database/redb` | Cần | Đổi tên `manager.go`, tách `Option` |
-| `messaging` | Cần | Tách `ProcessorOption` khỏi `processor.go` |
-| `messaging/mqtt` | Cần | Đổi tên `client.go`, tách `Option` |
-| `messaging/redisstream` | Cần | Đổi tên `consumer.go`, tách `Option` |
-| `resilience/circuitbreaker` | Cần | Đổi tên `breaker.go`, tách `Config`, `Option` |
+| `admin` | Xong | Tách `Config`, `Option` khỏi `admin.go` |
+| `worker` | Xong | Tách `Option` khỏi `worker.go` |
+| `scheduler` | Xong | Tách `Option` khỏi `scheduler.go` |
+| `database/sqldb`, `database/redb` | Xong | Đổi tên `manager.go`, tách `Option` |
+| `messaging` | Xong | Tách `ProcessorOption` khỏi `processor.go` |
+| `messaging/mqtt` | Xong | Đổi tên `client.go`, tách `Option` |
+| `messaging/redisstream` | Xong | Đổi tên `consumer.go`, tách `Option` |
+| `resilience/circuitbreaker` | Xong | Đổi tên `breaker.go`, tách `Config`, `Option` |
 | `resilience/{bulkhead,ratelimit}` | Không có | Tách `Config` |
 | `resilience/retry` | Không có | Tách `Option` |
 | `observability` | Không có | Tách `Option` khỏi `observability.go`, `Config` khỏi `tracing.go` |
@@ -206,7 +206,7 @@ tạo interface public thứ hai.
       Serve và Shutdown. Mỗi transport chỉ viết `Backend` (`4897959`).
 - [x] `transport/internal/requestid`: một context key chung cho cả ba
       (`4897959`).
-- [x] `WithConfig` và `WithoutAccessLog` cho Fiber và gRPC; `WithAddr` luôn
+- [x] `WithConfig` cho gRPC, `access_log` trong config của cả ba; `WithAddr` luôn
       thắng `WithConfig` (`e0caf6a`).
 - [x] Tên, `WithAddr`, `WithConfig` và quy tắc chọn địa chỉ chuyển vào
       `netserver` (`ChooseAddr`); hàm option public chỉ còn là lớp mỏng.
@@ -249,24 +249,28 @@ viết business logic. Không biết transport nào; mỗi transport tự dịch
 
 Vai trò: `logger` ghi log ra console, file và sink (OTLP hoặc backend khác).
 
-- [ ] Bỏ `WithLogger` và field `log` ở các package còn lại, dùng logger chung:
+- [x] Bỏ `WithLogger` và field `log` ở các package còn lại, dùng logger chung:
       ba transport làm cùng 1.2; `admin`, `worker`, `scheduler`, `sqldb`,
       `redb`, `messaging`, `mqtt`, `redisstream`, `circuitbreaker` làm ở đây.
 - [x] Log trong handler tự có `request_id` khi truyền context của request; key
       trùng thì chỉ ghi một lần (`b3206f9`).
-- [ ] Console gọn: `format: console` mặc định chỉ hiện context field cơ bản,
+- [x] Console gọn: `format: console` mặc định chỉ hiện context field cơ bản,
       có option hiện tất cả. File luôn ghi đủ. `json` và `text` trên stdout
       cũng ghi đủ, vì log agent (Fluentd, Fluent Bit) đọc từ đó.
-- [ ] Thống nhất tên field: `app` dùng `took`, còn transport và `sqldb` dùng
+- [x] Thống nhất tên field: `app` dùng `took`, còn transport và `sqldb` dùng
       `duration`; log của `app` ghi `env`, còn style guide ghi `environment`.
-- [ ] (TODO) Viết `docs/logging.md`: sự kiện nào phải log, level nào, field
+- [x] `access_log` và `slow_threshold` trong config của http, fiber, grpc;
+      `slow_threshold` cho từng SQL client.
+- [x] Gửi log thẳng tới Fluentd và Loki: `logger/fluentd`, `logger/loki`, phần
+      chung ở `logger/sink`. Chưa thử với server thật.
+- [x] (TODO) Viết `docs/logging.md`: sự kiện nào phải log, level nào, field
       chuẩn nào. `.agents/context/go-style.md` trỏ tới file này.
 
 **Cần chốt:**
 
 1. Field cơ bản trên console. Đề xuất: chỉ `request_id`.
 2. Tên field thời lượng. Đề xuất: `duration`.
-3. Tên field môi trường. Đề xuất: `environment`, giống config và style guide.
+3. Tên field môi trường. Đã chốt: `env`.
 
 Đổi tên field (2, 3) làm hỏng query hoặc dashboard đang lọc theo tên cũ, nên
 phải ghi vào CHANGELOG.
@@ -276,20 +280,23 @@ hai tên cho cùng một field.
 
 ### 1.4 Tài liệu
 
-- [x] `docs/architecture.html`: bỏ `shutdown_timeout` vì chưa có config key
-      này (file chưa commit).
-- [ ] `docs/architecture.html`: thêm `transport/internal/{netserver,requestid}`
-      và cách console hiện field sau mục 1.3.
-- [ ] `docs/TODO.md`: sửa đường dẫn banner (`app/internal/banner`), đánh dấu
-      mục đã xong.
-- [ ] `CHANGELOG.md`: ghi các thay đổi người dùng thấy được của 1.1 đến 1.3.
+- [x] `README.md`: ví dụ theo API hiện tại, đã biên dịch thử.
+- [x] `docs/architecture.html`: khớp với code (interface `Module`, config tự
+      nạp, `transport.New`, package mới, số liệu và các hình).
+- [x] `docs/architecture-plan.html`: ghi rõ là kế hoạch ban đầu, không cập nhật.
+- [x] `docs/TODO.md`: đánh dấu banner và quy chuẩn log đã xong.
+- [x] `CHANGELOG.md`, ADR 0006: bỏ tên cũ (`took`, `sql.clients`).
 
 ### 1.5 Kiểm tra và chốt
 
-- [ ] `make check`.
-- [ ] `make dev-up`, `make test-integration`, `make dev-down`.
-- [ ] Review toàn bộ diff của Đợt 1.
-- [ ] Commit khi được yêu cầu.
+- [x] `make check` và `go test -race` ở cả 13 module.
+- [x] Integration test ở cả 13 module. Container dev chạy sẵn nên không `make dev-down`
+      (lệnh này xoá dữ liệu).
+- [x] Review phần lõi: app, config, contract, transport, log sinks, slow query.
+      Chưa đọc lại: banner, metrics, test, examples.
+- [x] Sửa 2 lỗi tìm được: client HTTP ngắt kết nối bị tính là lỗi 500, nay là 499 (Fiber không bị);
+      module optional chết lúc đang chạy xuất hiện hai lần trong health report.
+- [x] Commit khi được yêu cầu (`6ccf1a3`).
 
 Bốn commit `a0512fc`, `4897959`, `b3206f9`, `e0caf6a` đã tạo trước khi có quy
 tắc không tự commit; hiện chỉ ở local, chưa push.
@@ -313,23 +320,16 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 
 - [ ] (TODO) `app.WithConfigOptions(...)`: truyền option của `config` vào
       bootstrap của `app.Instance` mà vẫn giữ `--config`.
-- [ ] Biến môi trường ghi đè config: `config.WithEnv` đã có nhưng bootstrap
-      của `app.Instance` chưa bật.
+- [x] Biến môi trường ghi đè config của process, prefix `APP`; chỉ nhận biến có
+      `__`.
 - [x] Timeout khởi động, tắt và health đặt được trong `config.yaml`, section
       `app.lifecycle` (làm ở 1.1 bước d).
-- [ ] Drain delay: readiness báo không sẵn sàng, chờ một khoảng rồi mới đóng
+- [x] Drain delay (`app.lifecycle.drain_delay`, 5s, ADR 0012): readiness báo không sẵn sàng, chờ một khoảng rồi mới đóng
       server, để load balancer kịp ngừng gửi request.
-- [ ] Port mặc định của gRPC (`:9090`) trùng với admin (`127.0.0.1:9090`).
-- [ ] Cập nhật ADR 0006: `Init` lần hai chỉ cảnh báo chứ không trả lỗi, và
-      secret reference đã có. Thay đổi về vòng đời cần ADR trước khi code
+- [x] Port mặc định: http và fiber `:3000`, gRPC `:50051`, admin
+      `127.0.0.1:5000`. Trước đó gRPC và admin trùng `:9090`.
+- [x] Cập nhật ADR 0006: env ghi đè config của process, secret reference đã có. Thay đổi về vòng đời cần ADR trước khi code
       (xem CONTRIBUTING).
-
-**Cần chốt:**
-
-1. Drain delay mặc định. Đề xuất: 5s, đặt 0 được khi dev.
-2. Port mặc định của gRPC. Đề xuất: `:50051`. Service đang dựa vào `:9090` sẽ
-   phải đổi theo.
-3. Prefix của biến môi trường. Đề xuất: `APP`, như ví dụ trong ADR 0006.
 
 ## Đợt 3: monitoring
 
@@ -348,8 +348,6 @@ có `config.go`, `<tên module>.go`, và khi cần thì `option.go`, `interface.
 ## Để sau
 
 - (TODO) Xoay vòng secret lúc chạy: cần ADR riêng.
-- Gửi log thẳng tới Fluentd: viết adapter ở module riêng trên `logger.AddSink`.
-  Chưa gấp, vì Fluentd đọc được stdout hoặc file log.
 - Gom phần giống nhau của `database/sqldb` và `database/redb`: chờ có adapter
   thứ ba mới rõ phần nào thật sự chung.
 

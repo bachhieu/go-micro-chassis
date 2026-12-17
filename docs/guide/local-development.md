@@ -34,6 +34,7 @@ so it never holds them.
 | `log.level` | `debug` when needed | `info` |
 | `servers.admin.pprof` | `true` | `false`; turn it on only to debug |
 | `servers.grpc.reflection` | `true` | `false` |
+| `app.lifecycle.drain_delay` | `0s`: Ctrl+C stops at once | `5s` |
 | `app.lifecycle.startup_timeout` | longer when a debugger stops `Init` | `30s` |
 
 ## Debugging

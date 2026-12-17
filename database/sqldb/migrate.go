@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
 // Migrations
@@ -79,7 +81,6 @@ type Migrator struct {
 	dialect    dialect
 	table      string
 	migrations []Migration
-	manager    *Manager
 }
 
 // dialect holds the SQL that differs between drivers. %[1]s is the table.
@@ -176,7 +177,6 @@ func (m *Manager) Migrator(name string, fsys fs.FS) (*Migrator, error) {
 		dialect:    dialects[m.clientDriver(name)],
 		table:      m.migrationsTable(),
 		migrations: migrations,
-		manager:    m,
 	}, nil
 }
 
@@ -218,7 +218,7 @@ func (g *Migrator) Up(ctx context.Context) ([]Migration, error) {
 		if err := g.apply(ctx, conn, mg); err != nil {
 			return done, fmt.Errorf("migrate: %d_%s: %w", mg.Version, mg.Name, err)
 		}
-		g.manager.log.Info(ctx, "migration applied", "migration_version", mg.Version, "name", mg.Name, "duration", time.Since(start))
+		logger.Info(ctx, "migration applied", "migration_version", mg.Version, "name", mg.Name, "duration", time.Since(start))
 		done = append(done, mg)
 	}
 	return done, nil

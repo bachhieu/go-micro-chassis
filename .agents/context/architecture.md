@@ -11,7 +11,7 @@ raise them, never decide them silently in code. Decision records: `docs/adr/`.
 - Core never imports adapters or third-party drivers. Dependency direction:
   adapters → core contracts, never the reverse.
 - Adapters with external drivers (`database/*`, `messaging/*`,
-  `transport/grpc`, `observability/*`, `storage/*`) each get their own
+  `transport/grpc`, `observability/*`, `logger/fluentd`, `storage/*`) each get their own
   `go.mod` and are listed in `go.work`. Until the core is tagged, an adapter's
   `go.mod` has `replace github.com/bachhieu/go-micro-chassis => ../..`
   (adjust the depth).
@@ -105,11 +105,12 @@ and differ only in the technology.
   optional settings; required inputs are parameters.
 - Return concrete types, accept small interfaces defined by the consumer.
 - No reflection-based DI, no generic service locator (`Get[T]`).
-- No package-level mutable state, no `init()` side effects. Five exceptions:
+- No package-level mutable state, no `init()` side effects. Six exceptions:
   an adapter's default client manager (ADR 0003), the process config
   (ADR 0006), the process logger (`logger`), the App of the process
-  (`app.Instance`) and the error codes in use (`contract`, to refuse a code
-  declared twice). The first two are thin
+  (`app.Instance`), the error codes in use (`contract`, to refuse a code
+  declared twice) and how to open a Redis store (`idempotency.RegisterRedis`,
+  set by `redb.InstallClientManager`). The first two are thin
   wrappers over an exported type, set once. A client manager returns errors
   (never panics) when used before initialization; the config loads itself on the
   first read.

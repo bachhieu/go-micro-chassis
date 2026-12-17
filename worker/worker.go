@@ -58,7 +58,6 @@ type Pool struct {
 	name    string
 	cfg     Config
 	cfgSet  bool
-	log     logger.Logger
 	onError func(context.Context, error)
 
 	mu        sync.RWMutex // write-locked to close queue
@@ -88,16 +87,6 @@ func WithConfig(c Config) Option {
 	return func(p *Pool) { p.cfg, p.cfgSet = c, true }
 }
 
-// WithLogger sets the logger for failed tasks. The default is
-// logger.Default().
-func WithLogger(l logger.Logger) Option {
-	return func(p *Pool) {
-		if l != nil {
-			p.log = l
-		}
-	}
-}
-
 // WithErrorHandler calls fn with every task error and recovered panic (an
 // *apperr.Error with CodePanic and the stack), e.g. for metrics or alerts.
 func WithErrorHandler(fn func(ctx context.Context, err error)) Option {
@@ -106,7 +95,7 @@ func WithErrorHandler(fn func(ctx context.Context, err error)) Option {
 
 // New returns a pool named name; its config section is workers.<name>.
 func New(name string, opts ...Option) *Pool {
-	p := &Pool{name: name, cfg: DefaultConfig(), log: logger.Default(), closing: make(chan struct{})}
+	p := &Pool{name: name, cfg: DefaultConfig(), closing: make(chan struct{})}
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -308,11 +297,11 @@ func (p *Pool) run(j job) {
 	if err == nil {
 		return
 	}
-	args := []any{"pool", p.name, "err", err}
+	args := []any{"module", p.name, "err", err}
 	if pe, ok := errors.AsType[*apperr.Error](err); ok && len(pe.Stack) > 0 {
 		args = append(args, "stack", string(pe.Stack)) // never in Error()
 	}
-	p.log.Error(ctx, "worker task failed", args...)
+	logger.Error(ctx, "worker task failed", args...)
 	if p.onError != nil {
 		p.onError(ctx, err)
 	}

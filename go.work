@@ -8,6 +8,7 @@ use (
 	./database/sqldb
 	./examples/chassis-demo
 	./examples/orders
+	./logger/fluentd
 	./messaging
 	./messaging/mqtt
 	./messaging/redisstream

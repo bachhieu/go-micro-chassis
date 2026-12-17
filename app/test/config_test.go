@@ -89,7 +89,7 @@ func TestLogging(t *testing.T) {
 			t.Errorf("log %q missing %q", out, want)
 		}
 	}
-	for _, unwanted := range []string{"env=", "meta.environment", "meta.node"} {
+	for _, unwanted := range []string{"env=", "meta.env", "meta.node"} {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("log %q has empty field %q", out, unwanted)
 		}

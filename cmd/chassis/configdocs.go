@@ -249,13 +249,19 @@ func (all configSources) keys(pkg string, s *configStruct, prefix string) []conf
 	var keys []configKey
 	for _, f := range s.node.Fields.List {
 		name, opts, _ := strings.Cut(fieldTag(f, "koanf"), ",")
-		if name == "-" || name == "" && opts != "squash" {
+		if name == "-" || name == "" && opts != "squash" && opts != "remain" {
 			continue
 		}
 		nested, in, suffix := all.resolve(pkg, s.file, f.Type)
 		if opts == "squash" {
 			if nested != nil {
 				keys = append(keys, all.keys(in, nested, prefix)...)
+			}
+			continue
+		}
+		if opts == "remain" { // a map whose keys are keys of the section itself
+			if nested != nil {
+				keys = append(keys, all.keys(in, nested, prefix+strings.TrimPrefix(suffix, ".")+".")...)
 			}
 			continue
 		}
@@ -287,8 +293,8 @@ func (all configSources) write(w io.Writer) {
 		roots := slices.DeleteFunc(slices.Clone(pkg.order), func(name string) bool { return pkg.structs[name].nested })
 		for _, name := range roots {
 			s := pkg.structs[name]
-			title := name
 			// With several structs it is not known which one the section is.
+			title := path[strings.LastIndex(path, "/")+1:] + "." + name
 			if pkg.section != "" && len(roots) == 1 {
 				title = pkg.section
 			}

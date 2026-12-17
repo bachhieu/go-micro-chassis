@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
@@ -84,6 +85,17 @@ func TestAddSource(t *testing.T) {
 	l.Info("x")
 	if _, ok := decode(t, buf)[0]["source"]; !ok {
 		t.Fatal("source missing with AddSource")
+	}
+}
+
+func TestDurationIsText(t *testing.T) {
+	t.Parallel()
+
+	l, buf := newLogger(t, logger.DefaultConfig())
+	l.Info("done", "duration", 525*time.Microsecond, slog.Group("retry", "wait", 2*time.Second))
+	rec := decode(t, buf)[0]
+	if retry, _ := rec["retry"].(map[string]any); rec["duration"] != "525µs" || retry["wait"] != "2s" {
+		t.Errorf("record = %v", rec)
 	}
 }
 

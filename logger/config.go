@@ -2,6 +2,9 @@ package logger
 
 import "errors"
 
+// DefaultSection is the config section Init reads when no section is given.
+const DefaultSection = "log"
+
 // Config is the logger's config section (by convention "log").
 type Config struct {
 	// Level is the minimum level: debug, info, warn or error.
@@ -18,17 +21,26 @@ type Config struct {
 	File FileConfig `koanf:"file"`
 	// Sampling keeps one in N records of high-volume messages.
 	Sampling SamplingConfig `koanf:"sampling"`
-	// Context chooses which context attributes (WithAttrs, the OpenTelemetry span) the
-	// console shows. The log file always gets all of them.
+	// Context chooses which context attributes the console format shows.
 	Context ContextConfig `koanf:"context"`
+	// Sinks holds one section per module that also sends the logs to a log
+	// server, such as logger/fluentd. Each reads its own; the logger only
+	// accepts the key. It may hold passwords: do not log it.
+	Sinks map[string]any `koanf:"sinks"`
 }
 
-// ContextConfig is the "context" part of the log section.
+// ContextConfig is the "context" part of the log section. It keeps the lines of
+// the console format short: the json and text formats, the log file and the
+// sinks always get every attribute.
+//
+// The context attributes are those that say where a record comes from: chassis,
+// service, version, env and instance of the process, the trace and span ID, and
+// what WithAttrs stored in the context.
 type ContextConfig struct {
-	// Enable adds every context attribute to console records.
+	// Enable shows all of them.
 	Enable bool `koanf:"enable"`
-	// Extend lists context attribute keys the console shows even when
-	// Enable is false, e.g. [request_id, trace_id].
+	// Extend lists those shown when Enable is false, such as
+	// [request_id, trace_id].
 	Extend []string `koanf:"extend"`
 }
 
@@ -48,13 +60,23 @@ type FileConfig struct {
 	Compress   bool   `koanf:"compress"`
 }
 
+// SamplingConfig keeps one record in Every for the listed messages, such as
+// access logs. Records at warn level or above are always kept.
+type SamplingConfig struct {
+	// Messages are the record messages to sample, e.g. "http request".
+	Messages []string `koanf:"messages"`
+	// Every keeps one record in Every; 0 or 1 keeps all.
+	Every int `koanf:"every" validate:"gte=0"`
+}
+
 // DefaultConfig returns the defaults used by Init: info level, JSON to
-// stdout, no file (when enabled: info level, JSON).
+// stdout, no file (when enabled: info level, JSON). The console format shows
+// only request_id of the context attributes.
 func DefaultConfig() Config {
 	return Config{
 		Level:   "info",
 		Format:  "json",
-		Context: ContextConfig{Enable: true},
+		Context: ContextConfig{Extend: []string{"request_id"}},
 		File: FileConfig{
 			Level:      "info",
 			Format:     "json",

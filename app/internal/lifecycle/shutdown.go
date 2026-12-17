@@ -13,7 +13,8 @@ import (
 // context once the shutdown deadline has passed.
 const stopGrace = time.Second
 
-// Stop stops the modules and ends the run. failure is the one Start or Wait
+// Stop stops the modules, after the drain delay if the app was asked to stop
+// while running, and ends the run. failure is the one Start or Wait
 // returned, if any. Stop returns it with the failures of the modules to
 // stop, as an *AggregateError, or nil when there is none. It closes the log
 // file after the last record.
@@ -21,7 +22,13 @@ func (l *Lifecycle) Stop(ctx context.Context, failure *apperr.Error) error {
 	started := l.State() == StateRunning
 	l.setState(StateStopping)
 	logger.Info(ctx, "app stopping")
-	errs := l.stopAll(context.WithoutCancel(ctx))
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), l.cfg.ShutdownTimeout)
+	defer cancel()
+	if started && failure == nil && l.cfg.DrainDelay > 0 {
+		logger.Info(ctx, "app draining: not ready, still serving", "drain_delay", l.cfg.DrainDelay)
+		time.Sleep(l.cfg.DrainDelay)
+	}
+	errs := l.stopAll(stopCtx)
 
 	if failure != nil {
 		if !started { // the modules were stopped to roll the startup back
@@ -50,11 +57,8 @@ func (l *Lifecycle) Stop(ctx context.Context, failure *apperr.Error) error {
 }
 
 // stopAll stops every initialized module in reverse order within the
-// shutdown timeout and returns the failures of required modules.
-func (l *Lifecycle) stopAll(base context.Context) []*apperr.Error {
-	ctx, cancel := context.WithTimeout(base, l.cfg.ShutdownTimeout)
-	defer cancel()
-
+// deadline of ctx and returns the failures of required modules.
+func (l *Lifecycle) stopAll(ctx context.Context) []*apperr.Error {
 	var errs []*apperr.Error
 	for _, m := range slices.Backward(l.modules) {
 		if !m.initialized {
@@ -75,7 +79,7 @@ func (l *Lifecycle) stopAll(base context.Context) []*apperr.Error {
 			if !failed {
 				l.setModuleState(m, moduleStopped)
 			}
-			logger.Info(ctx, "module stopped", "module", m.name, "took", took.Round(time.Microsecond))
+			logger.Info(ctx, "module stopped", "module", m.name, "duration", took.Round(time.Microsecond))
 			continue
 		}
 		l.setModuleState(m, moduleFailed)

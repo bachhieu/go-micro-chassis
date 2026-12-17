@@ -9,8 +9,7 @@ import (
 )
 
 // DefaultSection is the config section of the default manager. It holds one
-// entry per client under clients: sql.clients.master, sql.clients.replica,
-// ...
+// entry per client, keyed by its name: sql.master, sql.replica, ...
 const DefaultSection = "sql"
 
 // Drivers of ClientConfig.Driver.
@@ -27,8 +26,8 @@ var sqlDrivers = map[string]string{DriverPostgres: "pgx", DriverMySQL: "mysql"}
 // Config is the config section of a manager.
 type Config struct {
 	// Clients holds one entry per client, keyed by the name given to
-	// GetClient.
-	Clients map[string]ClientConfig `koanf:"clients"`
+	// GetClient. The names are the keys of the section itself.
+	Clients map[string]ClientConfig `koanf:",remain"`
 }
 
 // ClientConfig is the config of one client: a database/sql pool.
@@ -52,11 +51,14 @@ type ClientConfig struct {
 	ConnMaxIdleTime time.Duration `koanf:"conn_max_idle_time"`
 	// ConnectTimeout bounds the first ping in Init.
 	ConnectTimeout time.Duration `koanf:"connect_timeout"`
+	// SlowThreshold logs a statement that took this long or longer at warn
+	// level, with its text but not its arguments; 0 turns it off.
+	SlowThreshold time.Duration `koanf:"slow_threshold"`
 }
 
 // DefaultClientConfig returns the values a client gets for the keys its
 // section does not set: 10 open and 5 idle connections, a 30m lifetime, a
-// 5m idle time and a 5s connect timeout.
+// 5m idle time, a 5s connect timeout and a 400ms slow threshold.
 func DefaultClientConfig() ClientConfig {
 	return ClientConfig{
 		MaxOpenConns:    10,
@@ -64,6 +66,7 @@ func DefaultClientConfig() ClientConfig {
 		ConnMaxLifetime: 30 * time.Minute,
 		ConnMaxIdleTime: 5 * time.Minute,
 		ConnectTimeout:  5 * time.Second,
+		SlowThreshold:   400 * time.Millisecond,
 	}
 }
 
@@ -88,6 +91,9 @@ func (c ClientConfig) Validate() error {
 	}
 	if c.ConnectTimeout <= 0 {
 		errs = append(errs, errors.New("connect_timeout must be > 0"))
+	}
+	if c.SlowThreshold < 0 {
+		errs = append(errs, errors.New("slow_threshold must be >= 0"))
 	}
 	return errors.Join(errs...)
 }
@@ -115,7 +121,7 @@ func (c Config) Validate() error {
 // and an unknown key fails.
 func load(section string) (Config, error) {
 	var names struct {
-		Clients map[string]map[string]any `koanf:"clients"`
+		Clients map[string]any `koanf:",remain"`
 	}
 	if err := config.UnmarshalKey(section, &names); err != nil {
 		return Config{}, err
@@ -123,7 +129,7 @@ func load(section string) (Config, error) {
 	cfg := Config{Clients: make(map[string]ClientConfig, len(names.Clients))}
 	for name := range names.Clients {
 		c := DefaultClientConfig()
-		if err := config.UnmarshalKey(section+".clients."+name, &c); err != nil {
+		if err := config.UnmarshalKey(section+"."+name, &c); err != nil {
 			return Config{}, err
 		}
 		cfg.Clients[name] = c

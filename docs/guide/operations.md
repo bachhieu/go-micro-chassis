@@ -33,17 +33,18 @@ answers the status, since anyone can call it.
 
 ## Shutdown
 
-On SIGTERM readiness fails at once, then the modules stop in reverse order
-within `app.lifecycle.shutdown_timeout`. A second signal changes nothing: the
-timeout bounds the stop.
+On SIGTERM readiness fails at once, but the service still answers for
+`app.lifecycle.drain_delay` (5s). Then the modules stop in reverse order. The
+whole stop, the delay included, ends within `app.lifecycle.shutdown_timeout`
+(25s). A second signal changes nothing: the timeout bounds the stop.
 
 Kubernetes removes the pod from the Service at the same time as it sends
-SIGTERM, so a few requests can still arrive after the server has closed. A
-`preStop` sleep of some seconds avoids that. The chassis has no such delay
-itself. Then:
+SIGTERM, so requests still arrive for a few seconds. The delay answers them; a
+`preStop` sleep is not needed. See
+[ADR 0012](../adr/0012-drain-delay.md). Keep:
 
 ```text
-terminationGracePeriodSeconds > preStop + shutdown_timeout
+terminationGracePeriodSeconds > shutdown_timeout > drain_delay
 ```
 
 Otherwise Kubernetes kills the pod before the modules have stopped.

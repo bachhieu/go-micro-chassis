@@ -68,7 +68,6 @@ type Client struct {
 	name     string
 	cfg      Config
 	cfgSet   bool
-	log      logger.Logger
 	subs     []*subscription
 	procOpts []messaging.ProcessorOption
 	tp       trace.TracerProvider
@@ -103,15 +102,6 @@ func WithConfig(c Config) Option {
 	return func(cl *Client) { cl.cfg, cl.cfgSet = c, true }
 }
 
-// WithLogger sets the logger; the default is logger.Default().
-func WithLogger(l logger.Logger) Option {
-	return func(cl *Client) {
-		if l != nil {
-			cl.log = l
-		}
-	}
-}
-
 // WithSubscription subscribes to filter, which may hold the + and #
 // wildcards, and runs handler on its messages. Each subscription has its
 // own Concurrency handlers.
@@ -134,7 +124,7 @@ func WithPublisherTracing(tp trace.TracerProvider, prop propagation.TextMapPropa
 // New returns a client named name; its config section is mqtt.<name>.
 func New(name string, opts ...Option) *Client {
 	c := &Client{
-		name: name, cfg: DefaultConfig(), log: logger.Default(), startReturn: make(chan struct{}),
+		name: name, cfg: DefaultConfig(), startReturn: make(chan struct{}),
 	}
 	c.stopCtx, c.stopCancel = context.WithCancel(context.Background())
 	for _, opt := range opts {
@@ -173,7 +163,7 @@ func (c *Client) Init(ctx context.Context) error {
 			return fmt.Errorf("mqtt %s: subscription with an empty filter or a nil handler", c.name)
 		}
 		proc, err := messaging.NewProcessor(system, c.name, s.handler, cfg.ConsumerConfig,
-			append([]messaging.ProcessorOption{messaging.WithLogger(c.log)}, c.procOpts...)...)
+			c.procOpts...)
 		if err != nil {
 			return fmt.Errorf("mqtt %s: %w", c.name, err)
 		}
@@ -203,7 +193,7 @@ func (c *Client) Init(ctx context.Context) error {
 		}
 		return fmt.Errorf("mqtt %s: connect: %w", c.name, err)
 	}
-	c.log.Info(ctx, "mqtt connected", "module", c.name, "client_id", cfg.ClientID)
+	logger.Info(ctx, "mqtt connected", "module", c.name, "client_id", cfg.ClientID)
 	return nil
 }
 
@@ -244,19 +234,19 @@ func (c *Client) pahoConfig() (autopaho.ClientConfig, error) {
 		},
 		OnConnectionDown: func() bool {
 			c.connected.Store(false)
-			c.log.Warn(context.Background(), "mqtt connection lost, reconnecting", "module", c.name)
+			logger.Warn(context.Background(), "mqtt connection lost, reconnecting", "module", c.name)
 			return true
 		},
 		OnConnectError: func(err error) {
 			c.connectErr.Store(&err)
-			c.log.Warn(context.Background(), "mqtt connect failed", "module", c.name, "err", err)
+			logger.Warn(context.Background(), "mqtt connect failed", "module", c.name, "err", err)
 		},
 		ClientConfig: paho.ClientConfig{
 			ClientID:                   c.cfg.ClientID,
 			EnableManualAcknowledgment: len(c.subs) > 0,
 			OnPublishReceived:          []func(paho.PublishReceived) (bool, error){c.receive},
 			OnClientError: func(err error) {
-				c.log.Warn(context.Background(), "mqtt client error", "module", c.name, "err", err)
+				logger.Warn(context.Background(), "mqtt client error", "module", c.name, "err", err)
 			},
 		},
 	}
@@ -311,7 +301,7 @@ func (c *Client) subscribe(ctx context.Context) error {
 			return fmt.Errorf("mqtt %s: subscribe %s refused with reason code 0x%02x", c.name, opts[i].Topic, reason)
 		}
 	}
-	c.log.Info(ctx, "mqtt subscribed", "module", c.name, "filters", len(opts))
+	logger.Info(ctx, "mqtt subscribed", "module", c.name, "filters", len(opts))
 	return nil
 }
 
@@ -323,7 +313,7 @@ func (c *Client) resubscribe() {
 	c.mu.Unlock()
 	if err := c.subscribe(context.WithoutCancel(ctx)); err != nil {
 		c.connectErr.Store(&err)
-		c.log.Error(ctx, "mqtt resubscribe failed", "module", c.name, "err", err)
+		logger.Error(ctx, "mqtt resubscribe failed", "module", c.name, "err", err)
 	}
 }
 
@@ -378,13 +368,13 @@ func (c *Client) settle(ctx context.Context, msg *messaging.Message, outcome mes
 	case messaging.DeadLetter:
 		dl := c.subFor(msg).proc.DeadLetterMessage(msg, cause)
 		if err := c.publish(ctx, dl, max(c.cfg.QoS, 1)); err != nil {
-			c.log.Error(ctx, "dead letter publish failed: message not acknowledged",
+			logger.Error(ctx, "dead letter publish failed: message not acknowledged",
 				"module", c.name, "topic", msg.Topic, "message_id", msg.ID, "err", err)
 			return
 		}
 	}
 	if err := ref.client.Ack(ref.packet); err != nil {
-		c.log.Error(ctx, "mqtt ack failed", "module", c.name, "topic", msg.Topic, "message_id", msg.ID, "err", err)
+		logger.Error(ctx, "mqtt ack failed", "module", c.name, "topic", msg.Topic, "message_id", msg.ID, "err", err)
 	}
 }
 

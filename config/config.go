@@ -2,8 +2,9 @@
 // its own section (ADR 0006).
 //
 // The process-wide config is loaded by the first read, from the file given by
-// --config, else config.yaml when it exists, else it is empty. main has nothing
-// to call.
+// --config, else config.yaml when it exists, else it is empty. Environment
+// variables override it: APP_LOG__LEVEL=debug sets log.level. main has nothing to
+// call.
 //
 // Each module unmarshals its section into a typed struct whose current
 // field values act as defaults:
@@ -46,6 +47,8 @@ const (
 	tagName  = "koanf"
 	delim    = "."
 	envDelim = "__"
+
+	envPrefix = "APP" // of the variables that override the config of the process
 )
 
 // Errors returned (wrapped) by this package. Match them with errors.Is.
@@ -87,7 +90,7 @@ func New(opts ...Option) (*Config, error) {
 		}
 	}
 	if o.envSet {
-		if err := k.Load(envProvider(o.envPrefix, o.environ), nil); err != nil {
+		if err := k.Load(envProvider(o.envPrefix, o.envSections, o.environ), nil); err != nil {
 			return nil, fmt.Errorf("config: load environment: %w", err)
 		}
 	}
@@ -143,6 +146,7 @@ func (c *Config) unmarshalWithTag(key, tag string, out any) error {
 	if err != nil {
 		return fmt.Errorf("config: unmarshal %q: read defaults: %w", key, err)
 	}
+	defaults = withoutNilMaps(defaults)
 	for name := range defaults {
 		if !section.Exists(name) {
 			delete(defaults, name)
@@ -181,6 +185,22 @@ func (c *Config) unmarshalWithTag(key, tag string, out any) error {
 	}
 	rv.Elem().Set(result.Elem())
 	return nil
+}
+
+// withoutNilMaps returns a copy of m, and of the maps in it, without the nil
+// ones: koanf panics when it merges the section into a nil map.
+func withoutNilMaps(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if sub, ok := v.(map[string]any); ok {
+			if sub == nil {
+				continue
+			}
+			v = withoutNilMaps(sub)
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // Exists reports whether key is set by any source.

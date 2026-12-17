@@ -55,6 +55,8 @@ func hello(w http.ResponseWriter, r *http.Request) error {
 app:
   name: hello
   environment: dev
+  lifecycle:
+    drain_delay: 0s # stop at once on Ctrl+C; leave it out in production
 log:
   format: console
 servers:

@@ -1,13 +1,16 @@
+app:
+  lifecycle:
+    drain_delay: 0s # local runs stop at once; the default is 5s
+
 # Section read by redb.InstallClientManager(): one entry per client.
 redis:
-  clients:
-    cache:
-      addrs: ["127.0.0.1:6379"] # one address: single node; several or cluster: true: cluster
-      # master_name: mymaster # Sentinel: addrs are then the sentinels
-      password: ${env:ORDERS_REDIS_PASSWORD}
-      db: 0
-      pool_size: 0 # 0: go-redis default, 10 per GOMAXPROCS
-      dial_timeout: 1s
-      read_timeout: 3s
-      write_timeout: 3s
-      connect_timeout: 2s
+  cache:
+    addrs: ["127.0.0.1:6379"] # one address: single node; several or cluster: true: cluster
+    # master_name: mymaster # Sentinel: addrs are then the sentinels
+    password: ${env:ORDERS_REDIS_PASSWORD}
+    db: 0
+    pool_size: 0 # 0: go-redis default, 10 per GOMAXPROCS
+    dial_timeout: 1s
+    read_timeout: 3s
+    write_timeout: 3s
+    connect_timeout: 2s

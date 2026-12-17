@@ -11,15 +11,14 @@ import (
 )
 
 // DefaultSection is the config section of the default manager. It holds one
-// entry per client under clients: redis.clients.cache,
-// redis.clients.sessions, ...
+// entry per client, keyed by its name: redis.cache, redis.sessions, ...
 const DefaultSection = "redis"
 
 // Config is the config section of a manager.
 type Config struct {
 	// Clients holds one entry per client, keyed by the name given to
-	// GetClient.
-	Clients map[string]ClientConfig `koanf:"clients"`
+	// GetClient. The names are the keys of the section itself.
+	Clients map[string]ClientConfig `koanf:",remain"`
 }
 
 // ClientConfig is the config of one client. One address gives a single
@@ -128,7 +127,7 @@ func (c ClientConfig) options() *redis.UniversalOptions {
 // and an unknown key fails.
 func load(section string) (Config, error) {
 	var names struct {
-		Clients map[string]map[string]any `koanf:"clients"`
+		Clients map[string]any `koanf:",remain"`
 	}
 	if err := config.UnmarshalKey(section, &names); err != nil {
 		return Config{}, err
@@ -136,7 +135,7 @@ func load(section string) (Config, error) {
 	cfg := Config{Clients: make(map[string]ClientConfig, len(names.Clients))}
 	for name := range names.Clients {
 		c := DefaultClientConfig()
-		if err := config.UnmarshalKey(section+".clients."+name, &c); err != nil {
+		if err := config.UnmarshalKey(section+"."+name, &c); err != nil {
 			return Config{}, err
 		}
 		cfg.Clients[name] = c

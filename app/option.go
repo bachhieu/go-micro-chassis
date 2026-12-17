@@ -37,12 +37,24 @@ func WithTotalStartupTimeout(d time.Duration) Option {
 	}
 }
 
-// WithShutdownTimeout sets the total time all modules get to stop.
-// Non-positive values are ignored.
+// WithShutdownTimeout sets the total time of a shutdown: the drain delay, then
+// all modules stopping. Non-positive values are ignored.
 func WithShutdownTimeout(d time.Duration) Option {
 	return func(c *Config) {
 		if d > 0 {
 			c.Lifecycle.ShutdownTimeout = d
+		}
+	}
+}
+
+// WithDrainDelay sets how long the app still serves, not ready, once asked to
+// stop, so that load balancers stop sending requests first. It must be shorter
+// than the shutdown timeout. 0 stops at once, which suits tests; negative values
+// are ignored.
+func WithDrainDelay(d time.Duration) Option {
+	return func(c *Config) {
+		if d >= 0 {
+			c.Lifecycle.DrainDelay = d
 		}
 	}
 }

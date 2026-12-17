@@ -20,7 +20,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/admin"
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
-	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/observability"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
@@ -235,7 +234,6 @@ func TestIntegrationMetricsThroughAdmin(t *testing.T) {
 	adm := admin.New(running{},
 		admin.WithHandler("GET /metrics", obs.Handler()),
 		admin.WithConfig(admin.Config{Addr: "127.0.0.1:0"}),
-		admin.WithLogger(logger.Nop()),
 	)
 	// The main transport (api) last: it starts last and stops first.
 	stop := start(t, service, obs, transportModule{adm}, transportModule{api})

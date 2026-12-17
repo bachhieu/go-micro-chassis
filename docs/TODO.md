@@ -5,7 +5,7 @@ commit tương ứng.
 
 ## Developer experience
 
-- [ ] Làm banner khởi động đẹp hơn (`app/banner.go`).
+- [x] Làm banner khởi động đẹp hơn (`app/internal/banner`, `90064eb`).
 - [x] Hot reload: `make dev` (`.air.toml`).
 
 ## Config
@@ -41,7 +41,7 @@ commit tương ứng.
 
 ## Logging
 
-- [ ] Quy chuẩn log: xác định log những metric nào.
+- [x] Quy chuẩn log: log những gì, level nào, field nào (`docs/logging.md`, `4d46db9`).
 
 ## Sau phase cuối (Phase 7)
 

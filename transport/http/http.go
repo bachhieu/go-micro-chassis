@@ -26,6 +26,8 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/contract"
+	"github.com/bachhieu/go-micro-chassis/idempotency"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
 )
@@ -36,9 +38,9 @@ type Server struct {
 	name         string
 	addr         string // set by WithAddr: it wins over the config
 	cfg          Config
-	cfgSet       bool         // WithConfig was given: the section is not read
-	cors         *cors.Policy // built by Init; nil: CORS is off
-	noLog        bool         // WithoutAccessLog was given
+	cfgSet       bool               // WithConfig was given: the section is not read
+	cors         *cors.Policy       // built by Init; nil: CORS is off
+	idempotency  *idempotency.Guard // built by Init; nil: it is off
 	health       health.Prober
 	healthReport bool         // WithHealthReport was given
 	srv          *http.Server // built by Init
@@ -76,9 +78,13 @@ func (s *Server) Init(ctx context.Context) error {
 	if err != nil {
 		return s.wrap(err)
 	}
+	guard, err := idempotency.Load(ctx, s.name)
+	if err != nil {
+		return s.wrap(err)
+	}
 	appCfg, _ := app.ConfigFromContext(ctx)
 	cfg.Addr = cmp.Or(s.addr, cfg.Addr, appCfg.Addr, DefaultAddr)
-	s.cfg, s.cors = cfg, policy
+	s.cfg, s.cors, s.idempotency = cfg, policy, guard
 	s.srv = &http.Server{
 		Handler:           s.routes(),
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
@@ -111,7 +117,7 @@ func (s *Server) Serve(ctx context.Context, ready func()) error {
 	stop := context.AfterFunc(ctx, func() { _ = s.srv.Close() })
 	defer stop()
 
-	logger.Info(ctx, "http server listening", "server", s.name, "addr", ln.Addr().String())
+	logger.Info(ctx, "http server listening", "module", s.name, "addr", ln.Addr().String())
 	ready()
 	if err := s.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return s.wrap(err)
@@ -125,7 +131,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.srv == nil {
 		return nil
 	}
-	logger.Info(ctx, "http server draining", "server", s.name)
+	logger.Info(ctx, "http server draining", "module", s.name)
 	if err := s.srv.Shutdown(ctx); err != nil {
 		_ = s.srv.Close()
 		return s.wrap(err)
@@ -154,13 +160,15 @@ func (s *Server) routes() http.Handler {
 	// Request ID, then the span (traceparent in, server span out), then the
 	// access log (which logs the trace ID), then panic recovery, so a panic
 	// is a 500 in the log and in the span.
-	h := Recover(s.handler)
+	h := s.handler
+	if s.idempotency != nil {
+		h = idempotent(h, s.idempotency)
+	}
+	h = Recover(h)
 	if s.cors != nil {
 		h = corsHeaders(s.cors, h)
 	}
-	if !s.noLog {
-		h = AccessLog(h)
-	}
+	h = AccessLog(h, contract.AccessLog{Enabled: s.cfg.AccessLog, SlowThreshold: s.cfg.SlowThreshold})
 	h = otelhttp.NewHandler(h, s.name)
 	h = RequestID(h)
 	if s.health == nil {

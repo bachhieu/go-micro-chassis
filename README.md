@@ -34,50 +34,58 @@ Kubernetes, a service mesh or an API gateway.
 ## Usage
 
 ```go
-package main
-
-import (
-	"errors"
-	"net/http"
-	"os"
-
-	chassis "github.com/bachhieu/go-micro-chassis"
-	"github.com/bachhieu/go-micro-chassis/app"
-	"github.com/bachhieu/go-micro-chassis/database/redb"
-	"github.com/bachhieu/go-micro-chassis/database/sqldb"
-	"github.com/bachhieu/go-micro-chassis/transport"
-	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
-)
-
 func main() {
-	// Loads --config, else config.yaml, and sets the logger. Each module
-	// reads its own section.
-	a := app.Instance(app.WithName("orders"))
+	// Loads --config, else config.yaml, and sets up the logger.
+	a := app.Instance(app.WithName("orders"), app.WithVersion(version))
+	defer logger.Close()
 
-	db, dbErr := sqldb.InstallClientManager()
-	cache, cacheErr := redb.InstallClientManager()
-	// Infrastructure first. Without the cache the service runs degraded.
-	if err := errors.Join(dbErr, cacheErr, a.Register(db), a.RegisterOptional(cache)); err != nil {
-		os.Exit(1)
+	db, err := sqldb.InstallClientManager() // section sql
+	if err != nil {
+		panic(err)
 	}
+	cache, err := redb.InstallClientManager() // section redis
+	if err != nil {
+		panic(err)
+	}
+	_ = a.Register(db)            // required: the service stops without it
+	_ = a.RegisterOptional(cache) // optional: the service runs degraded
 
-	// The API starts last, stops first and runs until SIGINT or SIGTERM.
-	api := httpserver.New(http.NewServeMux(), httpserver.WithHealth(a))
-	if err := chassis.New(a, transport.New(api)).Serve(); err != nil {
+	// Transports start after the modules, stop before them, and run until
+	// SIGINT or SIGTERM.
+	api := transport.New(httpserver.New(routes(), httpserver.WithHealth(a)))
+	if err := chassis.New(a, api).Serve(); err != nil {
 		os.Exit(1)
 	}
 }
+
+func routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /orders/{id}", httpserver.HandlerFunc(getOrder))
+	return mux
+}
+
+func getOrder(w http.ResponseWriter, r *http.Request) error {
+	db, err := sqldb.GetClient("master") // section sql.master
+	if err != nil {
+		return err
+	}
+	// ... query db with r.Context()
+	return httpserver.OK(w, order)
+}
 ```
 
-The [quick start](docs/guide/quick-start.md) builds a first service step by
-step.
+[`examples/serve`](examples/serve) is the smallest service,
+[`examples/chassis-demo`](examples/chassis-demo) one that uses every part.
+[`config.yaml`](config.yaml) documents every config key. The
+[quick start](docs/guide/quick-start.md) builds a first service step by step.
 
 ## Documentation
 
 - [Guide](docs/guide/README.md): quick start, concepts, recipes, testing,
   operations, security, adoption, releasing
 - [Config reference](docs/reference/config.md)
-- [Architecture & roadmap](docs/architecture-plan.html)
+- [Architecture, as built](docs/architecture.html) and the [original plan](docs/architecture-plan.html)
+- [Logging](docs/logging.md) and [metrics](docs/metrics.md) conventions
 - [Architecture decision records](docs/adr/)
 - [Coding conventions](.agents/context/go-style.md) and [testing](.agents/context/testing.md)
 - [Contributing](CONTRIBUTING.md)

@@ -78,7 +78,7 @@ func TestResponses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			logs.Reset()
 			rec := httptest.NewRecorder()
-			New(tt.handler, WithoutAccessLog()).routes().ServeHTTP(rec,
+			New(tt.handler, WithConfig(Config{})).routes().ServeHTTP(rec,
 				httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/?page=2&limit=101", nil))
 			if rec.Code != tt.status || rec.Body.String() != tt.body {
 				t.Errorf("got  %d %s\nwant %d %s", rec.Code, rec.Body, tt.status, tt.body)
@@ -134,5 +134,45 @@ func TestCORS(t *testing.T) {
 	cfg.CORS.AllowOrigins = []string{"admin.example.com"}
 	if err := New(nil, WithConfig(cfg)).Init(context.Background()); err == nil {
 		t.Error("Init accepted an origin without a scheme")
+	}
+}
+
+// TestErrorOfCanceledRequest replaces the logger of the process: not parallel.
+func TestErrorOfCanceledRequest(t *testing.T) {
+	var logs bytes.Buffer
+	useLogger(t, slog.New(slog.NewTextHandler(&logs, nil)))
+
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	tests := map[string]struct {
+		ctx    context.Context
+		err    error
+		status int
+		level  string // of the access log
+		logged bool   // the cause
+	}{
+		"client gone":                {gone, context.Canceled, 499, "INFO", false},
+		"client gone, another error": {gone, errors.New("disk full"), 500, "ERROR", true},
+		"canceled by the service":    {context.Background(), context.Canceled, 500, "ERROR", true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			logs.Reset()
+			h := AccessLog(HandlerFunc(func(http.ResponseWriter, *http.Request) error {
+				return fmt.Errorf("query: %w", tt.err)
+			}), contract.AccessLog{Enabled: true})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(tt.ctx, http.MethodGet, "/", nil))
+
+			if rec.Code != tt.status {
+				t.Errorf("status = %d, want %d", rec.Code, tt.status)
+			}
+			if got := strings.Contains(logs.String(), `msg="http request failed"`); got != tt.logged {
+				t.Errorf("cause logged = %v, want %v:\n%s", got, tt.logged, logs.String())
+			}
+			if !strings.Contains(logs.String(), "level="+tt.level+` msg="http request" `) {
+				t.Errorf("access log is not %s:\n%s", tt.level, logs.String())
+			}
+		})
 	}
 }

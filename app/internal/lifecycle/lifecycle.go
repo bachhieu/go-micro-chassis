@@ -151,6 +151,8 @@ func (l *Lifecycle) Health(ctx context.Context) health.Report {
 	}
 
 	results := slices.Clone(l.checks.Run(ctx))
+	// A module that failed while running still has its check: report it once.
+	results = slices.DeleteFunc(results, func(r health.Result) bool { return slices.Contains(degraded, r.Name) })
 	for _, name := range degraded {
 		results = append(results, health.Result{Name: name, Status: health.StatusUnhealthy, Optional: true})
 	}

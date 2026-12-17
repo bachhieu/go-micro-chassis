@@ -14,7 +14,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/bachhieu/go-micro-chassis/chassistest"
-	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/messaging"
 	"github.com/bachhieu/go-micro-chassis/messaging/redisstream"
 	"github.com/bachhieu/go-micro-chassis/resilience/retry"
@@ -91,7 +90,7 @@ func start(t *testing.T, c *redisstream.Consumer) func() error {
 func (f *fixture) run(cfg redisstream.Config, h messaging.Handler) func() error {
 	f.t.Helper()
 	c := redisstream.NewConsumer("events", h, redisstream.WithConfig(cfg),
-		redisstream.WithClient(f.client), redisstream.WithLogger(logger.Nop()))
+		redisstream.WithClient(f.client))
 	return start(f.t, c)
 }
 
@@ -307,7 +306,7 @@ func TestIntegrationReportsBacklog(t *testing.T) {
 		case <-ctx.Done():
 		}
 		return nil
-	}, redisstream.WithConfig(cfg), redisstream.WithClient(f.client), redisstream.WithLogger(logger.Nop()),
+	}, redisstream.WithConfig(cfg), redisstream.WithClient(f.client),
 		redisstream.WithProcessorOptions(messaging.WithMeterProvider(metrics.Provider)))
 	stop := start(t, c)
 	<-started

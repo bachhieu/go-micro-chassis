@@ -147,7 +147,8 @@ func (a *App) Run(ctx context.Context) error {
 // called.
 //
 // The modules get the app's shutdown timeout, not ctx: ctx only bounds how
-// long this call waits.
+// long this call waits. That timeout starts with the drain delay, during which
+// the app still serves but is not ready.
 func (a *App) Shutdown(ctx context.Context) error {
 	if !a.lifecycle.Cancel() {
 		return apperr.ErrNotRunning

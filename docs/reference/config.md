@@ -2,6 +2,36 @@
 
 <!-- Written by "chassis config docs". Do not edit. -->
 
+## `fluentd.Config`
+
+`github.com/bachhieu/go-micro-chassis/logger/fluentd.Config`: Config is the config section of the module, log.sinks.fluentd.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `addr` | `string` |  | Addr is the host:port of the forward input. |
+| `tag` | `string` |  | Tag routes the records in Fluentd. Empty means the service name (app.name), then "app". |
+| `tls` | `bool` |  | TLS connects with TLS and verifies the certificate of the server. |
+| `timeout` | `duration` |  | Timeout bounds the connection and each write. |
+| `queue_size` | `int` |  | QueueSize is how many records wait to be sent. A record logged while the queue is full is dropped: logging never blocks the service. |
+| `batch_size` | `int` |  | BatchSize is the most records sent at once. |
+| `flush_interval` | `duration` |  | FlushInterval is how long a record waits for others to fill its batch. |
+
+## `loki.Config`
+
+`github.com/bachhieu/go-micro-chassis/logger/loki.Config`: Config is the config section of the module, log.sinks.loki.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `url` | `string` |  | URL is the address of Loki, such as http://loki:3100. Required. |
+| `labels` | `map[string]string` |  | Labels are added to those of every stream: service, env and level. Keep to values that rarely change, never an ID: each set of values is a stream of its own in Loki. |
+| `tenant_id` | `string` |  | TenantID is the X-Scope-OrgID header of a multi-tenant Loki. |
+| `username` | `string` |  | Username and Password turn on basic authentication. |
+| `password` | `secret` |  |  |
+| `timeout` | `duration` |  | Timeout bounds one push. |
+| `queue_size` | `int` |  | QueueSize is how many records wait to be sent. A record logged while the queue is full is dropped: logging never blocks the service. |
+| `batch_size` | `int` |  | BatchSize is the most records sent at once. |
+| `flush_interval` | `duration` |  | FlushInterval is how long a record waits for others to fill its batch. |
+
 ## `app`
 
 `github.com/bachhieu/go-micro-chassis/app.Config`: Config is the "app" config section: who this service instance is, where it runs and, in Lifecycle, how it runs its modules.
@@ -20,7 +50,8 @@
 | `instance_id` | `string` |  | InstanceID identifies this process among the instances of the service. It is never empty once resolved by the app. |
 | `lifecycle.startup_timeout` | `duration` | `gt=0` | StartupTimeout is the time each module gets for Validate, for Init and for Start to call ready. |
 | `lifecycle.total_startup_timeout` | `duration` | `gte=0` | TotalStartupTimeout limits the whole startup; 0 means no limit. |
-| `lifecycle.shutdown_timeout` | `duration` | `gt=0` | ShutdownTimeout is the total time all modules get to stop. |
+| `lifecycle.shutdown_timeout` | `duration` | `gt=0` | ShutdownTimeout is the total time of a shutdown: DrainDelay, then all modules stopping. |
+| `lifecycle.drain_delay` | `duration` | `gte=0` | DrainDelay is how long the app still serves, not ready, once asked to stop: load balancers need that time to stop sending requests (ADR 0012). It must be shorter than ShutdownTimeout; 0 stops at once. |
 | `lifecycle.health_timeout` | `duration` | `gt=0` | HealthTimeout is the time each module health check may take. |
 | `lifecycle.health_cache_ttl` | `duration` | `gte=0` | HealthCacheTTL is how long health results are reused; 0 disables the cache. |
 | `lifecycle.optional_retry.enabled` | `bool` |  |  |
@@ -52,6 +83,22 @@
 | `retry.max_elapsed` | `duration` |  | MaxElapsed bounds the total time spent, waits included; 0 leaves only the deadline of the context. |
 | `dead_letter` | `string` |  | DeadLetter is the stream or topic that gets the messages the handler gave up on. Empty drops them, with an error log: set it in production. |
 
+## `idempotency`
+
+`github.com/bachhieu/go-micro-chassis/idempotency.Config`: Config is the config section idempotency. Durations are strings such as "24h" in the file.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `enabled` | `bool` |  | Enabled puts the check into the HTTP and Fiber servers. It is off by default. |
+| `redis_client` | `string` |  | RedisClient is the name of the redb client that keeps the keys. Empty keeps them in the memory of the process: only for a service with one replica, and a restart loses them. |
+| `memory_max_bytes` | `int` |  | MemoryMaxBytes bounds the keys and responses kept in memory. Past it, new keys are refused as when Redis is down. |
+| `caller_headers` | `[]string` |  | CallerHeaders are the request headers that tell who calls. A retry must send the same ones, so that nobody gets the response of another caller: the stored response is sent before the service authenticates the request. |
+| `routes.required` | `[]string` |  | Required routes refuse a request without a key (400), and every request while the store fails (503). |
+| `routes.optional` | `[]string` |  | Optional routes run the handler without the check when the request has no key, or while the store fails, which is logged. |
+| `ttl` | `duration` |  | TTL is how long a response is kept, so how late a client may retry, for the routes that do not set their own. |
+| `lock_ttl` | `duration` |  | LockTTL is how long a key stays taken when the process dies while the handler runs. It must be longer than the slowest handler: past it, a retry runs the handler a second time. |
+| `key_prefix` | `string` |  | KeyPrefix starts every key in the store. Services that share a store need different ones. |
+
 ## `log`
 
 `github.com/bachhieu/go-micro-chassis/logger.Config`: Config is the logger's config section (by convention "log").
@@ -72,8 +119,9 @@
 | `file.compress` | `bool` |  |  |
 | `sampling.messages` | `[]string` |  | Messages are the record messages to sample, e.g. "http request". |
 | `sampling.every` | `int` | `gte=0` | Every keeps one record in Every; 0 or 1 keeps all. |
-| `context.enable` | `bool` |  | Enable adds every context attribute to console records. |
-| `context.extend` | `[]string` |  | Extend lists context attribute keys the console shows even when Enable is false, e.g. [request_id, trace_id]. |
+| `context.enable` | `bool` |  | Enable shows all of them. |
+| `context.extend` | `[]string` |  | Extend lists those shown when Enable is false, such as [request_id, trace_id]. |
+| `sinks` | `map[string]any` |  | Sinks holds one section per module that also sends the logs to a log server, such as logger/fluentd. Each reads its own; the logger only accepts the key. It may hold passwords: do not log it. |
 
 ## `mqtt.<name>`
 
@@ -125,18 +173,18 @@
 
 | Key | Type | Rules | Description |
 | --- | --- | --- | --- |
-| `clients.<name>.addrs` | `[]string` |  | Addrs are host:port addresses of the node, the cluster nodes or the sentinels. |
-| `clients.<name>.cluster` | `bool` |  | Cluster uses a cluster client even with a single address. |
-| `clients.<name>.master_name` | `string` |  | MasterName is the Sentinel master name; set it to use Sentinel. |
-| `clients.<name>.username` | `string` |  | Username is the ACL user; empty means "default". |
-| `clients.<name>.password` | `secret` |  | Password is the ACL or requirepass password; give it as a reference such as ${env:REDIS_PASSWORD}. |
-| `clients.<name>.db` | `int` |  | DB is the database number of a single node or Sentinel client. |
-| `clients.<name>.pool_size` | `int` |  | PoolSize is the maximum number of connections per node; 0 means go-redis' default, 10 per GOMAXPROCS. |
-| `clients.<name>.min_idle_conns` | `int` |  | MinIdleConns keeps this many idle connections open per node. |
-| `clients.<name>.dial_timeout` | `duration` |  | DialTimeout bounds opening a connection. |
-| `clients.<name>.read_timeout` | `duration` |  | ReadTimeout and WriteTimeout bound one socket read or write. |
-| `clients.<name>.write_timeout` | `duration` |  |  |
-| `clients.<name>.connect_timeout` | `duration` |  | ConnectTimeout bounds the first ping in Init. |
+| `<name>.addrs` | `[]string` |  | Addrs are host:port addresses of the node, the cluster nodes or the sentinels. |
+| `<name>.cluster` | `bool` |  | Cluster uses a cluster client even with a single address. |
+| `<name>.master_name` | `string` |  | MasterName is the Sentinel master name; set it to use Sentinel. |
+| `<name>.username` | `string` |  | Username is the ACL user; empty means "default". |
+| `<name>.password` | `secret` |  | Password is the ACL or requirepass password; give it as a reference such as ${env:REDIS_PASSWORD}. |
+| `<name>.db` | `int` |  | DB is the database number of a single node or Sentinel client. |
+| `<name>.pool_size` | `int` |  | PoolSize is the maximum number of connections per node; 0 means go-redis' default, 10 per GOMAXPROCS. |
+| `<name>.min_idle_conns` | `int` |  | MinIdleConns keeps this many idle connections open per node. |
+| `<name>.dial_timeout` | `duration` |  | DialTimeout bounds opening a connection. |
+| `<name>.read_timeout` | `duration` |  | ReadTimeout and WriteTimeout bound one socket read or write. |
+| `<name>.write_timeout` | `duration` |  |  |
+| `<name>.connect_timeout` | `duration` |  | ConnectTimeout bounds the first ping in Init. |
 
 ## `schedulers.<name>`
 
@@ -165,8 +213,10 @@
 
 | Key | Type | Rules | Description |
 | --- | --- | --- | --- |
-| `addr` | `string` |  | Addr is the listen address, such as ":9090". |
+| `addr` | `string` |  | Addr is the listen address, such as ":50051". |
 | `reflection` | `bool` |  | Reflection registers the reflection service (grpcurl, ...). Enable it only where clients may list the API, such as dev. |
+| `access_log` | `bool` |  | AccessLog logs one line per call. It is on by default. |
+| `slow_threshold` | `duration` |  | SlowThreshold logs a unary call that took this long or longer at warn level, also when AccessLog is false. The default is 1s; 0 turns it off. A stream is never slow: it lives as long as its client wants. |
 
 ## `servers.<name>`
 
@@ -174,11 +224,13 @@
 
 | Key | Type | Rules | Description |
 | --- | --- | --- | --- |
-| `addr` | `string` |  | Addr is the listen address, such as ":5000". Empty means app.addr, then DefaultAddr. |
+| `addr` | `string` |  | Addr is the listen address, such as ":3000". Empty means app.addr, then DefaultAddr. |
 | `read_header_timeout` | `duration` |  | ReadHeaderTimeout bounds reading the request headers. |
 | `read_timeout` | `duration` |  | ReadTimeout bounds reading the whole request, body included. |
 | `write_timeout` | `duration` |  | WriteTimeout bounds writing the response. |
 | `idle_timeout` | `duration` |  | IdleTimeout bounds how long a keep-alive connection waits for the next request. |
+| `access_log` | `bool` |  | AccessLog logs one line per request. It is on by default. |
+| `slow_threshold` | `duration` |  | SlowThreshold logs a request that took this long or longer at warn level, also when AccessLog is false. The default is 1s; 0 turns it off. |
 | `cors.allow_origins` | `[]string` |  | AllowOrigins are the origins that may call the server, such as "https://admin.example.com", or "*" for all of them. |
 | `cors.allow_methods` | `[]string` |  | AllowMethods are the methods they may use. |
 | `cors.allow_headers` | `[]string` |  | AllowHeaders are the request headers they may send. |
@@ -192,13 +244,14 @@
 
 | Key | Type | Rules | Description |
 | --- | --- | --- | --- |
-| `clients.<name>.driver` | `string` |  | Driver is the database: DriverPostgres or DriverMySQL. |
-| `clients.<name>.dsn` | `secret` |  | DSN is the connection string in the driver's format: postgres://user:pass@host:5432/db (or key=value) for postgres, user:pass@tcp(host:3306)/db?parseTime=true for mysql. It holds the password, so it is a config.Secret; give it as a reference such as ${env:ORDERS_DB_DSN}. |
-| `clients.<name>.max_open_conns` | `int` |  | MaxOpenConns limits open connections; 0 means no limit. |
-| `clients.<name>.max_idle_conns` | `int` |  | MaxIdleConns limits idle connections kept in the pool; 0 keeps none. |
-| `clients.<name>.conn_max_lifetime` | `duration` |  | ConnMaxLifetime closes connections older than this; 0 means no limit. |
-| `clients.<name>.conn_max_idle_time` | `duration` |  | ConnMaxIdleTime closes connections idle longer than this; 0 means no limit. |
-| `clients.<name>.connect_timeout` | `duration` |  | ConnectTimeout bounds the first ping in Init. |
+| `<name>.driver` | `string` |  | Driver is the database: DriverPostgres or DriverMySQL. |
+| `<name>.dsn` | `secret` |  | DSN is the connection string in the driver's format: postgres://user:pass@host:5432/db (or key=value) for postgres, user:pass@tcp(host:3306)/db?parseTime=true for mysql. It holds the password, so it is a config.Secret; give it as a reference such as ${env:ORDERS_DB_DSN}. |
+| `<name>.max_open_conns` | `int` |  | MaxOpenConns limits open connections; 0 means no limit. |
+| `<name>.max_idle_conns` | `int` |  | MaxIdleConns limits idle connections kept in the pool; 0 keeps none. |
+| `<name>.conn_max_lifetime` | `duration` |  | ConnMaxLifetime closes connections older than this; 0 means no limit. |
+| `<name>.conn_max_idle_time` | `duration` |  | ConnMaxIdleTime closes connections idle longer than this; 0 means no limit. |
+| `<name>.connect_timeout` | `duration` |  | ConnectTimeout bounds the first ping in Init. |
+| `<name>.slow_threshold` | `duration` |  | SlowThreshold logs a statement that took this long or longer at warn level, with its text but not its arguments; 0 turns it off. |
 
 ## `workers.<name>`
 

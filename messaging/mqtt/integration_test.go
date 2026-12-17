@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/messaging"
 	"github.com/bachhieu/go-micro-chassis/messaging/mqtt"
 	"github.com/bachhieu/go-micro-chassis/resilience/retry"
@@ -61,7 +60,7 @@ func start(t *testing.T, c *mqtt.Client) func() error {
 }
 
 func newClient(cfg mqtt.Config, opts ...mqtt.Option) *mqtt.Client {
-	return mqtt.New("it", append([]mqtt.Option{mqtt.WithConfig(cfg), mqtt.WithLogger(logger.Nop())}, opts...)...)
+	return mqtt.New("it", append([]mqtt.Option{mqtt.WithConfig(cfg)}, opts...)...)
 }
 
 type inbox struct {

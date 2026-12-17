@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -246,7 +248,7 @@ func TestRecover(t *testing.T) {
 	useLogger(t, slog.New(slog.NewTextHandler(&logs, nil)))
 	h := RequestID(AccessLog(Recover(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom")
-	}))))
+	})), contract.AccessLog{Enabled: true}))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil))
 
@@ -371,7 +373,6 @@ func TestTracing(t *testing.T) {
 	var logs bytes.Buffer
 	cfg := logger.DefaultConfig()
 	cfg.Format = "json"
-	cfg.Context.Enable = true
 	log, closeLog, err := logger.NewSlog(cfg, logger.WithStdout(&logs))
 	if err != nil {
 		t.Fatal(err)
@@ -404,4 +405,53 @@ func TestTracing(t *testing.T) {
 	if !strings.Contains(logs.String(), `"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"`) {
 		t.Errorf("access log misses the trace ID:\n%s", logs.String())
 	}
+}
+
+// TestAccessLogConfig replaces the package config instance: not parallel.
+func TestAccessLogConfig(t *testing.T) {
+	for value, want := range map[any]bool{nil: true, true: true, false: false} {
+		t.Run(fmt.Sprint(value), func(t *testing.T) {
+			section := map[string]any{}
+			if value != nil {
+				section["servers.http.access_log"] = value
+			}
+			c, err := config.New(config.WithOverrides(section))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(config.ReplaceCfg(c))
+			var logs bytes.Buffer
+			useLogger(t, slog.New(slog.NewTextHandler(&logs, nil)))
+
+			s := New(nil)
+			if err := s.Init(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			s.routes().ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orders/1", nil))
+			if got := strings.Contains(logs.String(), "path=/orders/1"); got != want {
+				t.Errorf("access log = %v, want %v:\n%s", got, want, logs.String())
+			}
+		})
+	}
+}
+
+func TestSlowRequestIsLogged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		useLogger(t, slog.New(slog.NewTextHandler(&logs, nil)))
+		cfg := DefaultConfig()
+		cfg.AccessLog = false
+		h := New(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/slow" {
+				time.Sleep(cfg.SlowThreshold)
+			}
+		}), WithConfig(cfg)).routes()
+
+		for _, path := range []string{"/fast", "/slow"} {
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
+		}
+		if out := logs.String(); strings.Contains(out, "/fast") || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "path=/slow status=200 bytes=0 duration=1s") {
+			t.Errorf("want only the slow request:\n%s", out)
+		}
+	})
 }

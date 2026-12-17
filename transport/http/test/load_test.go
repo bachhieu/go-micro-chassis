@@ -57,7 +57,7 @@ func TestShutdownUnderLoad(t *testing.T) {
 		_, _ = io.WriteString(w, "done")
 	}), httpserver.WithConfig(httpserver.DefaultConfig()), httpserver.WithAddr("127.0.0.1:0"))
 
-	a := app.Instance(app.WithShutdownTimeout(10 * time.Second))
+	a := app.Instance(app.WithShutdownTimeout(10*time.Second), app.WithDrainDelay(0))
 	if err := a.Register(db, transport.New(srv)); err != nil {
 		t.Fatal(err)
 	}

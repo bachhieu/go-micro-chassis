@@ -1,8 +1,11 @@
 package scheduler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,7 +24,7 @@ import (
 func TestMain(m *testing.M) { chassistest.VerifyTestMain(m) }
 
 func newScheduler(opts ...scheduler.Option) *scheduler.Scheduler {
-	return scheduler.New("jobs", append([]scheduler.Option{scheduler.WithLogger(logger.Nop()), scheduler.WithConfig(scheduler.Config{})}, opts...)...)
+	return scheduler.New("jobs", append([]scheduler.Option{scheduler.WithConfig(scheduler.Config{})}, opts...)...)
 }
 
 // start initializes and starts s, and returns a function that stops it with
@@ -180,6 +183,32 @@ func TestTimeoutAndPanic(t *testing.T) {
 	})
 }
 
+// TestFailureLogNamesTheJob replaces the logger of the process, so it is not
+// parallel. The console hides what comes from the context.
+func TestFailureLogNamesTheJob(t *testing.T) {
+	var out bytes.Buffer
+	cfg := logger.DefaultConfig()
+	cfg.Format = "console"
+	l, _, err := logger.NewSlog(cfg, logger.WithStdout(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := slog.Default()
+	logger.SetDefault(l)
+	t.Cleanup(func() { logger.SetDefault(prev) })
+
+	synctest.Test(t, func(t *testing.T) {
+		s := newScheduler()
+		_ = s.Add("report", "@every 1m", func(context.Context) error { return errors.New("boom") })
+		stop := start(t, s)
+		advance(time.Minute)
+		_ = stop(context.Background())
+	})
+	if !strings.Contains(out.String(), "scheduled job failed") || !strings.Contains(out.String(), "module=jobs job=report err=boom") {
+		t.Errorf("logs = %s", out.String())
+	}
+}
+
 func TestStopWaitsForRunningJob(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -269,7 +298,7 @@ func TestSchedulerInApp(t *testing.T) {
 		var n atomic.Int32
 		s := newScheduler()
 		_ = s.Add("tick", "@every 1s", func(context.Context) error { n.Add(1); return nil })
-		a := app.Instance()
+		a := app.Instance(app.WithDrainDelay(0))
 		_ = a.Register(s)
 		stop := chassistest.Start(t, a)
 

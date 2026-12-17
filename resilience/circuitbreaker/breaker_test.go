@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/resilience/circuitbreaker"
 )
 
@@ -15,7 +14,7 @@ var errDown = errors.New("down")
 func newBreaker(t *testing.T, opts ...circuitbreaker.Option) *circuitbreaker.Breaker {
 	t.Helper()
 	cfg := circuitbreaker.Config{FailureThreshold: 2, OpenTimeout: 20 * time.Millisecond, HalfOpenRequests: 1}
-	cb, err := circuitbreaker.New("dep", cfg, append([]circuitbreaker.Option{circuitbreaker.WithLogger(logger.Nop())}, opts...)...)
+	cb, err := circuitbreaker.New("dep", cfg, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

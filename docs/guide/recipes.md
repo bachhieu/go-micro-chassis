@@ -2,8 +2,9 @@
 
 ## Stop without losing work
 
-Nothing to write: `Serve` turns SIGTERM into a graceful stop. The public API
-stops first and answers the requests in flight, then the worker pools run
+Nothing to write: `Serve` turns SIGTERM into a graceful stop. The service
+still answers for `app.lifecycle.drain_delay`. Then the public API stops first
+and answers the requests in flight, then the worker pools run
 their queue (`drain: true`), then the databases close. Everything shares
 `app.lifecycle.shutdown_timeout`.
 

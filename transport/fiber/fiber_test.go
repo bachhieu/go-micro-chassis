@@ -26,7 +26,7 @@ import (
 
 func TestMain(m *testing.M) {
 	// The first call sets the options of the app, and every request makes one.
-	app.Instance(app.WithHealthCacheTTL(0))
+	app.Instance(app.WithHealthCacheTTL(0), app.WithDrainDelay(0))
 	// The default handler of slog cannot be restored once replaced: start
 	// from another one, which also keeps the output quiet.
 	logger.SetDefault(slog.New(slog.DiscardHandler))
@@ -205,6 +205,15 @@ func TestInitRejectsBadConfig(t *testing.T) {
 	}
 }
 
+func TestServeLogsItsAddress(t *testing.T) {
+	logs := recordLogs(t)
+	s, _ := start(t, nil, nil)
+	got := logs.String()
+	if !strings.Contains(got, "fiber server listening") || !strings.Contains(got, "addr="+s.Addr()) {
+		t.Errorf("logs = %s", got)
+	}
+}
+
 func TestServeOnUsedPortIsNotReady(t *testing.T) {
 	ln := listen(t)
 	defer ln.Close()
@@ -257,7 +266,7 @@ func TestShutdownDrainsInFlight(t *testing.T) {
 
 // TestHealth runs the App of the process, which runs once.
 func TestHealth(t *testing.T) {
-	a := app.Instance()
+	a := app.Instance(app.WithDrainDelay(0))
 	if a.Started() {
 		t.Skip("the app of the process has already run")
 	}

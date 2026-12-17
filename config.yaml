@@ -4,6 +4,9 @@
 # another one. examples/orders has its own manifest,
 # examples/orders/config.yaml.
 #
+# An environment variable overrides a key: APP_LOG__LEVEL=debug sets log.level
+# ("__" goes one level down; a key with "-" cannot be set this way).
+#
 # A key that no module reads is ignored: check the spelling. Durations are strings such as "5s", "1m30s".
 
 # ---------------------------------------------------------------------------
@@ -27,7 +30,11 @@ app:
   lifecycle: # how the app runs its modules; the options (app.WithStartupTimeout, ...) win over it
     startup_timeout: 30s # per module and step: Validate, Init, Start until ready
     total_startup_timeout: 0s # whole startup; 0: no limit
-    shutdown_timeout: 30s # all modules together
+    shutdown_timeout: 25s # whole shutdown: drain_delay, then all modules; keep it below terminationGracePeriodSeconds (30s)
+    # How long the service still answers, with /readyz at 503, before it stops:
+    # load balancers stop sending requests meanwhile. 0 here for local runs; the
+    # default, for production, is 5s.
+    drain_delay: 0s
     health_timeout: 2s # per health check
     health_cache_ttl: 3s # health results are reused; 0: no cache
     optional_retry: # an optional module whose Init failed is retried
@@ -58,9 +65,30 @@ log:
     messages: ["http request"]
     every: 10 # 0 or 1 keeps every record
 
-  context: # context attributes (WithAttrs, WithTrace) shown on the console
-    enable: true # false: console shows only the keys in extend; the file always gets all
-    extend: [] # e.g. [request_id, trace_id]
+  context: # what the console format shows of chassis, service, version, env, instance, trace_id, span_id, request_id, ...
+    enable: false # true: all of them, as the other formats and the file always do
+    extend: [request_id] # those shown when enable is false
+
+  # Modules that also send the logs to a log server, read only when the service
+  # registers them, first: a.Register(fluentd.New(), loki.New(), ...). Same
+  # level, sampling and redaction as above. Prefer an agent that reads stdout or
+  # the log file where there is one.
+  sinks:
+    fluentd: # logger/fluentd: forward input of Fluentd or Fluent Bit
+      addr: 127.0.0.1:24224
+      tag: "" # empty: app.name
+      tls: false
+      timeout: 3s # connection, and each write
+      queue_size: 10000 # records waiting to be sent; more are dropped, logging never blocks
+      batch_size: 500
+      flush_interval: 1s # how long a record waits for its batch to fill
+    loki: # logger/loki; also takes queue_size, batch_size and flush_interval
+      url: http://127.0.0.1:3100
+      labels: {} # added to service, env and level; only values that rarely change
+      tenant_id: "" # X-Scope-OrgID of a multi-tenant Loki
+      username: "" # basic authentication
+      password: "" # a secret reference: ${env:LOKI_PASSWORD}
+      timeout: 5s
 
 # ---------------------------------------------------------------------------
 # servers: one section per transport, keyed by the server name: "http",
@@ -69,10 +97,12 @@ log:
 # is ignored.
 # ---------------------------------------------------------------------------
 servers:
-  # transport/http. Empty addr: app.addr, then ":5000". It also takes
+  # transport/http. Empty addr: app.addr, then ":3000". It also takes
   # read_header_timeout (5s).
   http:
-    addr: ":5000"
+    addr: ":3000"
+    access_log: true # one line per request; false turns it off
+    slow_threshold: 1s # a slower request is logged as a warning, also without access_log; 0: off
     read_timeout: 30s
     write_timeout: 30s
     idle_timeout: 120s
@@ -80,15 +110,20 @@ servers:
       allow_origins: [] # e.g. ["https://admin.example.com"]; empty: CORS is off
       allow_credentials: false # true: they may send cookies; not with "*"
 
-  # transport/grpc. Default addr ":9090".
+  # transport/grpc. Default addr ":50051".
   grpc:
-    addr: ":9090"
+    addr: ":50051"
     reflection: false # enable only where clients may list the API (dev)
+    access_log: true # one line per call; false turns it off
+    slow_threshold: 1s # as for http; streams are never slow
 
-  # transport/fiber. Default addr ":3000". Besides addr and cors,
-  # it takes every key of fiber.Config, such as proxy_header.
+  # transport/fiber. Default addr ":3000", as http: set another one
+  # to run both. Besides addr, access_log,
+  # slow_threshold and cors, it takes every key of fiber.Config, such as proxy_header.
   fiber:
     addr: ":3000"
+    access_log: true # as for http
+    slow_threshold: 1s # as for http
     read_timeout: 30s
     write_timeout: 30s
     idle_timeout: 120s
@@ -96,28 +131,31 @@ servers:
     cors:
       allow_origins: [] # as for http
 
-  # examples/orders: public API (transport/http named "http-main").
-  http-main:
-    addr: ":8090"
-    read_header_timeout: 5s
-    read_timeout: 30s
-    write_timeout: 10s
-    idle_timeout: 120s
-
-  # examples/orders: probes, local only (transport/http named "http-admin").
-  http-admin:
-    addr: "127.0.0.1:8091"
-    read_header_timeout: 5s
-    read_timeout: 30s
-    write_timeout: 30s
-    idle_timeout: 120s
-
 workers:
   emails: # worker.New("emails")
     size: 2 # workers
     queue_size: 10 # tasks waiting for a free worker; Submit blocks when full
     task_timeout: 1s # 0: no timeout
     drain: true # run queued tasks on shutdown, within the deadline
+
+# ---------------------------------------------------------------------------
+# idempotency: idempotency.Config, read by transport/http and transport/fiber.
+# On the listed routes, a retry with the same Idempotency-Key gets the first
+# response. A route is
+# "METHOD /path [ttl]", with the patterns of http.ServeMux, for Fiber too. The
+# service logs the routes when it starts: a misspelled one protects nothing.
+# ---------------------------------------------------------------------------
+idempotency:
+  enabled: false
+  redis_client: "" # a client of section redis, e.g. cache; empty: in memory, for one replica only
+  memory_max_bytes: 67108864 # without redis_client (64 MiB); past it, as when Redis is down
+  caller_headers: ["Authorization", "Cookie"] # a retry must send the same ones; add e.g. X-API-Key
+  ttl: 24h # how long a response is kept, for the routes without their own ttl
+  lock_ttl: 1m # longer than the slowest handler, or a retry may run it twice
+  key_prefix: "idempotency:" # one per service when they share a Redis
+  routes:
+    required: [] # at least one route when enabled; no key: 400, Redis down: 503; e.g. ["POST /orders 72h", "POST /orders/{id}/pay"]
+    optional: [] # no key or Redis down: runs unchecked; e.g. ["POST /notes"]
 
 # ---------------------------------------------------------------------------
 # observability: observability.Config (module observability.New()). The
@@ -143,43 +181,42 @@ observability:
     endpoint: ""
 
 # ---------------------------------------------------------------------------
-# sql: database/sqldb (sqldb.InstallClientManager), one entry per client
-# under clients, got with sqldb.GetClient(name). Commented out: the
+# sql: database/sqldb (sqldb.InstallClientManager), one entry per client,
+# keyed by its name, got with sqldb.GetClient(name). Commented out: the
 # reference below fails config loading when the variable is not set.
 # ---------------------------------------------------------------------------
 # sql:
-#   clients:
-#     master:
-#       driver: postgres # required: postgres | mysql
-#       # required; a secret reference, never plaintext. postgres:
-#       # postgres://user:pass@host:5432/db; mysql:
-#       # user:pass@tcp(host:3306)/db?parseTime=true
-#       dsn: ${env:ORDERS_DB_DSN}
-#       max_open_conns: 10 # 0: no limit
-#       max_idle_conns: 5 # <= max_open_conns
-#       conn_max_lifetime: 30m # 0: no limit
-#       conn_max_idle_time: 5m # 0: no limit
-#       connect_timeout: 5s # bounds the ping in Init; > 0
+#   master:
+#     driver: postgres # required: postgres | mysql
+#     # required; a secret reference, never plaintext. postgres:
+#     # postgres://user:pass@host:5432/db; mysql:
+#     # user:pass@tcp(host:3306)/db?parseTime=true
+#     dsn: ${env:ORDERS_DB_DSN}
+#     max_open_conns: 10 # 0: no limit
+#     max_idle_conns: 5 # <= max_open_conns
+#     conn_max_lifetime: 30m # 0: no limit
+#     conn_max_idle_time: 5m # 0: no limit
+#     connect_timeout: 5s # bounds the ping in Init; > 0
+#     slow_threshold: 400ms # a slower statement is logged as a warning; 0: off
 
 # ---------------------------------------------------------------------------
 # redis: database/redb (redb.InstallClientManager), one entry per
-# client under clients, got with redb.GetClient(name).
+# client, keyed by its name, got with redb.GetClient(name).
 # ---------------------------------------------------------------------------
 # redis:
-#   clients:
-#     cache:
-#       addrs: ["127.0.0.1:6379"] # required; several (or cluster: true): cluster client
-#       cluster: false
-#       master_name: "" # set to use Sentinel; addrs are then the sentinels
-#       username: "" # ACL user; empty: default
-#       password: ${env:ORDERS_REDIS_PASSWORD}
-#       db: 0 # must be 0 for a cluster client
-#       pool_size: 0 # connections per node; 0: 10 per GOMAXPROCS
-#       min_idle_conns: 0
-#       dial_timeout: 5s
-#       read_timeout: 3s
-#       write_timeout: 3s
-#       connect_timeout: 5s # bounds the ping in Init; > 0
+#   cache:
+#     addrs: ["127.0.0.1:6379"] # required; several (or cluster: true): cluster client
+#     cluster: false
+#     master_name: "" # set to use Sentinel; addrs are then the sentinels
+#     username: "" # ACL user; empty: default
+#     password: ${env:ORDERS_REDIS_PASSWORD}
+#     db: 0 # must be 0 for a cluster client
+#     pool_size: 0 # connections per node; 0: 10 per GOMAXPROCS
+#     min_idle_conns: 0
+#     dial_timeout: 5s
+#     read_timeout: 3s
+#     write_timeout: 3s
+#     connect_timeout: 5s # bounds the ping in Init; > 0
 
 # ---------------------------------------------------------------------------
 # consumers: messaging/redisstream consumers

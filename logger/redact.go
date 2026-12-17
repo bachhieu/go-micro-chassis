@@ -40,7 +40,8 @@ func newRedactor(extra []string) redactor {
 	return redactor{words: words}
 }
 
-// replaceAttr is a slog.HandlerOptions.ReplaceAttr function.
+// replaceAttr is a slog.HandlerOptions.ReplaceAttr function. It also writes a
+// duration as "525µs" in every output: JSON would have it in nanoseconds.
 func (r redactor) replaceAttr(_ []string, a slog.Attr) slog.Attr {
 	if a.Value.Kind() == slog.KindGroup {
 		return a
@@ -50,6 +51,9 @@ func (r redactor) replaceAttr(_ []string, a slog.Attr) slog.Attr {
 		if strings.Contains(key, w) {
 			return slog.String(a.Key, Redacted)
 		}
+	}
+	if a.Value.Kind() == slog.KindDuration {
+		return slog.String(a.Key, a.Value.Duration().String())
 	}
 	return a
 }

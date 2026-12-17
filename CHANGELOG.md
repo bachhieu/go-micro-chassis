@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Package `idempotency`: with `idempotency.enabled: true`, `transport/http` and
+  `transport/fiber` answer a retry with the same `Idempotency-Key` with the
+  stored response instead of running the handler again. The section lists the
+  routes, such as `"POST /orders 72h"` with an optional TTL, under
+  `routes.required` (400 without a key, 503 while the store fails) or
+  `routes.optional` (the handler runs unchecked in both cases). The keys are in
+  the Redis client `redis_client`, or in memory without one.
+- `database/memdb`: keys with a TTL in the memory of the process, with a size
+  limit.
+- Environment variables override the process config: `APP_LOG__LEVEL=debug` sets
+  `log.level`. Those without `__` are ignored.
+- `app.lifecycle.drain_delay` (5s) and `app.WithDrainDelay`: once asked to stop,
+  the app still serves for that long with `/readyz` at 503, so that load
+  balancers stop sending requests first (ADR 0012). Set it to 0 for local runs
+  and tests.
 - Package `contract`: the convention between a service and its callers,
   whatever the transport. One response (`code`, `message`, `data`, `paging`),
   errors declared once with a numeric code whose first three digits are the
@@ -32,12 +47,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   limit of the container (cgroup v1 or v2), unless `GOMEMLIMIT` is set.
 - Package `platform`: operating system, terminal and color detection, and the
   memory limit of the container.
-- The app logs "module initialized" with how long Init took (`took`) for
+- The app logs "module initialized" with how long Init took (`duration`) for
   every module.
 - The app prints a separator line, such as "----- INIT -----", to stdout at
   each startup step: validate, init and ready.
-- `transport/grpc`: options `WithConfig` and `WithoutAccessLog`, as
-  `transport/http` has. `WithAddr` wins over `WithConfig` whatever their order.
+- `logger/fluentd` (own Go module) and `logger/loki`: modules that also send the
+  logs to Fluentd or Fluent Bit, and to Grafana Loki. They queue, batch and
+  retry in the background: a server that is down never blocks or stops the
+  service. Their sections are `log.sinks.fluentd` and `log.sinks.loki`.
+  `logger/sink` is their common part; another log server needs only a
+  `sink.Sender`. `chassis.log.dropped` counts the records not delivered.
+- Slow logs, at warn level and never sampled. `servers.<name>.slow_threshold`
+  (1s) marks an http, fiber or unary grpc request that took this long with
+  `slow=true` in the access log, and logs it even with `access_log: false`.
+  `sql.<name>.slow_threshold` (400ms) logs "slow query" with the text
+  of the statement, without its arguments. 0 turns either off.
+- `servers.<name>.access_log: false` turns the access log of an http, fiber or
+  grpc server off. It is on by default.
+- `transport/grpc`: option `WithConfig`, as `transport/http` has. `WithAddr` wins over `WithConfig` whatever their order.
 - `transport.New` turns a server (http, fiber, grpc, admin) into the module that
   `chassis.New` runs.
 - `contract.RequestIDFrom` returns the request ID, whatever the transport.
@@ -49,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time Health runs) and `chassis.version`. Transitions and registration
   errors are counted from the start, so those that happen before the
   metrics SDK is installed are not lost. The "module ready" and "module
-  stopped" log entries carry `took`. The logger built by `logger.Init`
+  stopped" log entries carry `duration`. The logger built by `logger.Init`
   adds the chassis version (`chassis`) to every record;
   `buildinfo.Build.Chassis` reports it.
 - `sqldb` and `redb` trace every database call as a child of the span in
@@ -146,13 +173,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `chassis.module.up`, `chassis.degraded.modules`, `chassis.worker.*`,
   `chassis.scheduler.*`; `WithMeterProvider` on app, worker and scheduler;
   `chassistest.NewMetrics` reads them in tests.
-- `admin`: admin server on `127.0.0.1:9090` by default (`servers.admin`):
+- `admin`: admin server on `127.0.0.1:5000` by default (`servers.admin`):
   probes, `/buildinfo`, extra handlers such as `/metrics`, `/debug/pprof/`
   only with `pprof: true`.
 - `observability` (own Go module): OTel metrics SDK with the Prometheus
   exporter, Go runtime and process collectors; `Handler()` serves
   `/metrics`.
-- `httpserver.WithConfig` and `httpserver.WithoutAccessLog`; JSON tags on
+- `httpserver.WithConfig`; JSON tags on
   `buildinfo.Build`.
 - `database/sqldb` (package `sqldb`, own Go module): named SQL clients as
   `*sql.DB`, per ADR 0003. Each client picks its `driver`: `postgres` (pgx)
@@ -160,7 +187,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `InstallClientManager` installs the default manager and returns it as a
   module; `GetClient(name)` fails with `ErrClientNotFound`,
   `ErrClientNotReady` (before Init, after Stop) or `ErrManagerNotInstalled`.
-  Config `sql.clients.<name>` (`driver`, `dsn` as a `config.Secret`, pool limits,
+  Config `sql.<name>` (`driver`, `dsn` as a `config.Secret`, pool limits,
   `connect_timeout`); Init pings every client, Stop closes them, `Check`
   pings them for health, replacing pooled connections the server has
   dropped (restart, failover) instead of reporting them unhealthy.
@@ -176,7 +203,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ErrSchemaTooOld` when the database is behind the code.
 - `database/redb` (package `redb`, own Go module): the same manager
   for go-redis `UniversalClient` (single node, cluster or Sentinel), config
-  `redis.clients.<name>`.
+  `redis.<name>`.
 - `compose.yaml` with PostgreSQL, MySQL and Redis for local development;
   `make dev-up` / `make dev-down` start and remove them, and
   `make test-integration` runs the `integration` build tag tests of every
@@ -234,6 +261,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `observability`: calling `Stop` again no longer returns "reader is shutdown".
 - `worker` and `scheduler`: calls of `Stop` at the same time no longer panic.
 - The logger redacts keys that contain `api-key`, such as `X-Api-Key`.
+- `transport/http`: a request canceled because its client is gone is a 499
+  (`contract.StatusClientGone`) in the logs, metrics and traces, not a 500, and
+  logs no error. `idempotency` does not store it.
+- The health report lists an optional module that failed while running once, not
+  also as healthy.
+- `scheduler`: the console format shows the `module` and `job` of "scheduled job
+  failed".
+- `transport/fiber`: a `fiber.NewError` with a 5xx status is logged.
+- `config.UnmarshalKey` panicked when a field of type `map[string]any` was nil by
+  default and the section set it.
+- `transport/fiber` logs "fiber server listening" with its address, as http and
+  grpc do.
 - `transport/fiber` is ready only once its port is bound: with the port in use,
   the app no longer reports that it runs.
 - `transport/fiber`: the request ID kept by a task after the response is no
@@ -251,6 +290,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** new default addresses: `transport/http` `:3000` (was `:5000`),
+  `transport/grpc` `:50051` (was `:9090`) and `admin` `127.0.0.1:5000` (was
+  `127.0.0.1:9090`). gRPC and admin used the same port. Update the probes and the
+  Prometheus scrape of a service that sets no `addr`.
+- **Breaking:** `app.lifecycle.shutdown_timeout` is 25s by default (30s before)
+  and includes the drain delay. A value of 5s or less needs a shorter
+  `drain_delay`, else the app does not start.
+- **Breaking:** the `json` format writes durations as text, such as `"525µs"`,
+  as `text` and `console` do, instead of nanoseconds. So do the log file and
+  the sinks (Fluentd, Loki, OTLP).
+- **Breaking:** the clients of `sqldb` and `redb` sit directly under their
+  section: `sql.<name>` and `redis.<name>` instead of `sql.clients.<name>` and
+  `redis.clients.<name>`. A config with the old level fails at startup.
 - **Breaking:** a process has one App: `app.Instance` replaces `app.New` and
   returns the same App on every call. An App runs once, so a test binary can
   run one App.
@@ -278,9 +330,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `httpserver.WithHealthReport` keep the JSON report.
 - **Breaking:** the first read loads the process config: the file given by
   `--config`, else `config.yaml`, else an empty config. `config.Init`,
-  `config.MustInit` and `ErrNotInitialized` are removed, so the process config no
-  longer reads environment overrides (`WithEnv`). The `--config` flag moves from
-  `app` to `config`.
+  `config.MustInit` and `ErrNotInitialized` are removed. The `--config` flag
+  moves from `app` to `config`.
 - **Breaking:** the process config ignores a key that matches no field.
   `config.New` still reports it.
 - **Breaking:** `transport/http`, `transport/fiber` and `transport/grpc` log
@@ -298,6 +349,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `app.Validator` and `app.HealthChecker` are removed. A module without
   anything to validate or check returns nil. The health report lists every
   module that runs.
+- **Breaking:** `contract.LogAccess` is replaced by `contract.AccessLog`, which
+  the `AccessLog` middleware of `transport/http` and `transport/fiber` take.
+- **Breaking:** `WithoutAccessLog` is removed from `transport/http` and
+  `transport/grpc`: set `access_log: false`. A config given with `WithConfig`
+  has it off unless it starts from `DefaultConfig`.
+- **Breaking:** `WithLogger` is removed from `admin`, `worker`, `scheduler`,
+  `database/sqldb`, `database/redb`, `messaging`, `messaging/mqtt`,
+  `messaging/redisstream` and `resilience/circuitbreaker`: they log with the
+  logger of the process, which `logger.SetDefault` replaces.
+- **Breaking:** one name per log field in every module. `took` and `started_in`
+  are now `duration`; `error` is `err`; `server`, `consumer`, `pool`, `scheduler`
+  and `check` are `module`. The labels of the metrics do not change.
+- **Breaking:** the console log format hides the attributes every record repeats
+  (`chassis`, `service`, `version`, `env`, `instance`) and those of the context
+  except `request_id`. `log.context.enable: true` shows them all and
+  `log.context.extend` some. The setting no longer applies to `json` and `text`,
+  which always write everything.
 - **Breaking:** the process has one logger. `logger.Debug/Info/Warn/Error`
   and `logger.With` write with it, and `logger.SetDefault` replaces it.
   `app.Instance` adds `service`, `version`, `env` and `instance` to every record of

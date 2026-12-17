@@ -12,4 +12,5 @@
 | `timeout` | `duration` |  | how long a \<name> waits |
 | `clients.<name>.addrs` | `[]string` |  |  |
 | `limits.max` | `int` | `gte=1` |  |
+| `<name>.addrs` | `[]string` |  |  |
 | `retries` | `int` |  |  |

@@ -46,7 +46,7 @@ func toStatus(ctx context.Context, method string, err error) error {
 	}
 	e := contract.From(err)
 	if e.Kind() >= contract.KindInternal {
-		logger.Error(ctx, "grpc call failed", "method", method, "error", err)
+		logger.Error(ctx, "grpc call failed", "method", method, "err", err)
 	}
 	st := status.New(grpcCodes[e.Kind()], e.Message)
 	if d, derr := st.WithDetails(&errdetails.ErrorInfo{Reason: strconv.Itoa(e.Code)}); derr == nil {

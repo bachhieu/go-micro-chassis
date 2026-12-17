@@ -18,7 +18,6 @@ package logger
 
 import (
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 
@@ -28,28 +27,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/platform"
 )
-
-// DefaultSection is the config section Init reads when no section is given.
-const DefaultSection = "log"
-
-// Option configures New.
-type Option func(*options)
-
-type options struct {
-	stdout io.Writer
-	color  *bool
-}
-
-// WithStdout replaces os.Stdout as the console output. It is meant for tests.
-func WithStdout(w io.Writer) Option {
-	return func(o *options) { o.stdout = w }
-}
-
-// WithColor forces colors in the console format on or off. By default colors
-// are on only when stdout is a terminal and NO_COLOR is not set.
-func WithColor(on bool) Option {
-	return func(o *options) { o.color = &on }
-}
 
 // New builds a Logger from cfg; see NewSlog.
 func New(cfg Config, opts ...Option) (Logger, func() error, error) {
@@ -64,8 +41,8 @@ func New(cfg Config, opts ...Option) (Logger, func() error, error) {
 // flushes and closes the log file, if any; call it on shutdown. It is safe
 // to call more than once.
 //
-// Context attributes (WithAttrs, the OpenTelemetry span) always go to the file; the
-// console gets them as cfg.Context says.
+// The console format shows the context attributes cfg.Context asks for; every
+// other output gets them all.
 func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	o := options{stdout: os.Stdout}
 	for _, opt := range opts {
@@ -107,7 +84,7 @@ func NewSlog(cfg Config, opts ...Option) (*slog.Logger, func() error, error) {
 	}
 
 	sinks := newSinkSet(level, r)
-	handlers := multiHandler{&contextHandler{next: h, all: cfg.Context.Enable, keep: cfg.Context.Extend}}
+	handlers := multiHandler{&contextHandler{next: h, all: cfg.Format != "console" || cfg.Context.Enable, keep: cfg.Context.Extend}}
 
 	closeFn := func() error { return nil }
 	if cfg.File.Enabled {

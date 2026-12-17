@@ -134,9 +134,9 @@ func addr(i int) string { return fmt.Sprintf("127.0.0.%d:6379", i+1) }
 
 func TestInitReadsClientsWithDefaults(t *testing.T) {
 	c, err := config.New(config.WithOverrides(map[string]any{
-		"redis.clients.cache.addrs":     []string{addr(0)},
-		"redis.clients.cache.pool_size": 7,
-		"redis.clients.sessions.addrs":  addr(1),
+		"redis.cache.addrs":     []string{addr(0)},
+		"redis.cache.pool_size": 7,
+		"redis.sessions.addrs":  addr(1),
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -170,10 +170,12 @@ func TestInitRejectsInvalidConfig(t *testing.T) {
 		want      string
 	}{
 		{"no clients", map[string]any{"other.key": 1}, "no clients configured"},
-		{"missing addrs", map[string]any{"redis.clients.cache.db": 1}, "addrs is required"},
-		{"db on cluster", map[string]any{"redis.clients.cache.addrs": "a:1,b:1", "redis.clients.cache.db": 2}, "db must be 0"},
-		{"unknown key", map[string]any{"redis.clients.cache.addrs": "a:1", "redis.clients.cache.addr": "a:1"}, "addr"},
-		{"negative pool", map[string]any{"redis.clients.cache.addrs": "a:1", "redis.clients.cache.pool_size": -1}, "pool_size"},
+		{"not a client", map[string]any{"redis.timeout": "5s"}, "redis.timeout: addrs is required"},
+		{"old clients level", map[string]any{"redis.clients.cache.addrs": "x"}, `"redis.clients"`},
+		{"missing addrs", map[string]any{"redis.cache.db": 1}, "addrs is required"},
+		{"db on cluster", map[string]any{"redis.cache.addrs": "a:1,b:1", "redis.cache.db": 2}, "db must be 0"},
+		{"unknown key", map[string]any{"redis.cache.addrs": "a:1", "redis.cache.addr": "a:1"}, "addr"},
+		{"negative pool", map[string]any{"redis.cache.addrs": "a:1", "redis.cache.pool_size": -1}, "pool_size"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,7 +268,7 @@ func TestOptionalManagerDegradesApp(t *testing.T) {
 	f := newFakeRedis(t)
 	m.dialer = f.dial
 
-	a := app.Instance(app.WithName("orders"))
+	a := app.Instance(app.WithName("orders"), app.WithDrainDelay(0))
 	if err := a.RegisterOptional(m); err != nil {
 		t.Fatal(err)
 	}

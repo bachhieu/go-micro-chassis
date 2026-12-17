@@ -34,7 +34,7 @@ func instance() (*Config, error) {
 	if cfg != nil { // another read loaded it
 		return cfg, nil
 	}
-	var opts []Option
+	opts := []Option{withProcessEnv()}
 	file := configFile()
 	if file != "" {
 		opts = append(opts, WithFile(file))

@@ -21,19 +21,13 @@ func WithAddr(addr string) Option {
 	return func(s *Server) { s.addr = addr }
 }
 
-// WithConfig sets the whole config and skips the config section, e.g. for a
+// WithConfig sets the whole config, best made from DefaultConfig, and skips the config section, e.g. for a
 // server whose section is read by its owner. An empty Addr still falls back
 // to app.addr, then DefaultAddr.
 func WithConfig(c Config) Option {
 	return func(s *Server) {
 		s.cfg, s.cfgSet = c, true
 	}
-}
-
-// WithoutAccessLog serves without the access log, e.g. for an admin server
-// scraped every few seconds.
-func WithoutAccessLog() Option {
-	return func(s *Server) { s.noLog = true }
 }
 
 // WithHealth serves the probes from p (pass the app): GET /healthz from

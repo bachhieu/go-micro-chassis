@@ -20,7 +20,9 @@ data:
       name: chassis-demo
       environment: production
       lifecycle:
-        shutdown_timeout: 30s # see terminationGracePeriodSeconds
+        # The load balancers stop sending requests before the server closes.
+        drain_delay: 5s
+        shutdown_timeout: 25s # includes drain_delay; see terminationGracePeriodSeconds
     log:
       level: info
       format: json
@@ -28,15 +30,13 @@ data:
       tracing: {enabled: false}
       metrics: {enabled: false} # /metrics is always on
     sql:
-      clients:
-        orders:
-          driver: postgres
-          dsn: ${file:/run/secrets/chassis-demo/db-dsn}
+      orders:
+        driver: postgres
+        dsn: ${file:/run/secrets/chassis-demo/db-dsn}
     redis:
-      clients:
-        cache:
-          addrs: ["redis:6379"]
-          password: ${file:/run/secrets/chassis-demo/redis-password}
+      cache:
+        addrs: ["redis:6379"]
+        password: ${file:/run/secrets/chassis-demo/redis-password}
     orders:
       cache_ttl: 1m
     workers:
@@ -106,8 +106,8 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
     spec:
-      # preStop (5s) + app.lifecycle.shutdown_timeout (30s) + a margin.
-      terminationGracePeriodSeconds: 40
+      # More than app.lifecycle.shutdown_timeout (25s).
+      terminationGracePeriodSeconds: 30
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -142,11 +142,6 @@ spec:
           livenessProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 10
-          lifecycle:
-            preStop:
-              # The load balancers stop sending requests before the server
-              # closes. Needs Kubernetes 1.30 or newer.
-              sleep: {seconds: 5}
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {memory: 256Mi} # the app sets GOMEMLIMIT to 80% of it

@@ -18,6 +18,7 @@ app:
   # version comes from the binary (-ldflags "-X main.version=...").
   # pod_name, pod_ip, node: from POD_NAME, POD_IP, NODE_NAME (Downward API).
   lifecycle: # how the modules run (timeouts: see the root config.yaml)
+    drain_delay: 0s # local runs stop at once; leave it out in Kubernetes (5s)
     optional_retry: # an optional module (redis) whose Init failed is retried
       enabled: true
       initial: 1s # first wait, doubled after each failure
@@ -31,12 +32,14 @@ log:
   redact_keys: [] # extra keys printed as [REDACTED] (password, token, ... always are)
   sampling: # keep 1 in 10 access logs; warnings and errors are always kept
     messages: ["http request"]
-    every: 10
-  context:
-    enable: true # context values (trace_id, span_id, request_id, ...) on every record
-    extend: [] # console format with enable: false shows only these keys
+    every: 1
+  context: # what the console format shows of chassis, service, version, env, instance, trace_id, span_id, request_id, ...
+    enable: false # true: all of them, as the other formats and the file always do
+    extend: [request_id] # those shown when enable is false
   file:
-    enabled: false
+    enabled: true # true: logs also to a rotated file, see below
+    level: info
+    path: logs/chassis-demo.log
 
 # --- OpenTelemetry: traces, metrics, logs. ----------------------------------
 observability:
@@ -46,7 +49,7 @@ observability:
     endpoint: http://127.0.0.1:14317 # Jaeger of make dev-up
     sampling_ratio: 1 # share of new traces kept; callers' decisions are kept
   metrics:
-    enabled: true # Jaeger takes no metrics: scrape /metrics on the admin server
+    enabled: false # Jaeger takes no metrics: scrape /metrics on the admin server
     protocol: grpc
     endpoint: http://127.0.0.1:14317
     interval: 30s
@@ -57,28 +60,27 @@ observability:
 
 # --- PostgreSQL (database/sqldb): required. ---------------------------------
 sql:
-  clients:
-    orders:
-      driver: postgres # postgres | mysql
-      dsn: ${env:DEMO_DB_DSN} # holds the password: always a reference
-      max_open_conns: 10
-      max_idle_conns: 5
-      conn_max_lifetime: 30m
-      conn_max_idle_time: 5m
-      connect_timeout: 5s # first ping in Init
+  orders:
+    driver: postgres # postgres | mysql
+    dsn: ${env:DEMO_DB_DSN} # holds the password: always a reference
+    max_open_conns: 10
+    max_idle_conns: 5
+    conn_max_lifetime: 30m
+    conn_max_idle_time: 5m
+    connect_timeout: 5s # first ping in Init
+    slow_threshold: 400ms # a slower statement is logged as a warning; 0: off
 
 # --- Redis (database/redb): optional cache. ---------------------------------
 redis:
-  clients:
-    cache:
-      addrs: ["127.0.0.1:16379"]
-      password: ${env:DEMO_REDIS_PASSWORD}
-      db: 0
-      pool_size: 10
-      dial_timeout: 1s
-      read_timeout: 500ms
-      write_timeout: 500ms
-      connect_timeout: 2s # first ping in Init
+  cache:
+    addrs: ["127.0.0.1:16379"]
+    password: ${env:DEMO_REDIS_PASSWORD}
+    db: 0
+    pool_size: 10
+    dial_timeout: 1s
+    read_timeout: 500ms
+    write_timeout: 500ms
+    connect_timeout: 2s # first ping in Init
 
 # --- Business settings of the service. --------------------------------------
 orders:
@@ -105,7 +107,9 @@ schedulers:
 
 # --- Servers, one section per transport name. -------------------------------
 servers:
-  http: # public API and the probes /healthz, /startupz, /readyz
+  api: # public API and the probes /healthz, /startupz, /readyz
+    access_log: false # true: one line per request
+    slow_threshold: 1s # a slower request is logged as a warning, also without access_log; 0: off
     addr: ":8088"
     read_header_timeout: 5s
     read_timeout: 30s

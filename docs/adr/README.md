@@ -54,6 +54,7 @@ order.
 | 0004 | Expose `*slog.Logger` directly | Phase 2 | — | Planned |
 | 0008 | Optional modules and degraded mode | Phase 2 | — | Planned |
 | 0009 | Security baseline: secrets and redaction (TLS part in Phase 3) | Phase 2 | — | Planned |
-| 0005 | Transport abstraction and adapter boundaries | Phase 3 | B5 | Planned |
+| 0005 | Transport abstraction and adapter boundaries | Phase 3 | — | Planned |
+| [0012](0012-drain-delay.md) | Drain delay: keep serving for a while after the stop signal | Phase 3 | B5 | Accepted |
 | 0001 | Multi-module repository | Phase 4 (first adapter) | — | Planned (already decided in AGENTS.md) |
 | 0010 | Adapter versioning and compatibility | Phase 4 | — | Planned |

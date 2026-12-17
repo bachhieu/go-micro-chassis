@@ -91,23 +91,12 @@ func stateOf(s gobreaker.State) State {
 }
 
 type options struct {
-	log           logger.Logger
 	isFailure     func(error) bool
 	onStateChange func(name string, from, to State)
 }
 
 // Option configures a breaker.
 type Option func(*options)
-
-// WithLogger sets the logger of state changes; the default is
-// logger.Default().
-func WithLogger(l logger.Logger) Option {
-	return func(o *options) {
-		if l != nil {
-			o.log = l
-		}
-	}
-}
 
 // WithIsFailure decides which errors count as failures of the dependency;
 // the others count as successes. By default every error counts, except
@@ -136,7 +125,7 @@ func New(name string, cfg Config, opts ...Option) (*Breaker, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("circuitbreaker %s: %w", name, err)
 	}
-	o := options{log: logger.Default()}
+	o := options{}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -150,7 +139,7 @@ func New(name string, cfg Config, opts ...Option) (*Breaker, error) {
 		ReadyToTrip: func(c gobreaker.Counts) bool { return c.ConsecutiveFailures >= threshold },
 		IsExcluded:  func(err error) bool { return o.isFailure == nil && errors.Is(err, context.Canceled) },
 		OnStateChange: func(name string, from, to gobreaker.State) {
-			o.log.Warn(context.Background(), "circuit breaker state changed",
+			logger.Warn(context.Background(), "circuit breaker state changed",
 				"breaker", name, "from", stateOf(from), "to", stateOf(to))
 			if o.onStateChange != nil {
 				o.onStateChange(name, stateOf(from), stateOf(to))

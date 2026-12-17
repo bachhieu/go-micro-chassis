@@ -22,17 +22,12 @@ func WithAddr(addr string) Option {
 	return func(s *Server) { s.addr = addr }
 }
 
-// WithConfig sets the whole config and skips the config section. An empty
+// WithConfig sets the whole config, best made from DefaultConfig, and skips the config section. An empty
 // Addr still falls back to DefaultAddr.
 func WithConfig(c Config) Option {
 	return func(s *Server) {
 		s.cfg, s.cfgSet = c, true
 	}
-}
-
-// WithoutAccessLog serves without the access log.
-func WithoutAccessLog() Option {
-	return func(s *Server) { s.noLog = true }
 }
 
 // WithHealth serves grpc.health.v1 from p (pass the app): service "" is

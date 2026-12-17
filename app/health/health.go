@@ -225,7 +225,7 @@ func (c *Checker) runOne(ctx context.Context, ch check) Result {
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("timed out after %s: %w", c.timeout, err)
 		}
-		logger.Warn(ctx, "health check failed", "check", ch.name, "optional", ch.optional, "err", err)
+		logger.Warn(ctx, "health check failed", "module", ch.name, "optional", ch.optional, "err", err)
 	}
 	return r
 }

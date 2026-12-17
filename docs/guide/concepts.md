@@ -62,7 +62,8 @@ gets a client by name with `sqldb.GetClient("orders")`. It is the native
 The config file is the run manifest: same binary, another file per
 environment. It is `--config`, else `config.yaml`. Each module reads its own
 section, such as `workers.emails` for `worker.New("emails")`. Secrets are
-references, `${env:NAME}` or `${file:/path}`. See
+references, `${env:NAME}` or `${file:/path}`. An environment variable
+overrides a key: `APP_LOG__LEVEL=debug` sets `log.level`. See
 [ADR 0006](../adr/0006-config-loading.md) and the
 [reference](../reference/config.md).
 

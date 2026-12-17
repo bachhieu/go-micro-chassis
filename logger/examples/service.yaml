@@ -2,9 +2,9 @@ log:
   level: debug # stdout
   format: console # stdout: json | text | console
   redact_keys: [session_id]
-  context: # context attributes (request_id, trace_id, ...) on stdout; the file always has them
-    enable: false
-    extend: [request_id] # shown even when enable is false
+  context: # what the console format shows of chassis, service, version, env, instance, trace_id, span_id, request_id, ...
+    enable: false # true: all of them, as the other formats and the file always do
+    extend: [request_id] # those shown when enable is false
   file:
     enabled: true
     path: logs/app.log
