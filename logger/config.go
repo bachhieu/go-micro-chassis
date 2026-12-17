@@ -2,6 +2,9 @@ package logger
 
 import "errors"
 
+// DefaultSection is the config section Init reads when no section is given.
+const DefaultSection = "log"
+
 // Config is the logger's config section (by convention "log").
 type Config struct {
 	// Level is the minimum level: debug, info, warn or error.
@@ -55,6 +58,15 @@ type FileConfig struct {
 	MaxBackups int    `koanf:"max_backups" validate:"gte=0"`
 	MaxAgeDays int    `koanf:"max_age_days" validate:"gte=0"`
 	Compress   bool   `koanf:"compress"`
+}
+
+// SamplingConfig keeps one record in Every for the listed messages, such as
+// access logs. Records at warn level or above are always kept.
+type SamplingConfig struct {
+	// Messages are the record messages to sample, e.g. "http request".
+	Messages []string `koanf:"messages"`
+	// Every keeps one record in Every; 0 or 1 keeps all.
+	Every int `koanf:"every" validate:"gte=0"`
 }
 
 // DefaultConfig returns the defaults used by Init: info level, JSON to

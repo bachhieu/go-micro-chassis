@@ -46,7 +46,7 @@ func TestLoggerInterface(t *testing.T) {
 			t.Errorf("record %v misses With or context attrs", r)
 		}
 		src, _ := r["source"].(map[string]any)
-		if file, _ := src["file"].(string); !strings.HasSuffix(file, "iface_test.go") {
+		if file, _ := src["file"].(string); !strings.HasSuffix(file, "interface_test.go") {
 			t.Errorf("source = %v, want the caller", src)
 		}
 	}

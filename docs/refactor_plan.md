@@ -51,7 +51,7 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 | Folder | Đã xong | Còn lại |
 |---|---|---|
 | `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file, test của fiber | |
-| `logger` | Một logger cho cả process, `Close`, `docs/logging.md` | `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
+| `logger` | Một logger cho cả process, `Close`, `docs/logging.md`, tách `option.go`, `interface.go` | |
 
 **Chưa refactor:**
 

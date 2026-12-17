@@ -18,7 +18,6 @@ package logger
 
 import (
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 
@@ -28,28 +27,6 @@ import (
 	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/platform"
 )
-
-// DefaultSection is the config section Init reads when no section is given.
-const DefaultSection = "log"
-
-// Option configures New.
-type Option func(*options)
-
-type options struct {
-	stdout io.Writer
-	color  *bool
-}
-
-// WithStdout replaces os.Stdout as the console output. It is meant for tests.
-func WithStdout(w io.Writer) Option {
-	return func(o *options) { o.stdout = w }
-}
-
-// WithColor forces colors in the console format on or off. By default colors
-// are on only when stdout is a terminal and NO_COLOR is not set.
-func WithColor(on bool) Option {
-	return func(o *options) { o.color = &on }
-}
 
 // New builds a Logger from cfg; see NewSlog.
 func New(cfg Config, opts ...Option) (Logger, func() error, error) {

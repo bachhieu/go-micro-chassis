@@ -8,15 +8,6 @@ import (
 	"sync/atomic"
 )
 
-// SamplingConfig keeps one record in Every for the listed messages, such as
-// access logs. Records at warn level or above are always kept.
-type SamplingConfig struct {
-	// Messages are the record messages to sample, e.g. "http request".
-	Messages []string `koanf:"messages"`
-	// Every keeps one record in Every; 0 or 1 keeps all.
-	Every int `koanf:"every" validate:"gte=0"`
-}
-
 func (c SamplingConfig) enabled() bool { return c.Every > 1 && len(c.Messages) > 0 }
 
 // samplingHandler drops all but one in every n records with a sampled
