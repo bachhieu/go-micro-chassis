@@ -113,8 +113,9 @@ func New(opts ...Option) (*Config, error) {
 // pointer to a struct. An empty key decodes the whole config.
 //
 // Fields already set in *out are defaults: they are kept when the section does
-// not set them. Unless WithAllowUnknownKeys was given, a key inside the section
-// that matches no field is an error. The result is validated before *out is
+// not set them. A key inside the section that matches no field is ignored in
+// the config loaded by Init, and an error in one made by New without
+// WithAllowUnknownKeys. The result is validated before *out is
 // changed; on error *out is left untouched.
 func (c *Config) UnmarshalKey(key string, out any) error {
 	return c.unmarshalWithTag(key, tagName, out)

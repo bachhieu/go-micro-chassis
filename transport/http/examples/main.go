@@ -14,6 +14,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
 
@@ -37,7 +38,7 @@ func main() {
 		_ = a.Shutdown(context.Background())
 	})
 
-	logger.Default().Info(context.Background(), "serve returned", "err", chassis.New(a, main, admin).Serve())
+	logger.Default().Info(context.Background(), "serve returned", "err", chassis.New(a, transport.New(main), transport.New(admin)).Serve())
 }
 
 func listOrders(w http.ResponseWriter, _ *http.Request) error {

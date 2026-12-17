@@ -1,6 +1,8 @@
 package grpcserver
 
 import (
+	"cmp"
+
 	"google.golang.org/grpc"
 
 	"github.com/bachhieu/go-micro-chassis/app/health"
@@ -10,22 +12,21 @@ import (
 type Option func(*Server)
 
 // WithName sets the server name, also the key of its config section under
-// servers (app.ServersSection). The default is "grpc".
+// servers. The default is "grpc".
 func WithName(name string) Option {
-	return func(s *Server) { s.net.SetName(name) }
+	return func(s *Server) { s.name = cmp.Or(name, s.name) }
 }
 
 // WithAddr sets the listen address; it wins over the config.
 func WithAddr(addr string) Option {
-	return func(s *Server) { s.net.SetAddr(addr) }
+	return func(s *Server) { s.addr = addr }
 }
 
 // WithConfig sets the whole config and skips the config section. An empty
 // Addr still falls back to DefaultAddr.
 func WithConfig(c Config) Option {
 	return func(s *Server) {
-		s.cfg = c
-		s.net.SkipConfig()
+		s.cfg, s.cfgSet = c, true
 	}
 }
 

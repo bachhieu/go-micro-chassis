@@ -8,7 +8,7 @@
 //	obs := observability.New()
 //	a := app.Instance()
 //	_ = a.Register(obs, db)
-//	_ = chassis.New(a, api, admin.New(a, admin.WithHandler("GET /metrics", obs.Handler()))).Serve()
+//	_ = chassis.New(a, transport.New(api), transport.New(admin.New(a, admin.WithHandler("GET /metrics", obs.Handler())))).Serve()
 //
 // The core packages (app, worker, scheduler, ...) only use the OTel API and
 // report to the global meter provider; Init sets it, so their metrics, and

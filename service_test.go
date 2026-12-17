@@ -49,6 +49,8 @@ func newFakeTransport(log *callLog) *fakeTransport {
 
 func (t *fakeTransport) Name() string { return t.name }
 
+func (t *fakeTransport) Init(context.Context) error { return nil }
+
 func (t *fakeTransport) Serve(ctx context.Context, ready func()) error {
 	t.log.add(t.name + ".serve")
 	t.cfg, _ = app.ConfigFromContext(ctx)
@@ -125,7 +127,7 @@ func TestServeRunsTransportsLast(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- New(a, main, admin).serve(ctx) }()
+	go func() { done <- New(a, transport.New(main), transport.New(admin)).serve(ctx) }()
 	select {
 	case <-a.Running():
 	case <-a.Done(): // startup failed: done has the error
@@ -149,7 +151,7 @@ func TestServeTransportFails(t *testing.T) {
 	var log callLog
 	tr := newFakeTransport(&log)
 	tr.serveErr = errors.New("listen tcp :8080: address already in use")
-	if err := New(newFakeApp(), tr).serve(context.Background()); !errors.Is(err, tr.serveErr) {
+	if err := New(newFakeApp(), transport.New(tr)).serve(context.Background()); !errors.Is(err, tr.serveErr) {
 		t.Fatalf("serve = %v, want %v", err, tr.serveErr)
 	}
 }
@@ -158,16 +160,14 @@ func TestServeErrors(t *testing.T) {
 	t.Parallel()
 
 	var log callLog
-	tr := newFakeTransport(&log)
+	tr := transport.New(newFakeTransport(&log))
 	tests := map[string]struct {
 		app        *fakeApp
 		transports []transport.Transport
 		wantErr    error
 	}{
-		"nil app":               {transports: []transport.Transport{tr}, wantErr: ErrNilApp},
-		"no transport":          {app: newFakeApp(), wantErr: ErrNilTransport},
-		"nil transport":         {app: newFakeApp(), transports: []transport.Transport{nil}, wantErr: ErrNilTransport},
-		"nil transport in list": {app: newFakeApp(), transports: []transport.Transport{tr, nil}, wantErr: ErrNilTransport},
+		"nil app":      {transports: []transport.Transport{tr}, wantErr: ErrNilApp},
+		"no transport": {app: newFakeApp(), wantErr: ErrNilTransport},
 		"registration fails": {
 			app:        &fakeApp{registerErr: apperr.ErrDuplicateModule},
 			transports: []transport.Transport{tr}, wantErr: apperr.ErrDuplicateModule,
@@ -194,7 +194,7 @@ func TestServiceAccessors(t *testing.T) {
 	t.Parallel()
 
 	a := newFakeApp()
-	tr := newFakeTransport(&callLog{})
+	tr := transport.New(newFakeTransport(&callLog{}))
 	s := New(a, tr)
 	if s.App() != a || len(s.Transports()) != 1 || s.Transports()[0] != tr {
 		t.Error("accessors do not return the app and transport given to New")
@@ -208,7 +208,7 @@ func TestServeUntilCancelled(t *testing.T) {
 	var log callLog
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- New(a, newFakeTransport(&log)).serve(ctx) }()
+	go func() { done <- New(a, transport.New(newFakeTransport(&log))).serve(ctx) }()
 	<-a.running
 	cancel()
 	if err := <-done; err != nil {

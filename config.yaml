@@ -4,8 +4,7 @@
 # another one. examples/orders has its own manifest,
 # examples/orders/config.yaml.
 #
-# UnmarshalKey is strict: a section fails to load if it holds a key that
-# matches no struct field. Durations are strings such as "5s", "1m30s".
+# A key that no module reads is ignored: check the spelling. Durations are strings such as "5s", "1m30s".
 
 # ---------------------------------------------------------------------------
 # app: who this instance is and where it runs (app.Config).
@@ -86,7 +85,7 @@ servers:
     addr: ":9090"
     reflection: false # enable only where clients may list the API (dev)
 
-  # transport/fiber. Empty addr: app.addr, then ":3000". Besides addr and cors,
+  # transport/fiber. Default addr ":3000". Besides addr and cors,
   # it takes every key of fiber.Config, such as proxy_header.
   fiber:
     addr: ":3000"

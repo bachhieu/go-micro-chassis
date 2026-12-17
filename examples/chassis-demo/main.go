@@ -55,6 +55,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/observability"
 	"github.com/bachhieu/go-micro-chassis/scheduler"
+	"github.com/bachhieu/go-micro-chassis/transport"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 	"github.com/bachhieu/go-micro-chassis/worker"
 )
@@ -238,7 +239,7 @@ func serve(smoke bool) error {
 	}
 
 	// The first transport is the main one: it starts last and stops first.
-	return chassis.New(a, api, adm).Serve()
+	return chassis.New(a, transport.New(api), transport.New(adm)).Serve()
 }
 
 // demo calls the API like the curl lines in the package comment.

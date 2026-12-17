@@ -4,7 +4,7 @@
 //
 //	a := app.Instance(app.WithName("orders"))
 //	_ = a.Register(db, cache)            // infrastructure first
-//	err := chassis.New(a, httpServer).Serve() // transport last, until SIGINT/SIGTERM
+//	err := chassis.New(a, transport.New(srv)).Serve() // transport last, until SIGINT/SIGTERM
 package chassis
 
 import (
@@ -22,7 +22,7 @@ import (
 var (
 	// ErrNilApp means the Service has no app.
 	ErrNilApp = errors.New("chassis: nil app")
-	// ErrNilTransport means the Service has no transport, or a nil one.
+	// ErrNilTransport means the Service has no transport.
 	ErrNilTransport = errors.New("chassis: nil transport")
 )
 
@@ -67,6 +67,8 @@ func (s *Service) serve(ctx context.Context) error {
 		return ErrNilTransport
 	}
 	mods := make([]app.Module, len(s.transports))
+	// Reverse order: the main transport is registered last, so it starts last
+	// and stops first.
 	for i, t := range s.transports {
 		mods[len(mods)-1-i] = t
 	}

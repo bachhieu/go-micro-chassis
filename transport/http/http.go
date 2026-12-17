@@ -1,7 +1,7 @@
-// Package httpserver is a net/http server that runs as a chassis Transport:
+// Package httpserver is a net/http server to run with transport.New:
 //
 //	srv := httpserver.New(router, httpserver.WithHealth(a))
-//	err := chassis.New(a, srv).Serve()
+//	err := chassis.New(a, transport.New(srv)).Serve()
 //
 // It reads its settings from the config section servers.<name>
 // ("servers.http" by default) in Init, binds in Serve and calls ready once
@@ -12,28 +12,37 @@
 package httpserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
+	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/health"
+	"github.com/bachhieu/go-micro-chassis/config"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
 )
 
-// Server is an HTTP server that implements chassis.Transport.
+// Server is an HTTP server. Create it with New.
 type Server struct {
 	handler http.Handler
+	name    string
+	addr    string // set by WithAddr: it wins over the config
 	cfg     Config
+	cfgSet  bool         // WithConfig was given: the section is not read
 	cors    *cors.Policy // built by Init; nil: CORS is off
 	noLog   bool         // WithoutAccessLog was given
 	health  health.Prober
-	net     *netserver.Server // name, address, listener, Serve and Shutdown
+	srv     *http.Server // built by Init
+
+	mu sync.Mutex
+	ln net.Listener // guarded by mu; nil before Serve has bound
 }
 
 // New returns a server for handler. It does not listen until Serve.
@@ -41,7 +50,7 @@ func New(handler http.Handler, opts ...Option) *Server {
 	if handler == nil {
 		handler = http.NotFoundHandler()
 	}
-	s := &Server{net: netserver.New("httpserver", "http", "http"), handler: handler, cfg: DefaultConfig()}
+	s := &Server{name: "http", handler: handler, cfg: DefaultConfig()}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -49,70 +58,92 @@ func New(handler http.Handler, opts ...Option) *Server {
 }
 
 // Name returns the server name.
-func (s *Server) Name() string { return s.net.Name() }
+func (s *Server) Name() string { return s.name }
 
 // Init reads the config section named after the server and builds the
 // http.Server. Without a config, or without the section, it keeps the
 // defaults. The address falls back to app.addr from ctx, then DefaultAddr.
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
-	if err := s.net.LoadConfig(&cfg); err != nil {
-		return err //nolint:wrapcheck // already names the server
+	if !s.cfgSet {
+		err := config.UnmarshalKey("servers."+s.name, &cfg)
+		if err != nil && !errors.Is(err, config.ErrNotInitialized) {
+			return s.wrap(err)
+		}
 	}
 	policy, err := cors.New(cfg.CORS)
 	if err != nil {
-		return fmt.Errorf("httpserver %s: %w", s.Name(), err)
+		return s.wrap(err)
 	}
-	cfg.Addr = s.net.ChooseAddr(cfg.Addr, netserver.AppAddr(ctx), DefaultAddr)
+	appCfg, _ := app.ConfigFromContext(ctx)
+	cfg.Addr = cmp.Or(s.addr, cfg.Addr, appCfg.Addr, DefaultAddr)
 	s.cfg, s.cors = cfg, policy
-	s.net.Use(backend{&http.Server{
+	s.srv = &http.Server{
 		Handler:           s.routes(),
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 		ErrorLog:          logger.NewStdLog(logger.Default()),
-	}})
+	}
 	return nil
 }
 
 // Serve listens on the configured address, calls ready and serves until
 // Shutdown. It returns nil after Shutdown, or the error that stopped it
-// (address in use, ...).
+// (address in use, ...). A done ctx closes the server without waiting for
+// in-flight requests.
 func (s *Server) Serve(ctx context.Context, ready func()) error {
-	return s.net.Serve(ctx, ready) //nolint:wrapcheck // already names the server
+	if s.srv == nil {
+		return s.wrap(errors.New("Serve called before Init"))
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", s.cfg.Addr)
+	if err != nil {
+		return s.wrap(err)
+	}
+	s.mu.Lock()
+	s.ln = ln
+	s.mu.Unlock()
+
+	s.srv.BaseContext = func(net.Listener) context.Context { return context.WithoutCancel(ctx) }
+	stop := context.AfterFunc(ctx, func() { _ = s.srv.Close() })
+	defer stop()
+
+	logger.Info(ctx, "http server listening", "server", s.name, "addr", ln.Addr().String())
+	ready()
+	if err := s.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return s.wrap(err)
+	}
+	return nil
 }
 
 // Shutdown stops accepting connections and waits for in-flight requests
 // until ctx is done, then closes the remaining connections.
 func (s *Server) Shutdown(ctx context.Context) error {
-	return s.net.Shutdown(ctx) //nolint:wrapcheck // already names the server
-}
-
-// backend is the net/http part of the server.
-type backend struct{ srv *http.Server }
-
-func (b backend) Serve(ctx context.Context, ln net.Listener) error {
-	b.srv.BaseContext = func(net.Listener) context.Context { return context.WithoutCancel(ctx) }
-	stop := context.AfterFunc(ctx, func() { _ = b.srv.Close() })
-	defer stop()
-	if err := b.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
-		return err //nolint:wrapcheck // netserver names the server
+	if s.srv == nil {
+		return nil
+	}
+	logger.Info(ctx, "http server draining", "server", s.name)
+	if err := s.srv.Shutdown(ctx); err != nil {
+		_ = s.srv.Close()
+		return s.wrap(err)
 	}
 	return nil
 }
 
-func (b backend) Shutdown(ctx context.Context) error {
-	err := b.srv.Shutdown(ctx)
-	if err != nil {
-		_ = b.srv.Close()
-	}
-	return err //nolint:wrapcheck // netserver names the server
-}
-
 // Addr returns the address the server listens on, or "" before Serve has
 // bound. With port 0 it is the port picked by the system.
-func (s *Server) Addr() string { return s.net.Addr() }
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln == nil {
+		return ""
+	}
+	return s.ln.Addr().String()
+}
+
+func (s *Server) wrap(err error) error { return fmt.Errorf("httpserver %s: %w", s.name, err) }
 
 // routes is the handler served: health probes outside the middleware, so
 // they are neither traced nor access-logged, then the middleware around the
@@ -129,7 +160,7 @@ func (s *Server) routes() http.Handler {
 	if !s.noLog {
 		h = AccessLog(h)
 	}
-	h = otelhttp.NewHandler(h, s.Name())
+	h = otelhttp.NewHandler(h, s.name)
 	h = RequestID(h)
 	if s.health == nil {
 		return h

@@ -95,7 +95,7 @@ func UnmarshalWithTag(key, tag string, out any) error {
 
 // The Get* functions read the package config instance. Before Init every key
 // is not set. A key that is not set gives def, or the zero value without def;
-// so does a misspelled key: prefer UnmarshalKey, which reports unknown keys.
+// so does a misspelled key: prefer UnmarshalKey, which validates the section.
 
 // Exists reports whether key is set in the package config instance.
 func Exists(key string) bool { return get(func(c *Config) bool { return c.Exists(key) }) }

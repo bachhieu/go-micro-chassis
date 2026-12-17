@@ -3,7 +3,7 @@
 //
 // In a service, serve the handler on the admin server:
 //
-//	err := chassis.New(a, api, admin.New(a, admin.WithHandler("GET /metrics", obs.Handler()))).Serve()
+//	err := chassis.New(a, transport.New(api), transport.New(admin.New(a, admin.WithHandler("GET /metrics", obs.Handler())))).Serve()
 //
 //	go run ./observability/examples
 package main

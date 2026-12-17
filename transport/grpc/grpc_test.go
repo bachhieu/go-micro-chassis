@@ -24,6 +24,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -100,7 +101,7 @@ func (s *testService) desc() *grpc.ServiceDesc {
 		HandlerType: (*any)(nil),
 		Methods: []grpc.MethodDesc{
 			{MethodName: "Echo", Handler: handler(func(ctx context.Context) (*healthpb.HealthCheckResponse, error) {
-				return &healthpb.HealthCheckResponse{}, grpc.SetHeader(ctx, metadata.Pairs("seen", RequestIDFrom(ctx)))
+				return &healthpb.HealthCheckResponse{}, grpc.SetHeader(ctx, metadata.Pairs("seen", contract.RequestIDFrom(ctx)))
 			})},
 			{MethodName: "Panic", Handler: handler(func(context.Context) (*healthpb.HealthCheckResponse, error) {
 				panic("boom")

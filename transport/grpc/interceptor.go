@@ -12,18 +12,12 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
 
 // RequestIDKey is the metadata key that carries the request ID.
 const RequestIDKey = "x-request-id"
-
-// RequestIDFrom returns the request ID of the call in ctx, or "".
-func RequestIDFrom(ctx context.Context) string {
-	return requestid.From(ctx)
-}
 
 // withRequestID keeps the x-request-id of the call, or makes a new one,
 // stores it in ctx and sends it back as header metadata. Records logged
@@ -33,7 +27,7 @@ func withRequestID(ctx context.Context) context.Context {
 	if v := metadata.ValueFromIncomingContext(ctx, RequestIDKey); len(v) > 0 {
 		incoming = v[0]
 	}
-	ctx, id := requestid.Ensure(ctx, incoming)
+	ctx, id := contract.Ensure(ctx, incoming)
 	_ = grpc.SetHeader(ctx, metadata.Pairs(RequestIDKey, id))
 	return ctx
 }
@@ -64,11 +58,11 @@ func logCall(ctx context.Context, method string, begin time.Time, err error) {
 	}
 	code := status.Code(err)
 	failed := code == codes.Internal || code == codes.Unknown || code == codes.DataLoss || code == codes.Unavailable
-	netserver.LogAccess(ctx, failed, "grpc call",
+	contract.LogAccess(ctx, failed, "grpc call",
 		slog.String("method", method),
 		slog.String("code", code.String()),
 		slog.Duration("duration", time.Since(begin)),
-		slog.String("request_id", RequestIDFrom(ctx)),
+		slog.String("request_id", contract.RequestIDFrom(ctx)),
 	)
 }
 
@@ -93,7 +87,7 @@ func recovered(ctx context.Context, method string, rec any) error {
 		"method", method,
 		"panic", rec,
 		"stack", string(debug.Stack()),
-		"request_id", RequestIDFrom(ctx),
+		"request_id", contract.RequestIDFrom(ctx),
 	)
 	return status.Error(codes.Internal, "internal error") //nolint:wrapcheck // gRPC status errors are sent as is
 }

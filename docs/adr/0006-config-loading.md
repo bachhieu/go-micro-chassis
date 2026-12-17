@@ -62,8 +62,8 @@ level := config.GetString("log.level")
 - **`UnmarshalKey(key, &out)`:**
   - `out` phải là con trỏ tới struct; key rỗng là toàn bộ config.
   - Field đã có giá trị trong `*out` là default.
-  - **Strict trong section:** key trong section không khớp field nào thì lỗi
-    (tắt bằng `WithAllowUnknownKeys()`). Key của section khác không bị kiểm.
+  - **Key thừa:** config nạp bằng `Init` bỏ qua key không khớp field nào. Config
+    tạo bằng `New` thì báo lỗi (tắt bằng `WithAllowUnknownKeys()`). Key của section khác không bị kiểm.
   - Validate xong mới ghi vào `*out`; lỗi thì `*out` giữ nguyên. Map/slice của
     giá trị default không bị sửa.
 - **Validation: cả hai**, theo thứ tự: tag `validate:"..."`

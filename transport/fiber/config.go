@@ -6,8 +6,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// DefaultAddr is the listen address when neither the config section, an
-// option nor the app config (app.addr) sets one.
+// DefaultAddr is the listen address when the config section sets none.
 const DefaultAddr = ":3000"
 
 // DefaultConfig returns the settings used when the config section sets nothing.

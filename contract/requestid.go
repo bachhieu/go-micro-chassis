@@ -1,5 +1,3 @@
-// Package requestid holds the request ID in the request context, under one
-// key for every transport.
 package contract
 
 import (
@@ -10,15 +8,14 @@ import (
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-// maxLen bounds an ID sent by a client: it is copied to every log record.
-const maxLen = 128
+// maxRequestIDLen bounds an ID sent by a client: it is copied to every log record.
+const maxRequestIDLen = 128
 
-type ctxKey struct{}
+type requestIDKey struct{}
 
-// From returns the request ID in ctx, or "".
-
+// RequestIDFrom returns the request ID of the request in ctx, or "".
 func RequestIDFrom(ctx context.Context) string {
-	id, _ := ctx.Value(ctxKey{}).(string)
+	id, _ := ctx.Value(requestIDKey{}).(string)
 	return id
 }
 
@@ -27,15 +24,17 @@ func RequestIDFrom(ctx context.Context) string {
 // returned ctx carries it as request_id (logger.WithAttrs).
 func Ensure(ctx context.Context, incoming string) (context.Context, string) {
 	id := incoming
-	if id == "" || len(id) > maxLen {
+	if id == "" || len(id) > maxRequestIDLen {
 		var b [16]byte
 		_, _ = rand.Read(b[:])
 		id = hex.EncodeToString(b[:])
 	}
-	ctx = context.WithValue(ctx, ctxKey{}, id)
+	ctx = context.WithValue(ctx, requestIDKey{}, id)
 	return logger.WithAttrs(ctx, "request_id", id), id
 }
 
+// LogAccess logs the access record of a request: at error when it failed on
+// the server side, else at info.
 func LogAccess(ctx context.Context, failed bool, msg string, attrs ...any) {
 	if failed {
 		logger.Error(ctx, msg, attrs...)

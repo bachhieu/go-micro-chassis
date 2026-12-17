@@ -1,20 +1,24 @@
 package httpserver
 
-import "github.com/bachhieu/go-micro-chassis/app/health"
+import (
+	"cmp"
+
+	"github.com/bachhieu/go-micro-chassis/app/health"
+)
 
 // Option configures a Server.
 type Option func(*Server)
 
 // WithName sets the server name, also the key of its config section under
-// servers (app.ServersSection). The default is "http"; use http-main,
+// servers. The default is "http"; use http-main,
 // http-admin, ... for several servers.
 func WithName(name string) Option {
-	return func(s *Server) { s.net.SetName(name) }
+	return func(s *Server) { s.name = cmp.Or(name, s.name) }
 }
 
 // WithAddr sets the listen address; it wins over the config.
 func WithAddr(addr string) Option {
-	return func(s *Server) { s.net.SetAddr(addr) }
+	return func(s *Server) { s.addr = addr }
 }
 
 // WithConfig sets the whole config and skips the config section, e.g. for a
@@ -22,8 +26,7 @@ func WithAddr(addr string) Option {
 // to app.addr, then DefaultAddr.
 func WithConfig(c Config) Option {
 	return func(s *Server) {
-		s.cfg = c
-		s.net.SkipConfig()
+		s.cfg, s.cfgSet = c, true
 	}
 }
 

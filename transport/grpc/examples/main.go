@@ -15,6 +15,7 @@ import (
 	chassis "github.com/bachhieu/go-micro-chassis"
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport"
 	grpcserver "github.com/bachhieu/go-micro-chassis/transport/grpc"
 )
 
@@ -30,7 +31,7 @@ func main() {
 		_ = a.Shutdown(context.Background())
 	})
 
-	logger.Default().Info(context.Background(), "serve returned", "err", chassis.New(a, srv).Serve())
+	logger.Default().Info(context.Background(), "serve returned", "err", chassis.New(a, transport.New(srv)).Serve())
 }
 
 func check(addr string) {

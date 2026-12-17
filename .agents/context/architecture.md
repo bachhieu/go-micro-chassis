@@ -128,5 +128,5 @@ and differ only in the technology.
   section with `config.UnmarshalKey(section, &cfg)`, preferably in `Init`.
 - Defaults are the struct's field values before `UnmarshalKey`.
 - Simple rules go in `validate` tags; cross-field rules in `Validate() error`.
-- Prefer `UnmarshalKey` over `Get*` for module config: it validates and reports
-  unknown keys; `Get*` silently returns zero values for misspelled keys.
+- Prefer `UnmarshalKey` over `Get*` for module config: it validates the
+  section. Unknown keys are ignored in the config loaded by `Init`.

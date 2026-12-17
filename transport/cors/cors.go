@@ -9,6 +9,7 @@
 package cors
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -53,9 +54,11 @@ func DefaultConfig() Config {
 // Policy is a checked Config. A nil Policy means CORS is off.
 type Policy struct{ cfg Config }
 
+// NewWithKey is New with the config section at key, such as
+// "servers.fiber.cors". Without a config, CORS is off.
 func NewWithKey(key string) (*Policy, error) {
 	c := DefaultConfig()
-	if err := config.UnmarshalKey(key, &c); err != nil {
+	if err := config.UnmarshalKey(key, &c); err != nil && !errors.Is(err, config.ErrNotInitialized) {
 		return nil, fmt.Errorf("cors: %w", err)
 	}
 	return New(c)

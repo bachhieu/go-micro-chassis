@@ -45,6 +45,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/database/redb"
 	"github.com/bachhieu/go-micro-chassis/database/sqldb"
 	"github.com/bachhieu/go-micro-chassis/logger"
+	"github.com/bachhieu/go-micro-chassis/transport"
 	httpserver "github.com/bachhieu/go-micro-chassis/transport/http"
 )
 
@@ -200,7 +201,7 @@ func serve(smoke bool) error {
 	}
 
 	// The first transport is the main one: it starts last and stops first.
-	return chassis.New(a, main, admin).Serve()
+	return chassis.New(a, transport.New(main), transport.New(admin)).Serve()
 }
 
 // demo calls the API like the curl lines in the package comment.

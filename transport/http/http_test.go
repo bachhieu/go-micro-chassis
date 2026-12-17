@@ -24,6 +24,7 @@ import (
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
@@ -122,7 +123,7 @@ func TestServeAndShutdown(t *testing.T) {
 	t.Parallel()
 
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "hello "+RequestIDFrom(r.Context()))
+		_, _ = io.WriteString(w, "hello "+contract.RequestIDFrom(r.Context()))
 	})
 	url := start(t, New(h, WithAddr("127.0.0.1:0")))
 

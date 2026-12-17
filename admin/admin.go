@@ -12,7 +12,7 @@
 //	obs := observability.New()
 //	a := app.Instance()
 //	_ = a.Register(obs, db)
-//	err := chassis.New(a, api, admin.New(a, admin.WithHandler("/metrics", obs.Handler()))).Serve()
+//	err := chassis.New(a, transport.New(api), transport.New(admin.New(a, admin.WithHandler("/metrics", obs.Handler())))).Serve()
 //
 // Its config section is servers.<name> (servers.admin by default):
 //
@@ -30,7 +30,6 @@ import (
 	"net/http"
 	"net/http/pprof"
 
-	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/app/buildinfo"
 	"github.com/bachhieu/go-micro-chassis/app/health"
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -53,7 +52,7 @@ type Config struct {
 	Pprof bool `koanf:"pprof"`
 }
 
-// Server is the admin server. It implements chassis.Transport.
+// Server is the admin server. Run it with transport.New.
 type Server struct {
 	name     string
 	prober   health.Prober
@@ -120,7 +119,7 @@ func (s *Server) Name() string { return s.name }
 func (s *Server) Init(ctx context.Context) error {
 	cfg := s.cfg
 	if !s.cfgSet {
-		if err := config.UnmarshalKey(app.ServersSection+"."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
+		if err := config.UnmarshalKey("servers."+s.name, &cfg); err != nil && !errors.Is(err, config.ErrNotInitialized) {
 			return fmt.Errorf("admin %s: %w", s.name, err)
 		}
 	}

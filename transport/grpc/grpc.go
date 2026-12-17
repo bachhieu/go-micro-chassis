@@ -1,9 +1,9 @@
-// Package grpcserver is a gRPC server that runs as a chassis Transport:
+// Package grpcserver is a gRPC server to run with transport.New:
 //
 //	srv := grpcserver.New(func(s *grpc.Server) {
 //		pb.RegisterOrdersServer(s, orders)
 //	}, grpcserver.WithHealth(a))
-//	err := chassis.New(a, srv).Serve()
+//	err := chassis.New(a, transport.New(srv)).Serve()
 //
 // It reads its settings from the config section servers.<name>
 // ("servers.grpc" by default) in Init, binds in Serve and calls ready once
@@ -15,10 +15,12 @@
 package grpcserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/filters"
@@ -28,24 +30,30 @@ import (
 	"google.golang.org/grpc/reflection"
 
 	"github.com/bachhieu/go-micro-chassis/app/health"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
+	"github.com/bachhieu/go-micro-chassis/config"
+	"github.com/bachhieu/go-micro-chassis/logger"
 )
 
-// Server is a gRPC server that implements chassis.Transport.
+// Server is a gRPC server. Create it with New.
 type Server struct {
 	register func(*grpc.Server)
+	name     string
+	addr     string // set by WithAddr: it wins over the config
 	cfg      Config
+	cfgSet   bool // WithConfig was given: the section is not read
 	noLog    bool // WithoutAccessLog was given
 	health   health.Prober
 	srvOpts  []grpc.ServerOption
-	net      *netserver.Server // name, address, listener, Serve and Shutdown
-	srv      *grpc.Server      // built by Init
+	srv      *grpc.Server // built by Init
+
+	mu sync.Mutex
+	ln net.Listener // guarded by mu; nil before Serve has bound
 }
 
 // New returns a server whose services are added by register, called once
 // the grpc.Server exists. It does not listen until Serve.
 func New(register func(*grpc.Server), opts ...Option) *Server {
-	s := &Server{net: netserver.New("grpcserver", "grpc", "grpc"), register: register}
+	s := &Server{name: "grpc", register: register}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -53,16 +61,19 @@ func New(register func(*grpc.Server), opts ...Option) *Server {
 }
 
 // Name returns the server name.
-func (s *Server) Name() string { return s.net.Name() }
+func (s *Server) Name() string { return s.name }
 
 // Init reads the config section named after the server and builds the
 // grpc.Server with its services.
 func (s *Server) Init(context.Context) error {
 	cfg := s.cfg
-	if err := s.net.LoadConfig(&cfg); err != nil {
-		return err //nolint:wrapcheck // already names the server
+	if !s.cfgSet {
+		err := config.UnmarshalKey("servers."+s.name, &cfg)
+		if err != nil && !errors.Is(err, config.ErrNotInitialized) {
+			return s.wrap(err)
+		}
 	}
-	cfg.Addr = s.net.ChooseAddr(cfg.Addr, DefaultAddr)
+	cfg.Addr = cmp.Or(s.addr, cfg.Addr, DefaultAddr)
 
 	// The stats handler wraps every call, so the span (and its trace ID in
 	// the logs) exists before the interceptors run. Health checks are not
@@ -91,51 +102,68 @@ func (s *Server) Init(context.Context) error {
 	}
 
 	s.cfg, s.srv = cfg, srv
-	s.net.Use(backend{srv})
 	return nil
 }
 
 // Serve listens on the configured address, calls ready and serves until
-// Shutdown. It returns nil after Shutdown, or the error that stopped it.
+// Shutdown. It returns nil after Shutdown, or the error that stopped it. A
+// done ctx stops the server without waiting for running calls.
 func (s *Server) Serve(ctx context.Context, ready func()) error {
-	return s.net.Serve(ctx, ready) //nolint:wrapcheck // already names the server
+	if s.srv == nil {
+		return s.wrap(errors.New("Serve called before Init"))
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", s.cfg.Addr)
+	if err != nil {
+		return s.wrap(err)
+	}
+	s.mu.Lock()
+	s.ln = ln
+	s.mu.Unlock()
+
+	stop := context.AfterFunc(ctx, s.srv.Stop)
+	defer stop()
+
+	logger.Info(ctx, "grpc server listening", "server", s.name, "addr", ln.Addr().String())
+	ready()
+	if err := s.srv.Serve(ln); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+		return s.wrap(err)
+	}
+	return nil
 }
 
 // Shutdown stops accepting calls and waits for running ones (GracefulStop).
 // When ctx is done first, for example because a stream stays open, it
 // stops hard and returns the ctx error.
 func (s *Server) Shutdown(ctx context.Context) error {
-	return s.net.Shutdown(ctx) //nolint:wrapcheck // already names the server
-}
-
-// backend is the gRPC part of the server.
-type backend struct{ srv *grpc.Server }
-
-func (b backend) Serve(ctx context.Context, ln net.Listener) error {
-	stop := context.AfterFunc(ctx, b.srv.Stop)
-	defer stop()
-	if err := b.srv.Serve(ln); !errors.Is(err, grpc.ErrServerStopped) {
-		return err //nolint:wrapcheck // netserver names the server
+	if s.srv == nil {
+		return nil
 	}
-	return nil
-}
-
-func (b backend) Shutdown(ctx context.Context) error {
+	logger.Info(ctx, "grpc server draining", "server", s.name)
 	done := make(chan struct{})
 	go func() {
-		b.srv.GracefulStop()
+		s.srv.GracefulStop()
 		close(done)
 	}()
 	select {
 	case <-done:
 		return nil
 	case <-ctx.Done():
-		b.srv.Stop()
+		s.srv.Stop()
 		<-done
-		return fmt.Errorf("graceful stop: %w", ctx.Err())
+		return s.wrap(fmt.Errorf("graceful stop: %w", ctx.Err()))
 	}
 }
 
 // Addr returns the address the server listens on, or "" before Serve has
 // bound.
-func (s *Server) Addr() string { return s.net.Addr() }
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln == nil {
+		return ""
+	}
+	return s.ln.Addr().String()
+}
+
+func (s *Server) wrap(err error) error { return fmt.Errorf("grpcserver %s: %w", s.name, err) }

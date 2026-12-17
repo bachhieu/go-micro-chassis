@@ -1,7 +1,6 @@
 package httpserver
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -10,24 +9,17 @@ import (
 	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/netserver"
-	"github.com/bachhieu/go-micro-chassis/transport/internal/requestid"
 )
 
 // RequestIDHeader is the header that carries the request ID.
 const RequestIDHeader = "X-Request-ID"
-
-// RequestIDFrom returns the request ID stored in ctx by RequestID, or "".
-func RequestIDFrom(ctx context.Context) string {
-	return requestid.From(ctx)
-}
 
 // RequestID keeps the X-Request-ID of the request, or makes a new one,
 // stores it in the request context and sets it on the response. Records
 // logged with that context carry it as request_id.
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, id := requestid.Ensure(r.Context(), r.Header.Get(RequestIDHeader))
+		ctx, id := contract.Ensure(r.Context(), r.Header.Get(RequestIDHeader))
 		w.Header().Set(RequestIDHeader, id)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -45,13 +37,13 @@ func AccessLog(next http.Handler) http.Handler {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			netserver.LogAccess(ctx, status >= http.StatusInternalServerError, "http request",
+			contract.LogAccess(ctx, status >= http.StatusInternalServerError, "http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", status),
 				slog.Int("bytes", rw.bytes),
 				slog.Duration("duration", time.Since(begin)),
-				slog.String("request_id", RequestIDFrom(ctx)),
+				slog.String("request_id", contract.RequestIDFrom(ctx)),
 			)
 		}()
 		next.ServeHTTP(rw, r)
@@ -75,7 +67,7 @@ func Recover(next http.Handler) http.Handler {
 			logger.Error(ctx, "http handler panic",
 				"panic", rec,
 				"stack", string(debug.Stack()),
-				"request_id", RequestIDFrom(ctx),
+				"request_id", contract.RequestIDFrom(ctx),
 			)
 			if sw, ok := w.(*statusWriter); !ok || sw.status == 0 {
 				_ = write(w, http.StatusInternalServerError, contract.Fail(contract.ErrInternal))

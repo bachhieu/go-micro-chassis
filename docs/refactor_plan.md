@@ -45,14 +45,12 @@ Ký hiệu: `[x]` đã có code và test, chờ review · `[ ]` chưa làm.
 | `app/internal/banner` | Đã tách; còn rút gọn `banner.Render` ở Đợt 4 |
 | `app/{apperr,health,buildinfo}` | Giữ public, không đổi bố cục |
 | `platform` | Mới: hệ điều hành, terminal, memory limit của container |
-| `transport/internal/requestid` | Tách từ ba transport |
-| `transport/internal/netserver` | Tên, config, địa chỉ, mở port, Serve, Shutdown |
 
 **Đang dở:**
 
 | Folder | Đã xong | Còn lại |
 |---|---|---|
-| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file | Đổi tên `server.go` theo folder (fiber xong) |
+| `transport/{http,fiber,grpc}` | Gom phần lặp, bỏ `WithLogger` và option OTel, tách file | Test của fiber |
 | `logger` | Một logger cho cả process, `Close` | Console gọn, tên field (1.3); `Option` còn trong `logger.go`, `iface.go` chưa đổi thành `interface.go` (1.3) |
 
 **Chưa refactor:**
@@ -217,10 +215,12 @@ tạo interface public thứ hai.
 - [x] Bỏ `WithLogger`, `WithTracerProvider`, `WithMeterProvider`,
       `WithPropagator`: dùng logger và provider chung của process.
 - [x] Tách `server.go` thành `config.go`, `option.go`, `server.go`, `health.go`.
-- [x] `transport.New(backend, ...)` lo phần chung (tên, địa chỉ, mở cổng, option);
-      mỗi loại server chỉ là một `transport.Backend`. fiber đã chuyển.
-- [ ] Chuyển http và grpc sang `transport.New`, rồi xoá `transport/internal`.
-- [ ] `examples/serve` không build: `MockTransport` đã bỏ.
+- [x] `transport.New(server)` bọc mọi loại server thành module; `chassis.New` nhận
+      `transport.Transport`.
+- [x] Bỏ `transport/internal` (thay các mục `netserver`, `requestid` ở trên): mỗi
+      server tự mở cổng và tắt; request ID và `LogAccess` nằm ở `contract`.
+- [x] `server.go` của http, grpc đổi tên thành `http.go`, `grpc.go`.
+- [ ] Viết lại test cho fiber.
 - [x] fiber dùng thẳng `fiber.Config`, đọc từ `servers.fiber`; bỏ `Config`
       riêng và `WithFiberConfig`; đổi `server.go` thành `fiber.go`.
 - Giữ nguyên port mặc định: http `:5000`, fiber `:3000` (trước là
