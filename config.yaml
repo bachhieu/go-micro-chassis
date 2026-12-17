@@ -219,6 +219,39 @@ observability:
 #     connect_timeout: 5s # bounds the ping in Init; > 0
 
 # ---------------------------------------------------------------------------
+# noti: the channels that send notifications, each a module to register
+# (mail.Module(), telegram.Module(), discord.Module(), firebase.Module()) with
+# one entry per client, got with e.g. mail.GetClient(name). A channel that is
+# registered needs at least one client.
+# ---------------------------------------------------------------------------
+# noti:
+#   mail: # noti/mail, over SMTP
+#     default:
+#       host: email-smtp.eu-west-1.amazonaws.com # required
+#       port: 465
+#       tls: implicit # implicit (465) | starttls (587) | none, for a server on this machine
+#       username: ${env:SMTP_USERNAME} # empty: no login
+#       password: ${env:SMTP_PASSWORD}
+#       from: "Orders <no-reply@example.com>" # for the messages that set none
+#       timeout: 30s # per message; > 0
+#   telegram: # noti/telegram
+#     ops:
+#       token: ${env:TELEGRAM_TOKEN} # required, from @BotFather
+#       chat_id: "-1001234567890" # or "@channel"; for the messages that set none
+#       timeout: 10s # per message; > 0
+#       api_url: https://api.telegram.org # a proxy or a self-hosted Bot API
+#   discord: # noti/discord
+#     ops:
+#       token: ${env:DISCORD_TOKEN} # required, the bot token without "Bot "
+#       channel_id: "1234567890123456789" # for the messages that set none
+#       timeout: 10s # per message; > 0
+#       api_url: https://discord.com/api/v10
+#   firebase: # noti/firebase
+#     app:
+#       credentials: ${file:/run/secrets/firebase.json} # required, the service account key itself
+#       timeout: 30s # per call, the retries of the SDK included; > 0
+
+# ---------------------------------------------------------------------------
 # consumers: messaging/redisstream consumers
 # (redisstream.NewConsumer(name, handler)), one entry per consumer.
 # ---------------------------------------------------------------------------

@@ -11,7 +11,8 @@ raise them, never decide them silently in code. Decision records: `docs/adr/`.
 - Core never imports adapters or third-party drivers. Dependency direction:
   adapters → core contracts, never the reverse.
 - Adapters with external drivers (`database/*`, `messaging/*`,
-  `transport/grpc`, `observability/*`, `logger/fluentd`, `storage/*`) each get their own
+  `transport/grpc`, `observability/*`, `logger/fluentd`, `noti/firebase`,
+  `storage/*`) each get their own
   `go.mod` and are listed in `go.work`. Until the core is tagged, an adapter's
   `go.mod` has `replace github.com/bachhieu/go-micro-chassis => ../..`
   (adjust the depth).

@@ -1,0 +1,14 @@
+# Read by noti/examples/main.go.
+app:
+  name: orders
+  lifecycle:
+    drain_delay: 0s
+
+noti:
+  mail:
+    default: # Mailpit; a real server needs tls, username and password
+      host: 127.0.0.1
+      port: 1025
+      tls: none
+      from: "Orders <no-reply@example.com>"
+      timeout: 5s
