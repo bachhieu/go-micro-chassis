@@ -92,7 +92,7 @@ func New(name string, cfg ClientConfig) (*Client, error) {
 		cfg:       cfg,
 		base:      strings.TrimRight(cfg.BaseURL, "/"),
 		transport: transport,
-		http:      &http.Client{Transport: otelhttp.NewTransport(transport), Timeout: cfg.Timeout},
+		http:      &http.Client{Transport: otelhttp.NewTransport(transport, otelhttp.WithSpanNameFormatter(spanName(name))), Timeout: cfg.Timeout},
 		log:       contract.AccessLog{Enabled: cfg.AccessLog, SlowThreshold: cfg.SlowThreshold},
 	}
 	if cfg.Breaker.FailureThreshold > 0 {
@@ -189,3 +189,10 @@ func (opener) Open(_ context.Context, name, section string) (*Client, error) {
 func (opener) Check(context.Context, *Client) error { return nil }
 
 func (opener) Close(c *Client) { c.Close() }
+
+// spanName names the client spans of the client name after the method and the
+// service called ("POST catalog"): the URL may hold IDs, and the trace list
+// shows where each call went.
+func spanName(name string) func(string, *http.Request) string {
+	return func(_ string, r *http.Request) string { return r.Method + " " + name }
+}

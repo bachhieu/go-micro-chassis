@@ -160,7 +160,10 @@ func (s *Server) routes() http.Handler {
 	// Request ID, then the span (traceparent in, server span out), then the
 	// access log (which logs the trace ID), then panic recovery, so a panic
 	// is a 500 in the log and in the span.
-	h := s.handler
+	// Route names the server span and sets http.route after the pattern that
+	// s.handler matched, when it is a ServeMux; without it they would all be
+	// "/", the pattern of the mux below.
+	h := Route(s.handler)
 	if s.idempotency != nil {
 		h = idempotent(h, s.idempotency)
 	}
@@ -169,7 +172,7 @@ func (s *Server) routes() http.Handler {
 		h = corsHeaders(s.cors, h)
 	}
 	h = AccessLog(h, contract.AccessLog{Enabled: s.cfg.AccessLog, SlowThreshold: s.cfg.SlowThreshold})
-	h = otelhttp.NewHandler(h, s.name)
+	h = otelhttp.NewHandler(h, s.name, otelhttp.WithRouteTracking())
 	h = RequestID(h)
 	if s.health == nil {
 		return h

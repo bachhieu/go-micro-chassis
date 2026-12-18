@@ -62,6 +62,30 @@ func spanAttr(s tracetest.SpanStub, key attribute.Key) (attribute.Value, bool) {
 	return attribute.Value{}, false
 }
 
+func TestQueryWithoutSpanIsNotTraced(t *testing.T) {
+	t.Parallel()
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	m, _ := newTestManager(t, WithConfig(clients("master")), WithTracerProvider(tp))
+	if err := m.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Stop(context.Background()) })
+	db, err := m.Client("master")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.ExecContext(context.Background(), updateSQL, "s3cret-value", 42); err != nil {
+		t.Fatalf("ExecContext: %v", err)
+	}
+	if spans := exp.GetSpans(); len(spans) != 0 {
+		t.Errorf("statements without a span in the context made %d spans: %v", len(spans), spans.Snapshots())
+	}
+}
+
 func TestQueryIsTracedAsChildWithoutArgs(t *testing.T) {
 	t.Parallel()
 	parent, spans := execTraced(t)

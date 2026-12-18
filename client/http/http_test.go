@@ -13,6 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/bachhieu/go-micro-chassis/app"
 	"github.com/bachhieu/go-micro-chassis/chassistest"
 	"github.com/bachhieu/go-micro-chassis/config"
@@ -333,4 +337,28 @@ func TestModuleContract(t *testing.T) {
 	chassistest.RunModuleContract(t, func(testing.TB) app.Module {
 		return clients.New[*Client](section, "client", opener{})
 	})
+}
+
+// TestSpanIsNamedAfterService replaces the global tracer provider: not parallel.
+func TestSpanIsNamedAfterService(t *testing.T) {
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prev)
+		_ = tp.Shutdown(context.Background())
+	})
+
+	c := serve(t, DefaultClientConfig(), func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, `{}`) })
+	if err := c.Get(context.Background(), "/orders/7", nil); err != nil {
+		t.Fatal(err)
+	}
+	ended := spans.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("got %d spans, want 1", len(ended))
+	}
+	if got := ended[0].Name(); got != "GET payment" {
+		t.Errorf("span name = %q, want %q", got, "GET payment")
+	}
 }

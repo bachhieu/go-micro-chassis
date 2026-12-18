@@ -455,3 +455,45 @@ func TestSlowRequestIsLogged(t *testing.T) {
 		}
 	})
 }
+
+// TestSpanIsNamedAfterRoute: the server span carries the pattern the service's
+// mux matched, not "/" of the mux of the probes, also behind middleware that
+// copies the request.
+func TestSpanIsNamedAfterRoute(t *testing.T) {
+	spans := recordSpans(t)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /orders/{id}", func(http.ResponseWriter, *http.Request) {})
+	copying := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(context.WithoutCancel(r.Context())))
+		})
+	}
+	tests := []struct {
+		name    string
+		handler http.Handler
+		path    string
+		want    string
+	}{
+		{name: "mux", handler: mux, path: "/orders/7", want: "POST /orders/{id}"},
+		{name: "mux behind copying middleware", handler: copying(Route(mux)), path: "/orders/7", want: "POST /orders/{id}"},
+		{name: "no route", handler: mux, path: "/nothing", want: "POST /"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spans.Reset()
+			p := &probes{}
+			s := New(tt.handler, WithHealth(p))
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, tt.path, nil)
+			s.routes().ServeHTTP(httptest.NewRecorder(), req)
+
+			ended := spans.Ended()
+			if len(ended) != 1 {
+				t.Fatalf("got %d spans, want 1", len(ended))
+			}
+			if got := ended[0].Name(); got != tt.want {
+				t.Errorf("span name = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"runtime/debug"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/bachhieu/go-micro-chassis/contract"
 	"github.com/bachhieu/go-micro-chassis/logger"
 	"github.com/bachhieu/go-micro-chassis/transport/cors"
@@ -24,6 +26,14 @@ func RequestID(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
+
+// Route names the server span of the request ("POST /api/v1/orders/{id}") and
+// sets http.route on it and on the http.server.* metrics, after the pattern of
+// the http.ServeMux it wraps. The server wraps its handler with it already. A
+// service whose middleware copies the request (WithContext, Clone) before a
+// mux of its own wraps that mux too: the innermost route wins. Requests the mux
+// does not match keep the route of the server, "/" behind the probes.
+func Route(mux http.Handler) http.Handler { return otelhttp.RouteMiddleware(mux) }
 
 // AccessLog logs one line per request: method, path, status, bytes,
 // duration and request ID, for the requests log asks for. It does not log

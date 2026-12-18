@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `httpserver.Route`: names the server span after the route that a mux of the
+  service matched, also behind middleware that copies the request.
 - `client/http` and `client/grpc` (their own Go modules): named clients of other
   services, from `clients.http.<name>` and `clients.grpc.<name>`, with a timeout, the
   trace, metrics, the request ID and slow call logs. `client/http` reads the response
@@ -344,6 +346,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `transport/http`: the server span is named after the matched route
+  (`POST /orders/{id}`) and carries it in `http.route`, instead of `POST /` for every
+  request behind the health probes.
+- `client/http`: client spans are named after the method and the client
+  (`POST catalog`).
+- `database/sqldb`: a statement whose context has no span makes no span: a
+  background poll no longer makes a trace per statement. Slow statements are still
+  logged.
 - **Breaking:** the module `messaging` is now `brokers`, with its adapters
   `brokers/redisstream` and `brokers/mqtt`: update the import paths. The
   metrics `chassis_messaging_*` are now `chassis_brokers_*`: update the

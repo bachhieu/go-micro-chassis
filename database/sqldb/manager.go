@@ -26,7 +26,10 @@
 // Every client is instrumented with OpenTelemetry (github.com/XSAM/otelsql):
 // a client span per query, exec, prepare and transaction, as a child of the
 // span in the context, so pass the request context (QueryContext, ...) to
-// keep the trace going from the transport to the database. Spans carry the
+// keep the trace going from the transport to the database. A statement whose
+// context has no span (a background poll, a migration) gets no span either:
+// each would be a trace of its own, and they would bury the request traces.
+// Its slow log (ClientConfig.SlowThreshold) still works. Spans carry the
 // statement text (db.query.text) but never the argument values; use
 // placeholders, not values formatted into the SQL, or WithoutQueryText.
 // Pings, including health checks, are not traced. Each client reports
@@ -263,6 +266,24 @@ func (c client) close() error {
 	return errors.Join(c.stats.Unregister(), c.db.Close())
 }
 
+// childSpans is the tracer provider of every client: its tracers start a span
+// only under a span of the context. Without one, the span is the
+// non-recording span of the context, which otelsql ends without exporting.
+type childSpans struct{ trace.TracerProvider }
+
+func (p childSpans) Tracer(name string, opts ...trace.TracerOption) trace.Tracer {
+	return childTracer{p.TracerProvider.Tracer(name, opts...)}
+}
+
+type childTracer struct{ trace.Tracer }
+
+func (t childTracer) Start(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
+	if !trace.SpanContextFromContext(ctx).IsValid() {
+		return ctx, trace.SpanFromContext(ctx)
+	}
+	return t.Tracer.Start(ctx, name, opts...) //nolint:spancheck // otelsql ends it
+}
+
 // systemNames maps ClientConfig.Driver to the db.system.name attribute.
 var systemNames = map[string]attribute.KeyValue{
 	DriverPostgres: semconv.DBSystemNamePostgreSQL,
@@ -280,6 +301,7 @@ func (m *Manager) open(ctx context.Context, name string, c ClientConfig) (client
 	if tp == nil {
 		tp = otel.GetTracerProvider()
 	}
+	tp = childSpans{tp}
 	if c.SlowThreshold > 0 {
 		tp = &slowQueries{TracerProvider: tp, module: m.section, client: name, threshold: c.SlowThreshold}
 	}
