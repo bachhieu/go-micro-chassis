@@ -8,6 +8,15 @@ on:
 permissions:
   contents: read
 
+# The repository is private: the adapters require released chassis modules, so
+# the go command fetches them from GitHub with the token of the workflow,
+# without the public proxy and checksum database.
+env:
+  GOPRIVATE: github.com/bachhieu/go-micro-chassis
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/bachhieu/go-micro-chassis.insteadOf
+  GIT_CONFIG_VALUE_0: https://github.com/bachhieu/go-micro-chassis
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

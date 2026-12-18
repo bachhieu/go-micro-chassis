@@ -1,3 +1,5 @@
+github.com/bachhieu/go-micro-chassis v0.1.0 h1:nnAp0aRmQRWPoQUjL88UC2D+2rrrOVtvw0iyyGcombo=
+github.com/bachhieu/go-micro-chassis v0.1.0/go.mod h1:zjdvgJKuXy+aONU1uYU5YvKBunmVsywfXC6O1lJjc60=
 github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
 github.com/cenkalti/backoff/v7 v7.0.3/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

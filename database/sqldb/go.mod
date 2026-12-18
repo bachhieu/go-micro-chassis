@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/XSAM/otelsql v0.44.0
-	github.com/bachhieu/go-micro-chassis v0.0.0
+	github.com/bachhieu/go-micro-chassis v0.1.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	go.opentelemetry.io/otel v1.48.0
@@ -53,6 +53,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 )
-
-// Until the core module is tagged, resolve it from this repository.
-replace github.com/bachhieu/go-micro-chassis => ../..

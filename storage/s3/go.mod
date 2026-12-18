@@ -11,7 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.11
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.116.0
 	github.com/aws/smithy-go v1.28.9
-	github.com/bachhieu/go-micro-chassis v0.0.0
+	github.com/bachhieu/go-micro-chassis v0.1.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
 )
 
@@ -65,5 +65,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 )
-
-replace github.com/bachhieu/go-micro-chassis => ../..

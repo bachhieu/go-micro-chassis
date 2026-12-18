@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/bachhieu/go-micro-chassis v0.0.0
+	github.com/bachhieu/go-micro-chassis v0.1.0
 	github.com/coreos/go-oidc/v3 v3.20.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
@@ -49,5 +49,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 )
-
-replace github.com/bachhieu/go-micro-chassis => ../..

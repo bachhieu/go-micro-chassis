@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	firebase.google.com/go/v4 v4.23.0
-	github.com/bachhieu/go-micro-chassis v0.0.0
+	github.com/bachhieu/go-micro-chassis v0.1.0
 	google.golang.org/api v0.311.0
 )
 
@@ -84,6 +84,3 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 )
-
-// Until the core module is tagged, resolve it from this repository.
-replace github.com/bachhieu/go-micro-chassis => ../..

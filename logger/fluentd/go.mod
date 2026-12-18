@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/bachhieu/go-micro-chassis v0.0.0
+	github.com/bachhieu/go-micro-chassis v0.1.0
 	github.com/fluent/fluent-logger-golang v1.10.2
 	github.com/tinylib/msgp v1.6.5
 )
@@ -47,6 +47,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 )
-
-// Until the core module is tagged, resolve it from this repository.
-replace github.com/bachhieu/go-micro-chassis => ../..

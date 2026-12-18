@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/bachhieu/go-micro-chassis v0.0.0
+	github.com/bachhieu/go-micro-chassis v0.1.0
 	github.com/bachhieu/go-micro-chassis/database/redb v0.0.0
 	github.com/bachhieu/go-micro-chassis/database/sqldb v0.0.0
 	github.com/redis/go-redis/v9 v9.24.1

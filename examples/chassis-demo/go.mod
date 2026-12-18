@@ -3,7 +3,7 @@ module github.com/bachhieu/go-micro-chassis/examples/chassis-demo
 go 1.26.0
 
 require (
-	github.com/bachhieu/go-micro-chassis v0.0.0
+	github.com/bachhieu/go-micro-chassis v0.1.0
 	github.com/bachhieu/go-micro-chassis/database/redb v0.0.0
 	github.com/bachhieu/go-micro-chassis/database/sqldb v0.0.0
 	github.com/bachhieu/go-micro-chassis/observability v0.0.0
