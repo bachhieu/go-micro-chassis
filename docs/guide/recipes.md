@@ -194,8 +194,51 @@ func create(ctx context.Context, db *sql.DB, box *outbox.Outbox, id string, body
 
 Copy the table from `brokers/outbox/schema/postgres.sql` or `mysql.sql` into a
 migration. A message may be sent twice, with the same `Message.ID`: its handler must
-accept that. Messages with the same topic and `Key` keep their order. Watch
-`chassis_outbox_oldest_age_seconds` and `chassis_outbox_failed`.
+accept that, with `brokers/inbox` below. Messages with the same topic and `Key` keep
+their order. Watch `chassis_outbox_oldest_age_seconds` and `chassis_outbox_failed`.
+Set `outbox.<name>.keep` to keep sent messages for a while, to look into a problem.
+
+## Handle a message once
+
+Brokers, and the outbox, deliver a message at least once. With `brokers/inbox` the
+handler records the `Message.ID` in the transaction of its change, and a copy that
+arrives later is skipped.
+
+```go
+package stock
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/bachhieu/go-micro-chassis/app"
+	"github.com/bachhieu/go-micro-chassis/brokers"
+	"github.com/bachhieu/go-micro-chassis/brokers/inbox"
+	"github.com/bachhieu/go-micro-chassis/brokers/nats"
+)
+
+// register adds the inbox before the consumer that uses it. Its section is
+// inbox.stock.
+func register(a *app.App, database app.Module) error {
+	box := inbox.New("stock")
+	events := nats.New("events", nats.WithSubscription("orders.created", box.Handler(reserve)))
+	return a.Register(database, box, events)
+}
+
+// reserve runs once per order, in the transaction of the inbox.
+func reserve(ctx context.Context, tx *sql.Tx, msg *brokers.Message) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE stock SET reserved = reserved + 1 WHERE order_id = $1", msg.Key); err != nil {
+		return fmt.Errorf("reserve: %w", err)
+	}
+	return nil
+}
+```
+
+A handler that opens its own transaction calls `box.Claim(ctx, tx, msg)` in it, and
+skips the message when it returns false. Copy the table from
+`brokers/inbox/schema/postgres.sql` or `mysql.sql` into a migration. Set
+`inbox.<name>.keep` longer than the broker may deliver a message again.
 
 ## Trace a request
 

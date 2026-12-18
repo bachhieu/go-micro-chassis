@@ -155,7 +155,7 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:30px}
 ├── idempotency/               <span class="c"># Idempotency-Key cho transport/http và transport/fiber</span>
 ├── noti/ (+ mail, telegram, discord)  <span class="c"># gửi thông báo (module gốc)</span>
 ├── noti/firebase              <span class="k"># go.mod riêng</span>
-├── brokers/ (+ kafka, nats, rabbitmq, mqtt, redisstream, outbox)   <span class="k"># go.mod riêng</span>
+├── brokers/ (+ kafka, nats, rabbitmq, mqtt, redisstream, outbox, inbox)   <span class="k"># go.mod riêng</span>
 ├── observability/ (+ monitoring/)     <span class="k"># go.mod riêng · dashboard.json, alerts.yaml</span>
 ├── resilience/                <span class="k"># go.mod riêng · retry, circuitbreaker, ratelimit, bulkhead, singleflight, timeout</span>
 ├── chassistest/               <span class="c"># test harness</span>
@@ -279,7 +279,8 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:30px}
     <tr><td><code>servers.&lt;name&gt;</code></td><td>transports, <code>admin</code></td><td>addr, timeout, access_log, slow_threshold, cors, pprof (admin)</td></tr>
     <tr><td><code>workers.&lt;name&gt;</code> · <code>schedulers.&lt;name&gt;</code></td><td><code>worker</code>, <code>scheduler</code></td><td>size, queue, timeout; single_replica, jobs</td></tr>
     <tr><td><code>clients.http.&lt;name&gt;</code> · <code>clients.grpc.&lt;name&gt;</code></td><td><code>client/http</code>, <code>client/grpc</code></td><td>base_url, target, timeout, retry, breaker</td></tr>
-    <tr><td><code>outbox.&lt;name&gt;</code></td><td><code>brokers/outbox</code></td><td>sql_client, table, poll_interval, give_up_after</td></tr>
+    <tr><td><code>outbox.&lt;name&gt;</code></td><td><code>brokers/outbox</code></td><td>sql_client, table, poll_interval, give_up_after, keep</td></tr>
+    <tr><td><code>inbox.&lt;name&gt;</code></td><td><code>brokers/inbox</code></td><td>sql_client, table, keep, purge_interval</td></tr>
     <tr><td><code>sql</code> · <code>redis</code></td><td><code>sqldb</code>, <code>redb</code></td><td>client theo tên (<code>sql.master</code>, <code>redis.cache</code>), DSN qua <code>${env:…}</code>/<code>${file:…}</code>, pool, slow_threshold (SQL)</td></tr>
     <tr><td><code>consumers.&lt;name&gt;</code> · <code>kafka</code> · <code>nats</code> · <code>rabbitmq</code> · <code>mqtt</code> <code>.&lt;name&gt;</code></td><td><code>brokers/*</code></td><td>địa chỉ, group, topic hoặc queue, số lần thử lại, dead_letter, declare</td></tr>
     <tr><td><code>idempotency</code></td><td><code>idempotency</code></td><td>enabled, redis_client, routes (required, optional), ttl, lock_ttl, caller_headers</td></tr>

@@ -2,6 +2,17 @@
 
 <!-- Written by "chassis config docs". Do not edit. -->
 
+## `inbox.Config`
+
+`github.com/bachhieu/go-micro-chassis/brokers/inbox.Config`: Config is the section of an inbox.
+
+| Key | Type | Rules | Description |
+| --- | --- | --- | --- |
+| `sql_client` | `string` |  | SQLClient is the sqldb client of the database that has the table, such as "master". It is required. |
+| `table` | `string` |  | Table is the name of the table. Several inboxes may share it: each row carries the name of its inbox. |
+| `keep` | `duration` |  | Keep is how long a handled message is remembered. A copy that arrives later is handled again: keep it longer than the broker may deliver a message again, such as the retention or the dedup window of the stream. |
+| `purge_interval` | `duration` |  | PurgeInterval is how often the messages older than keep are forgotten. |
+
 ## `outbox.Config`
 
 `github.com/bachhieu/go-micro-chassis/brokers/outbox.Config`: Config is the section of an outbox.
@@ -14,6 +25,7 @@
 | `batch_size` | `int` |  | BatchSize is how many messages are sent in one transaction. That many may arrive twice after a crash. |
 | `publish_timeout` | `duration` |  | PublishTimeout bounds the sending of one message. |
 | `give_up_after` | `duration` |  | GiveUpAfter sets a message aside that could not be sent for this long: it stays in the table with failed_at set. |
+| `keep` | `duration` |  | Keep is how long a sent message stays in the table, with sent_at set, to look into a problem. 0 deletes it once it is sent; more needs the column sent_at. |
 
 ## `fluentd.Config`
 

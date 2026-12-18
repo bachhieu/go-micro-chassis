@@ -98,6 +98,8 @@ Service không log lại những việc này.
 | Outbox chưa gửi được message, sẽ thử lại | `warn` | `outbox message not sent, it is tried again` | `module`, `message_id`, `topic`, `err` |
 | Outbox gác lại message quá hạn | `error` | `outbox message set aside` | `module`, `id`, `message_id`, `topic`, `attempts`, `err` |
 | Outbox không chạy được (DB hoặc broker chết) | `error` | `outbox cannot send` | `module`, `err` |
+| Inbox nhận lại message đã xử lý, bỏ qua | `info` | `inbox message already handled` | `module`, `message_id`, `topic` |
+| Inbox không xóa được message cũ, sẽ thử lại | `warn` | `inbox cannot forget old messages, it tries again` | `module`, `err` |
 | Sink log lỗi, mất log, chạy lại | `warn`; `info` khi chạy lại | `log sink failed`, `log records not delivered`, `log sink recovered` | `module`, `dropped`, `err` |
 | Telemetry cuối không gửi được lúc tắt | `warn` | `last telemetry not exported` | `module`, `err` |
 | Circuit breaker đổi trạng thái | `warn` | `circuit breaker state changed` | `breaker`, `from`, `to` |

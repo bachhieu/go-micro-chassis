@@ -6,6 +6,14 @@ use (
 	.
 	./auth/login
 	./auth/oidc
+	./brokers
+	./brokers/inbox
+	./brokers/kafka
+	./brokers/mqtt
+	./brokers/nats
+	./brokers/outbox
+	./brokers/rabbitmq
+	./brokers/redisstream
 	./client/grpc
 	./client/http
 	./database/redb
@@ -13,13 +21,6 @@ use (
 	./examples/chassis-demo
 	./examples/orders
 	./logger/fluentd
-	./brokers
-	./brokers/kafka
-	./brokers/mqtt
-	./brokers/nats
-	./brokers/outbox
-	./brokers/rabbitmq
-	./brokers/redisstream
 	./noti/firebase
 	./observability
 	./resilience

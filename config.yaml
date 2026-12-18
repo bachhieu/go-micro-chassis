@@ -208,6 +208,18 @@ workers:
 #     batch_size: 100 # 1 to 1000; messages per transaction
 #     publish_timeout: 10s # per message
 #     give_up_after: 24h # a message that fails for longer is set aside
+#     keep: 0s # sent messages stay this long, with sent_at set; 0 deletes them at once
+
+# ---------------------------------------------------------------------------
+# inbox: brokers/inbox (inbox.New(name)), handles a message once, also when the
+# broker delivers it again. The table comes from a migration of the service.
+# ---------------------------------------------------------------------------
+# inbox:
+#   orders:
+#     sql_client: master # required; the client of sql that has the table
+#     table: inbox # several inboxes may share it
+#     keep: 168h # a copy that arrives later is handled again
+#     purge_interval: 1h
 
 # ---------------------------------------------------------------------------
 # idempotency: idempotency.Config, read by transport/http and transport/fiber.

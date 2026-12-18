@@ -12,8 +12,9 @@
 //	// ... commit tx ...
 //
 // Add writes the message into a table of the same database. The module reads the
-// table, sends the messages and deletes them. One replica sends at a time, the one
-// that holds a lock of the database.
+// table, sends the messages and deletes them. With keep, it sets sent_at instead
+// and deletes them once they are older than keep, to look into a problem. One
+// replica sends at a time, the one that holds a lock of the database.
 //
 // The table comes from a migration of the service: copy schema/postgres.sql or
 // schema/mysql.sql.
@@ -60,6 +61,9 @@ const (
 	maxFailures = 5
 	// statsInterval is how often the messages that wait are counted.
 	statsInterval = 15 * time.Second
+	// purgeInterval is how often the sent messages that are kept no longer are
+	// deleted, when they are kept.
+	purgeInterval = time.Minute
 )
 
 // ErrNotReady is returned by Add before Init.
@@ -85,6 +89,7 @@ type Outbox struct {
 	metrics *metrics
 	failing bool      // the last round failed, and was logged
 	counted time.Time // when the waiting messages were counted
+	purged  time.Time // when the sent messages were last deleted
 }
 
 var _ app.Module = (*Outbox)(nil)
@@ -142,9 +147,13 @@ func (o *Outbox) Init(ctx context.Context) error {
 	if err := db.QueryRowContext(ctx, "SELECT version()").Scan(&version); err != nil {
 		return fmt.Errorf("outbox %s: ask the version of the database: %w", o.name, err)
 	}
-	q := newQueries(version, o.cfg.Table)
+	q := newQueries(version, o.cfg.Table, o.cfg.Keep > 0)
 	var n int
 	if err := db.QueryRowContext(ctx, q.probe).Scan(&n); err != nil {
+		if o.cfg.Keep > 0 {
+			return fmt.Errorf("outbox %s: read table %s, is the migration or the column sent_at (for keep) missing? %w",
+				o.name, o.cfg.Table, err)
+		}
 		return fmt.Errorf("outbox %s: read table %s, is the migration missing? %w", o.name, o.cfg.Table, err)
 	}
 	if o.metrics, err = newMetrics(o.name); err != nil {
@@ -300,10 +309,31 @@ func (o *Outbox) round(ctx context.Context) (more bool, err error) {
 	}
 	// What was sent must be deleted even if the rest fails.
 	sendErr := o.sendAll(ctx, tx, batch)
+	if o.queries.purge != "" && time.Since(o.purged) >= purgeInterval {
+		o.purged = time.Now()
+		sendErr = errors.Join(sendErr, o.purge(dbCtx, tx))
+	}
 	if err := tx.Commit(); err != nil {
 		return false, errors.Join(sendErr, fmt.Errorf("commit: %w", err))
 	}
 	return len(batch) == o.cfg.BatchSize, sendErr
+}
+
+// purge deletes the sent messages older than keep, a batch at a time.
+func (o *Outbox) purge(ctx context.Context, tx *sql.Tx) error {
+	for {
+		res, err := tx.ExecContext(ctx, o.queries.purge, o.cfg.Keep.Microseconds())
+		if err != nil {
+			return fmt.Errorf("delete sent messages: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("delete sent messages: %w", err)
+		}
+		if n < purgeBatch || o.stopped() {
+			return nil
+		}
+	}
 }
 
 // errBrokerDown ends a batch after maxFailures.
@@ -327,7 +357,7 @@ func (o *Outbox) sendAll(ctx context.Context, tx *sql.Tx, batch []row) error {
 		if err == nil {
 			failures = 0
 			if _, err := tx.ExecContext(untraced(ctx), o.queries.remove, r.id); err != nil {
-				return fmt.Errorf("delete: %w", err)
+				return fmt.Errorf("delete or mark sent: %w", err)
 			}
 			continue
 		}

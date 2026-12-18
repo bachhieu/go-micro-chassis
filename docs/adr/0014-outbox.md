@@ -32,7 +32,9 @@ Với option 3, chọn cách chia việc giữa các replica:
 - `Add(ctx, tx, msg)` nhận `*sql.Tx`, không nhận `*sql.DB`: gọi ngoài transaction thì
   mất hết ý nghĩa.
 - Gửi xong thì **xóa dòng**, để bảng không phình. Cần lịch sử thì broker hoặc
-  consumer giữ.
+  consumer giữ. Sửa ngày 2026-12-19: `keep` > 0 thì chỉ đặt `sent_at`, và xóa sau
+  `keep` (mỗi phút, theo lô 1000 dòng), để tra lỗi ngay trong DB. Cột `sent_at` chỉ
+  cần khi bật `keep`.
 - Khóa và batch nằm trong cùng một transaction `READ COMMITTED`. PostgreSQL dùng
   `pg_try_advisory_xact_lock`, nên chạy được qua PgBouncer ở chế độ transaction. MySQL
   dùng `GET_LOCK`.
@@ -56,7 +58,7 @@ Dễ hơn:
 
 Khó hơn / phải chấp nhận:
 - Message có thể đến **hai lần**: process chết sau khi gửi mà chưa kịp xóa dòng. Handler
-  phải chịu được, dựa vào `Message.ID`, như `brokers` hiện nay.
+  phải chịu được, dựa vào `Message.ID`: `brokers/inbox` (ADR 0015) làm việc này.
 - Message đến trễ tối đa một `poll_interval` (1s).
 - Hai transaction cùng ghi một `Key` một lúc thì message đi theo thứ tự ghi vào bảng, không
   theo thứ tự commit. Khóa dòng dữ liệu (đơn hàng) trước khi gọi `Add` thì hết.

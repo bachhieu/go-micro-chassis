@@ -38,6 +38,7 @@ func TestValidate(t *testing.T) {
 		"publish timeout": func(c *Config) { c.PublishTimeout = 0 },
 		"give up":         func(c *Config) { c.GiveUpAfter = 0 },
 		"batch":           func(c *Config) { c.BatchSize = 0 },
+		"keep":            func(c *Config) { c.Keep = -time.Second },
 	} {
 		cfg := validConfig()
 		change(&cfg)
@@ -50,14 +51,23 @@ func TestValidate(t *testing.T) {
 func TestQueriesOfEachDatabase(t *testing.T) {
 	t.Parallel()
 	for version, placeholder := range map[string]string{"PostgreSQL 18.1 on x86_64": "$1", "8.4.3": "?", "11.4.2-MariaDB": "?"} {
-		q := newQueries(version, "shop.outbox")
-		for _, s := range []string{q.probe, q.insert, q.lock, q.unlock, q.pick, q.remove, q.postpone, q.giveUp, q.stats} {
+		q := newQueries(version, "shop.outbox", false)
+		kept := newQueries(version, "shop.outbox", true)
+		for _, s := range []string{q.probe, q.insert, q.lock, q.unlock, q.pick, q.remove, q.postpone, q.giveUp, q.stats,
+			kept.probe, kept.pick, kept.remove, kept.stats, kept.purge} {
 			if strings.ContainsAny(s, "{}") || (placeholder == "?" && strings.Contains(s, "$")) {
 				t.Errorf("%s: %q has a placeholder left", version, s)
 			}
 		}
-		if !strings.Contains(q.remove, "shop.outbox WHERE id = "+placeholder) {
+		if !strings.Contains(q.remove, "DELETE FROM shop.outbox WHERE id = "+placeholder) {
 			t.Errorf("%s: remove = %q", version, q.remove)
+		}
+		if q.purge != "" || strings.Contains(q.pick+q.probe+q.stats, "sent_at") {
+			t.Errorf("%s: sent_at without keep", version)
+		}
+		if !strings.Contains(kept.remove, "SET sent_at = ") || !strings.Contains(kept.purge, "sent_at < ") ||
+			strings.Count(kept.pick, "sent_at IS NULL") != 2 || !strings.Contains(kept.probe, "sent_at IS NULL") {
+			t.Errorf("%s: keep: remove = %q, purge = %q, pick = %q", version, kept.remove, kept.purge, kept.pick)
 		}
 	}
 }

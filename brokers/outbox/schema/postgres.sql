@@ -10,6 +10,10 @@ CREATE TABLE outbox (
 	attempts        INTEGER      NOT NULL DEFAULT 0,
 	next_attempt_at TIMESTAMPTZ  NOT NULL,
 	last_error      VARCHAR(500) NOT NULL DEFAULT '',
-	failed_at       TIMESTAMPTZ
+	failed_at       TIMESTAMPTZ,
+	sent_at         TIMESTAMPTZ -- set only with keep, which needs it
 );
 CREATE INDEX outbox_key ON outbox (topic, message_key, id);
+-- With keep: the messages to send, and the sent ones to delete.
+CREATE INDEX outbox_unsent ON outbox (id) WHERE sent_at IS NULL;
+CREATE INDEX outbox_sent ON outbox (sent_at);

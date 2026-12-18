@@ -20,7 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `brokers/outbox` (own Go module, ADR 0014): `Outbox.Add` writes a message in the
   transaction of the caller, for PostgreSQL and MySQL; the module `outbox.<name>`
   sends it through any `brokers.Publisher`, at least once, and deletes it. A message
-  that cannot be sent does not hold up the others.
+  that cannot be sent does not hold up the others. `outbox.<name>.keep` keeps sent
+  messages for a while, with `sent_at` set, to look into a problem.
+- `brokers/inbox` (own Go module, ADR 0015): handles a message once, also when the
+  broker delivers it again. `Inbox.Claim` records its ID in the transaction of the
+  caller; `Inbox.Handler` opens the transaction itself. The module `inbox.<name>`
+  forgets the messages older than `keep`. Metrics `chassis_inbox_messages_total` and
+  `chassis_inbox_forgotten_total`.
 - `schedulers.<name>.single_replica`: one replica at a time runs the jobs, the one
   that holds a lock in Redis. Metric `chassis_scheduler_leader`.
 - `redb.Lock.Hold`: keeps a lock for as long as the work takes, and cancels the work

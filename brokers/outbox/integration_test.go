@@ -76,7 +76,8 @@ func openDatabase(t *testing.T, driver, dsn string) *database {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.exec(t, strings.NewReplacer("outbox_key", d.table+"_key", "TABLE outbox", "TABLE "+d.table, "ON outbox", "ON "+d.table).Replace(string(schema)))
+	d.exec(t, strings.NewReplacer("outbox_key", d.table+"_key", "outbox_unsent", d.table+"_unsent",
+		"outbox_sent", d.table+"_sent", "TABLE outbox", "TABLE "+d.table, "ON outbox", "ON "+d.table).Replace(string(schema)))
 	t.Cleanup(func() { d.exec(t, "DROP TABLE "+d.table) })
 	return d
 }
@@ -367,6 +368,51 @@ func TestIntegrationMissingTable(t *testing.T) {
 		cfg.Table += "_missing"
 		if err := New("it", &broker{}, WithConfig(cfg)).Init(context.Background()); err == nil || !strings.Contains(err.Error(), "is the migration missing?") {
 			t.Errorf("Init = %v, want a hint about the migration", err)
+		}
+	})
+}
+
+func TestIntegrationKeepsSentMessages(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, d *database) {
+		cfg := d.config()
+		cfg.Keep = time.Hour
+		b := &broker{}
+		o := d.start(t, b, cfg)
+		d.add(t, o, message("1", "a"), message("1", "b"))
+		waitFor(t, "two messages", func() bool { return len(b.payloads()) == 2 })
+		waitFor(t, "both marked sent", func() bool { return d.count(t, "sent_at IS NOT NULL") == 2 })
+		time.Sleep(100 * time.Millisecond)
+		if got := b.payloads(); len(got) != 2 {
+			t.Fatalf("sent %q, want a kept message sent once", got)
+		}
+
+		// Older than keep: the next outbox deletes them in its first round.
+		older := "sent_at - INTERVAL '2 hours'"
+		if d.driver == sqldb.DriverMySQL {
+			older = "sent_at - INTERVAL 2 HOUR"
+		}
+		d.add(t, o, message("2", "c"))
+		waitFor(t, "three messages", func() bool { return len(b.payloads()) == 3 })
+		waitFor(t, "the third marked sent", func() bool { return d.count(t, "sent_at IS NOT NULL") == 3 })
+		d.exec(t, "UPDATE "+d.table+" SET sent_at = "+older+" WHERE message_key = '1'")
+		d.start(t, b, cfg)
+		waitFor(t, "the old ones deleted", func() bool { return d.count(t, "1 = 1") == 1 })
+		if d.count(t, "message_key = '2'") != 1 {
+			t.Error("a message kept for less than keep was deleted")
+		}
+	})
+}
+
+func TestIntegrationKeepNeedsSentAt(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, d *database) {
+		d.exec(t, "ALTER TABLE "+d.table+" DROP COLUMN sent_at")
+		cfg := d.config()
+		if err := New("it", &broker{}, WithConfig(cfg)).Init(context.Background()); err != nil {
+			t.Errorf("Init without keep = %v, want nil: sent_at is only for keep", err)
+		}
+		cfg.Keep = time.Hour
+		if err := New("it", &broker{}, WithConfig(cfg)).Init(context.Background()); err == nil || !strings.Contains(err.Error(), "sent_at") {
+			t.Errorf("Init with keep = %v, want a hint about sent_at", err)
 		}
 	})
 }

@@ -16,6 +16,7 @@ updates:
       - /brokers/kafka
       - /brokers/mqtt
       - /brokers/nats
+      - /brokers/inbox
       - /brokers/outbox
       - /brokers/rabbitmq
       - /brokers/redisstream

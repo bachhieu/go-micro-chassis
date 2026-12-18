@@ -32,6 +32,9 @@ type Config struct {
 	// GiveUpAfter sets a message aside that could not be sent for this long: it
 	// stays in the table with failed_at set.
 	GiveUpAfter time.Duration `koanf:"give_up_after"`
+	// Keep is how long a sent message stays in the table, with sent_at set, to look
+	// into a problem. 0 deletes it once it is sent; more needs the column sent_at.
+	Keep time.Duration `koanf:"keep"`
 }
 
 // DefaultConfig returns the settings used when the config sets nothing.
@@ -56,6 +59,9 @@ func (c Config) Validate() error {
 	}
 	if c.PollInterval <= 0 || c.PublishTimeout <= 0 || c.GiveUpAfter <= 0 {
 		errs = append(errs, errors.New("poll_interval, publish_timeout and give_up_after must be > 0"))
+	}
+	if c.Keep < 0 {
+		errs = append(errs, errors.New("keep must be >= 0"))
 	}
 	if c.BatchSize < 1 || c.BatchSize > 1000 {
 		errs = append(errs, errors.New("batch_size must be 1 to 1000"))
