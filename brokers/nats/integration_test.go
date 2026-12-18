@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -484,4 +485,62 @@ func TestIntegrationCoreDeadLetter(t *testing.T) {
 	start(t, c)
 	publish(t, c, subject, "bad")
 	eventually(t, "the dead letter", func() bool { return dead.payloads()["bad"] == 1 })
+}
+
+// The server is stopped and started again while the client runs: the client
+// reports it unhealthy and refuses to publish, then reconnects by itself and
+// goes on consuming, on JetStream and on core NATS. It needs the name of the
+// server's container in CHASSIS_TEST_NATS_CONTAINER, and stops that
+// container.
+func TestIntegrationReconnectsAfterServerRestart(t *testing.T) {
+	serverURL(t)
+	container := os.Getenv("CHASSIS_TEST_NATS_CONTAINER")
+	if container == "" {
+		t.Skip("CHASSIS_TEST_NATS_CONTAINER not set; run make test-integration")
+	}
+	docker := func(t *testing.T, command string) {
+		t.Helper()
+		if out, err := exec.CommandContext(context.Background(), "docker", command, container).CombinedOutput(); err != nil {
+			t.Fatalf("docker %s %s: %v: %s", command, container, err, out)
+		}
+	}
+	t.Cleanup(func() { docker(t, "start") }) // started again if the test fails midway
+
+	for _, js := range []bool{true, false} {
+		t.Run(fmt.Sprintf("jetstream=%v", js), func(t *testing.T) {
+			cfg, subject := coreConfig(t), newName()
+			if js {
+				cfg = baseConfig(t)
+				subject = cfg.Stream + ".a"
+			}
+			var in inbox
+			c := newClient(cfg, nats.WithSubscription(subject, in.handle))
+			stop := start(t, c)
+			publish(t, c, subject, "before")
+			eventually(t, "the message before the restart", func() bool { return in.payloads()["before"] > 0 })
+
+			docker(t, "stop")
+			if err := c.Check(t.Context()); err == nil {
+				t.Fatal("Check = nil with the server stopped")
+			}
+			err := c.Publish(t.Context(), &brokers.Message{Topic: subject, Payload: []byte("during")})
+			if !errors.Is(err, nats.ErrNotConnected) {
+				t.Fatalf("Publish with the server stopped = %v, want ErrNotConnected", err)
+			}
+			docker(t, "start")
+
+			deadline := time.Now().Add(90 * time.Second)
+			for c.Check(t.Context()) != nil {
+				if time.Now().After(deadline) {
+					t.Fatal("still unhealthy 90s after the server started")
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			publish(t, c, subject, "after")
+			eventually(t, "the message after the restart", func() bool { return in.payloads()["after"] > 0 })
+			if err := stop(15 * time.Second); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

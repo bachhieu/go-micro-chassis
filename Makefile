@@ -48,8 +48,10 @@ export CHASSIS_TEST_S3_SECRET_KEY ?= chassis-secret
 export CHASSIS_TEST_KAFKA_BROKERS ?= 127.0.0.1:19092
 export CHASSIS_TEST_KAFKA_CONTAINER ?= chassis-dev-kafka-1
 export CHASSIS_TEST_NATS_URL      ?= nats://127.0.0.1:14222
+export CHASSIS_TEST_NATS_CONTAINER ?= chassis-dev-nats-1
 export CHASSIS_TEST_RABBITMQ_URL  ?= amqp://127.0.0.1:15673
 export CHASSIS_TEST_RABBITMQ_PASSWORD ?= chassis
+export CHASSIS_TEST_RABBITMQ_CONTAINER ?= chassis-dev-rabbitmq-1
 
 .PHONY: test-integration
 test-integration: ## Run integration tests of every module (needs make dev-up)

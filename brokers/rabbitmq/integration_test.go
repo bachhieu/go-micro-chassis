@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -431,5 +432,53 @@ func TestIntegrationWrongAddressOrPasswordFailsInit(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// The broker is stopped and started again while the client runs: the client
+// reports it unhealthy and refuses to publish, then reconnects by itself and
+// goes on consuming. It needs the name of the broker's container in
+// CHASSIS_TEST_RABBITMQ_CONTAINER, and stops that container.
+func TestIntegrationReconnectsAfterBrokerRestart(t *testing.T) {
+	cfg, queue := baseConfig(t), newQueue(t)
+	container := os.Getenv("CHASSIS_TEST_RABBITMQ_CONTAINER")
+	if container == "" {
+		t.Skip("CHASSIS_TEST_RABBITMQ_CONTAINER not set; run make test-integration")
+	}
+	docker := func(command string) {
+		t.Helper()
+		if out, err := exec.CommandContext(context.Background(), "docker", command, container).CombinedOutput(); err != nil {
+			t.Fatalf("docker %s %s: %v: %s", command, container, err, out)
+		}
+	}
+	t.Cleanup(func() { docker("start") }) // started again if the test fails midway
+
+	var in inbox
+	c := newClient(cfg, rabbitmq.WithSubscription(queue, in.handle))
+	stop := start(t, c)
+	publish(t, c, queue, "before")
+	eventually(t, "the message before the restart", func() bool { return in.payloads()["before"] > 0 })
+
+	docker("stop")
+	if err := c.Check(t.Context()); err == nil {
+		t.Fatal("Check = nil with the broker stopped")
+	}
+	err := c.Publish(t.Context(), &brokers.Message{Topic: queue, Payload: []byte("during")})
+	if !errors.Is(err, rabbitmq.ErrNotConnected) {
+		t.Fatalf("Publish with the broker stopped = %v, want ErrNotConnected", err)
+	}
+	docker("start")
+
+	deadline := time.Now().Add(90 * time.Second)
+	for c.Check(t.Context()) != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("still unhealthy 90s after the broker started")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	publish(t, c, queue, "after")
+	eventually(t, "the message after the restart", func() bool { return in.payloads()["after"] > 0 })
+	if err := stop(15 * time.Second); err != nil {
+		t.Fatal(err)
 	}
 }
