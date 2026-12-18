@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"sync"
 	"testing"
 	"time"
@@ -346,5 +347,57 @@ func TestIntegrationReportsBacklog(t *testing.T) {
 	close(release)
 	if err := stop(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Redis is stopped and started again while a consumer runs: the consumer
+// reports it unhealthy and publishing fails, then both work again by
+// themselves and the consumer goes on reading. It needs the name of the Redis
+// container in CHASSIS_TEST_REDIS_CONTAINER, and stops that container.
+func TestIntegrationRecoversAfterRedisRestart(t *testing.T) {
+	f := newFixture(t)
+	container := os.Getenv("CHASSIS_TEST_REDIS_CONTAINER")
+	if container == "" {
+		t.Skip("CHASSIS_TEST_REDIS_CONTAINER not set; run make test-integration")
+	}
+	docker := func(command string) {
+		t.Helper()
+		if out, err := exec.CommandContext(context.Background(), "docker", command, container).CombinedOutput(); err != nil {
+			t.Fatalf("docker %s %s: %v: %s", command, container, err, out)
+		}
+	}
+	t.Cleanup(func() { docker("start") }) // started again if the test fails midway
+
+	var r received
+	c := redisstream.NewConsumer("events", r.handle, redisstream.WithConfig(f.config()), redisstream.WithClient(f.client))
+	stop := start(t, c)
+	f.publish("before")
+	eventually(t, "the entry before the restart", func() bool { return r.len() == 1 })
+
+	docker("stop")
+	eventually(t, "Check to fail with Redis stopped", func() bool { return c.Check(context.Background()) != nil })
+	pub, err := redisstream.NewPublisher(f.client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pub.Publish(context.Background(), &brokers.Message{Topic: f.stream, Payload: []byte("during")}); err == nil {
+		t.Fatal("Publish with Redis stopped succeeded")
+	}
+	docker("start")
+
+	deadline := time.Now().Add(90 * time.Second)
+	for f.client.Ping(context.Background()).Err() != nil || c.Check(context.Background()) != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("still unhealthy 90s after Redis started")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	f.publish("after")
+	eventually(t, "the entry after the restart", func() bool { return r.len() == 2 })
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.pending(); n != 0 {
+		t.Fatalf("%d entries pending, want all acknowledged", n)
 	}
 }

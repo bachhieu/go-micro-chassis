@@ -96,7 +96,7 @@ The scenarios the architecture plan requires, and the test of each.
 | Replica that runs the cron jobs goes away | `database/redb` `TestIntegrationSchedulerRunsInOneReplica` |
 | Crash between sending a message and deleting it | `brokers/outbox` `TestIntegrationSlowBrokerAndCrash` |
 | Message that the broker refuses | `brokers/outbox` `TestIntegrationBadMessageDoesNotBlockOthers` |
-| Broker restarted while running | `brokers/kafka`, `brokers/rabbitmq` `TestIntegrationReconnectsAfterBrokerRestart`, `brokers/nats` `TestIntegrationReconnectsAfterServerRestart` |
+| Broker restarted while running | `brokers/kafka`, `brokers/mqtt`, `brokers/rabbitmq` `TestIntegrationReconnectsAfterBrokerRestart`, `brokers/nats` `TestIntegrationReconnectsAfterServerRestart`, `brokers/redisstream` `TestIntegrationRecoversAfterRedisRestart` |
 
 ## Load and benchmarks
 
