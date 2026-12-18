@@ -10,16 +10,18 @@ raise them, never decide them silently in code. Decision records: `docs/adr/`.
 
 - Core never imports adapters or third-party drivers. Dependency direction:
   adapters → core contracts, never the reverse.
-- Adapters with external drivers (`database/*`, `brokers/*`,
-  `transport/grpc`, `observability/*`, `logger/fluentd`, `noti/firebase`,
+- Adapters with external drivers (`database/sqldb`, `database/redb`,
+  `brokers/*`, `transport/fiber`, `transport/grpc`, `client/*`,
+  `observability`, `resilience`, `logger/fluentd`, `noti/firebase`,
   `storage/*`, `auth/oidc`, `auth/login`) each get their own
   `go.mod` and are listed in `go.work`. Until the core is tagged, an adapter's
   `go.mod` has `replace github.com/bachhieu/go-micro-chassis => ../..`
   (adjust the depth).
-- Core dependency budget: fewer than 5 direct dependency families (koanf,
-  go-playground/validator, lumberjack, `golang.org/x/crypto` for bcrypt, which
-  validator already needs). A new one needs a justification in
-  the PR.
+- Core dependency budget: the direct dependency families of the root
+  `go.mod` are koanf (with mapstructure), go-playground/validator, lumberjack,
+  `golang.org/x/crypto`, robfig/cron, the OpenTelemetry API with otelhttp,
+  and, for `chassistest` only, the OpenTelemetry SDK and goleak. A new one
+  needs a justification in the PR.
 - No empty packages: create a package only when it is implemented.
   Implementation details that are not public API yet live under `internal/`.
 

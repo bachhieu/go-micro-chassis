@@ -43,10 +43,39 @@ commit tương ứng.
 
 - [x] Quy chuẩn log: log những gì, level nào, field nào (`docs/logging.md`, `4d46db9`).
 
+## Bảo mật
+
+- [ ] Mã hoá body ở tầng ứng dụng cho `transport/http` và `transport/fiber`,
+      để proxy, ingress, log sau điểm kết thúc TLS không đọc được. Không thay
+      TLS. Viết ADR 0016 trước.
+      - HPKE (RFC 9180) theo mô hình Oblivious HTTP (RFC 9458), dùng
+        `crypto/hpke` của stdlib: core không thêm dependency. Bộ cố định
+        DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM, không có option.
+      - Server giữ cặp khoá trong section `crypto` (`${env:…}`/`${file:…}`),
+        có `key-id` để thay khoá. Client mã hoá request bằng public key của
+        server, gửi `Chassis-Encryption: v1.<key-id>.<enc>`; response mã hoá
+        bằng khoá dẫn xuất từ phiên HPKE (`Export`), nên kẻ đứng giữa không
+        thay được khoá của response.
+      - `crypto/hpke.go`: phía server và phía client (cho Go client, test).
+        `transport/encrypt` (như `transport/cors`): config, khớp route,
+        envelope. Route chia `required`/`optional` trong
+        `servers.<name>.encryption.routes`.
+      - Chuỗi: … → Recover → encrypt → idempotent → handler, để idempotency
+        lưu plain và mỗi lần retry được mã hoá bằng `enc` mới. Lỗi của chính
+        tầng mã hoá trả 400 plain, thông báo chung. Không streaming/SSE trên
+        route mã hoá; giới hạn kích thước.
+      - Test: round trip, sửa byte, sai key-id, thay khoá, required/optional,
+        idempotency replay, http và fiber giống nhau, test vector cho client
+        JS/mobile.
+      - Còn phải chốt: mã hoá cả request (mặc định có) hay chỉ response; gRPC
+        (mặc định không, dùng `grpc.Creds`); phát public key ngoài luồng
+        (mặc định) hay endpoint `GET /encryption-keys`; client bắt buộc JWE thì
+        đổi thiết kế và core cần go-jose.
+
 ## Còn lại của Phase 6 và 7
 
 - [ ] Service template: lệnh `chassis new` hoặc một repo mẫu.
-- [ ] Bản phát hành đầu tiên: chọn `LICENSE`, bỏ `replace` trong `go.mod` của các
+- [ ] Bản phát hành đầu tiên: bỏ `replace` trong `go.mod` của các
       adapter, gắn tag. Chi tiết ở [releasing](guide/releasing.md#before-the-first-release).
 
 ## Sau phase cuối (Phase 7)

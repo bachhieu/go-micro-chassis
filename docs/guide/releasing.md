@@ -35,12 +35,11 @@ Add a row per core release. The modules support the two latest Go releases.
 
 `make release-check` fails today, for these reasons:
 
-1. There is no `LICENSE`. The owner of the project must choose one.
-2. The adapters need each other and the core through `replace` and `v0.0.0`.
+1. The adapters need each other and the core through `replace` and `v0.0.0`.
    Users of a module do not get its `replace` directives. After the core has a
    tag, require that tag in each adapter and delete the `replace` lines;
    `go.work` still joins the modules for development.
-3. The changelog has no section for a version.
+2. The changelog has no section for a version.
 
 ## Steps
 
