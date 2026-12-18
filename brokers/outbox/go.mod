@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/bachhieu/go-micro-chassis v0.1.0
-	github.com/bachhieu/go-micro-chassis/brokers v0.0.0
+	github.com/bachhieu/go-micro-chassis/brokers v0.1.0
 	github.com/bachhieu/go-micro-chassis/brokers/nats v0.0.0
 	github.com/bachhieu/go-micro-chassis/database/sqldb v0.0.0
 	go.opentelemetry.io/otel v1.48.0

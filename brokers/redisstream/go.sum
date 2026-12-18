@@ -1,3 +1,11 @@
+github.com/bachhieu/go-micro-chassis v0.1.0 h1:nnAp0aRmQRWPoQUjL88UC2D+2rrrOVtvw0iyyGcombo=
+github.com/bachhieu/go-micro-chassis v0.1.0/go.mod h1:zjdvgJKuXy+aONU1uYU5YvKBunmVsywfXC6O1lJjc60=
+github.com/bachhieu/go-micro-chassis/brokers v0.1.0 h1:nTm1cxpXL54Lu4gbH5ok1l260u9YdpLF74Ko+7NVSc4=
+github.com/bachhieu/go-micro-chassis/brokers v0.1.0/go.mod h1:fObEohDCMsvOJ3zpGtAaEZTugsCil3GTnMqRuK52LnA=
+github.com/bachhieu/go-micro-chassis/database/redb v0.1.0 h1:Ge5eK8Kk3FShxdqFVz6Pyp/hI2NCtMBDgXtIKEARf20=
+github.com/bachhieu/go-micro-chassis/database/redb v0.1.0/go.mod h1:YYaVlY2L3badwGq5xx2BsH/wo/5tPo0ao4GbhpRd1JE=
+github.com/bachhieu/go-micro-chassis/resilience v0.1.0 h1:kzLwmJYy2C0u+JVqOJx5OiHYxGkfCr4y63RwJ89p7kU=
+github.com/bachhieu/go-micro-chassis/resilience v0.1.0/go.mod h1:T75uu5j2Z3n7SbJ7R8Ynra3E8vjduQ2575w+2Y143y4=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=
 github.com/bsm/ginkgo/v2 v2.12.0/go.mod h1:SwYbGRRDovPVboqFv0tPTcG1sN61LM1Z4ARdbAV9g4c=
 github.com/bsm/gomega v1.27.10 h1:yeMWxP2pV2fG3FgAODIY8EiRE3dy0aeFYt4l7wh6yKA=
