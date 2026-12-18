@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/bachhieu/go-micro-chassis v0.1.0
-	github.com/bachhieu/go-micro-chassis/resilience v0.0.0
+	github.com/bachhieu/go-micro-chassis/resilience v0.1.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
@@ -45,10 +45,4 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
-)
-
-// Until the modules are tagged, resolve them from this repository.
-replace (
-	github.com/bachhieu/go-micro-chassis => ..
-	github.com/bachhieu/go-micro-chassis/resilience => ../resilience
 )

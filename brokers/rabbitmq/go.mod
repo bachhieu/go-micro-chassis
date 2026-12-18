@@ -13,7 +13,7 @@ require (
 )
 
 require (
-	github.com/bachhieu/go-micro-chassis/resilience v0.0.0
+	github.com/bachhieu/go-micro-chassis/resilience v0.1.0
 	github.com/google/uuid v1.6.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect

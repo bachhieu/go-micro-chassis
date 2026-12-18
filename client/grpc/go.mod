@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/bachhieu/go-micro-chassis v0.1.0
-	github.com/bachhieu/go-micro-chassis/resilience v0.0.0
+	github.com/bachhieu/go-micro-chassis/resilience v0.1.0
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.73.0
 	google.golang.org/grpc v1.86.0
 )
@@ -50,10 +50,4 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
-)
-
-// Until the modules are tagged, resolve them from this repository.
-replace (
-	github.com/bachhieu/go-micro-chassis => ../..
-	github.com/bachhieu/go-micro-chassis/resilience => ../../resilience
 )

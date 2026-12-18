@@ -1,3 +1,7 @@
+github.com/bachhieu/go-micro-chassis v0.1.0 h1:nnAp0aRmQRWPoQUjL88UC2D+2rrrOVtvw0iyyGcombo=
+github.com/bachhieu/go-micro-chassis v0.1.0/go.mod h1:zjdvgJKuXy+aONU1uYU5YvKBunmVsywfXC6O1lJjc60=
+github.com/bachhieu/go-micro-chassis/resilience v0.1.0 h1:kzLwmJYy2C0u+JVqOJx5OiHYxGkfCr4y63RwJ89p7kU=
+github.com/bachhieu/go-micro-chassis/resilience v0.1.0/go.mod h1:T75uu5j2Z3n7SbJ7R8Ynra3E8vjduQ2575w+2Y143y4=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/fatih/structs v1.1.0 h1:Q7juDM0QtcnhCpeyLGQKyg4TOIghuNXrkL32pHAUMxo=
