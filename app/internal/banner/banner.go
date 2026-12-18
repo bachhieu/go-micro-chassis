@@ -17,10 +17,14 @@ import (
 	"github.com/bachhieu/go-micro-chassis/platform"
 )
 
-// logo is printed at the top of the banner, one color per line.
-var logo = [2]string{
-	"█▀▀ █▀█ ▄▄ █▀▄▀█ █ █▀▀ █▀█ █▀█ ▄▄ █▀▀ █ █ ▄▀█ █▀ █▀ █ █▀",
-	"█▄█ █▄█    █ ▀ █ █ █▄▄ █▀▄ █▄█    █▄▄ █▀█ █▀█ ▄█ ▄█ █ ▄█",
+// logo is printed at the top of the banner. In letters of this size the full
+// name, go-micro-chassis, does not fit in 80 columns.
+var logo = [5]string{
+	" ██████  ██   ██   █████   ███████  ███████  ██  ███████",
+	"██       ██   ██  ██   ██  ██       ██       ██  ██     ",
+	"██       ███████  ███████  ███████  ███████  ██  ███████",
+	"██       ██   ██  ██   ██       ██       ██  ██       ██",
+	" ██████  ██   ██  ██   ██  ███████  ███████  ██  ███████",
 }
 
 // ANSI styles used by the banner.
@@ -65,9 +69,8 @@ func Print(info Info) {
 	}
 }
 
-// minBoxWidth is the minimum inner width of the banner box: the box is at
-// least as wide as the logo (two border characters included).
-var minBoxWidth = utf8.RuneCountInString(logo[0]) - 2
+// minBoxWidth is the minimum inner width of the banner box.
+const minBoxWidth = 55
 
 // text is a piece of banner text with an optional ANSI style. Widths are
 // computed on the plain text, so styling never breaks the alignment.
@@ -124,8 +127,11 @@ type section struct {
 
 // Render builds the banner text:
 //
-//	█▀▀ █▀█ ▄▄ █▀▄▀█ █ █▀▀ █▀█ █▀█ ▄▄ █▀▀ █ █ ▄▀█ █▀ █▀ █ █▀
-//	█▄█ █▄█    █ ▀ █ █ █▄▄ █▀▄ █▄█    █▄▄ █▀█ █▀█ ▄█ ▄█ █ ▄█
+//	 ██████  ██   ██   █████   ███████  ███████  ██  ███████
+//	██       ██   ██  ██   ██  ██       ██       ██  ██
+//	██       ███████  ███████  ███████  ███████  ██  ███████
+//	██       ██   ██  ██   ██       ██       ██  ██       ██
+//	 ██████  ██   ██  ██   ██  ███████  ███████  ██  ███████
 //
 //	╭──────────────────── orders · 1.0.0 ────────────────────╮
 //	│  PID         39728              GOMAXPROCS  20         │
@@ -145,8 +151,13 @@ func Render(info Info, color bool) string {
 	write := func(l line) { l.render(&b, color, 0); b.WriteString("\n") }
 
 	b.WriteString("\n")
-	write(line{{"  " + logo[0], styleBlue}})
-	write(line{{"  " + logo[1], styleCyan}})
+	for i, l := range logo {
+		style := styleBlue
+		if i >= len(logo)/2 {
+			style = styleCyan
+		}
+		write(line{{"  " + l, style}})
+	}
 	b.WriteString("\n")
 	renderBox(&b, color, titleLine(info), []section{
 		{"", runtimeRows(info)},
