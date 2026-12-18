@@ -34,7 +34,7 @@ app:
     # How long the service still answers, with /readyz at 503, before it stops:
     # load balancers stop sending requests meanwhile. 0 here for local runs; the
     # default, for production, is 5s.
-    drain_delay: 0s
+    drain_delay: 5s
     health_timeout: 2s # per health check
     health_cache_ttl: 3s # health results are reused; 0: no cache
     optional_retry: # an optional module whose Init failed is retried
