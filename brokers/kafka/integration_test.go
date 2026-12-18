@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -323,6 +324,61 @@ func TestIntegrationWrongBrokerFailsInit(t *testing.T) {
 		t.Fatal("Init connected to a closed port")
 	}
 	if err := c.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The broker is stopped and started again while the client runs: the client
+// reports it unhealthy, then reconnects by itself, sends what was published
+// during the outage and goes on consuming. It needs the name of the broker's
+// container in CHASSIS_TEST_KAFKA_CONTAINER, and stops that container.
+func TestIntegrationReconnectsAfterBrokerRestart(t *testing.T) {
+	cfg, topic := baseConfig(t), newTopic(t)
+	container := os.Getenv("CHASSIS_TEST_KAFKA_CONTAINER")
+	if container == "" {
+		t.Skip("CHASSIS_TEST_KAFKA_CONTAINER not set; run make test-integration")
+	}
+	docker := func(command string) {
+		t.Helper()
+		if out, err := exec.CommandContext(context.Background(), "docker", command, container).CombinedOutput(); err != nil {
+			t.Fatalf("docker %s %s: %v: %s", command, container, err, out)
+		}
+	}
+	t.Cleanup(func() { docker("start") }) // started again if the test fails midway
+
+	cfg.PublishTimeout = 2 * time.Minute // longer than the outage
+	var in inbox
+	c := newClient(cfg, kafka.WithSubscription(topic, in.handle))
+	stop := start(t, c)
+	publish(t, c, topic, "before")
+	eventually(t, "the message before the restart", func() bool { return in.payloads()["before"] > 0 })
+
+	docker("stop")
+	if err := c.Check(t.Context()); err == nil {
+		t.Fatal("Check = nil with the broker stopped")
+	}
+	during := make(chan error, 1)
+	go func() {
+		during <- c.Publish(t.Context(), &brokers.Message{Topic: topic, Key: "k-during", Payload: []byte("during")})
+	}()
+	docker("start")
+
+	deadline := time.Now().Add(90 * time.Second)
+	for c.Check(t.Context()) != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("still unhealthy 90s after the broker started")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := <-during; err != nil {
+		t.Fatalf("Publish during the outage = %v", err)
+	}
+	publish(t, c, topic, "after")
+	eventually(t, "the messages of and after the outage", func() bool {
+		got := in.payloads()
+		return got["during"] > 0 && got["after"] > 0
+	})
+	if err := stop(15 * time.Second); err != nil {
 		t.Fatal(err)
 	}
 }
