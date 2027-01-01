@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/go-playground/validator/v10 v10.30.6
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/knadh/koanf/parsers/json v1.0.1
 	github.com/knadh/koanf/parsers/yaml v1.1.1
 	github.com/knadh/koanf/providers/confmap v1.0.1
@@ -22,7 +22,7 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.uber.org/goleak v1.3.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 )
 
